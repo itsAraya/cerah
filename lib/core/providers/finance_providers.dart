@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/scanner/data/share_intake_service.dart';
 import '../database/app_database.dart';
 import '../engine/recalculation_engine.dart';
 import '../models/account_model.dart';
@@ -78,6 +79,12 @@ final financeRepositoryProvider = Provider<FinanceRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final engine = ref.watch(recalculationEngineProvider);
   return FinanceRepository(db: db, engine: engine);
+});
+
+final shareIntakeServiceProvider = Provider<ShareIntakeService>((ref) {
+  final service = ShareIntakeService();
+  ref.onDispose(service.clearListener);
+  return service;
 });
 
 // ==========================================

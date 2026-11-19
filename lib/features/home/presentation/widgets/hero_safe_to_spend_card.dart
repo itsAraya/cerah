@@ -69,31 +69,38 @@ class HeroSafeToSpendCard extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        isDeficit
-                            ? Icons.warning_amber_rounded
-                            : Icons.shield_outlined,
-                        color: isDeficit
-                            ? AppColors.deficitAlert
-                            : Colors.white.withValues(alpha: 0.9),
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        isDeficit ? 'DEFISIT ANGGARAN' : 'Uang Bebas Pakai',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          isDeficit
+                              ? Icons.warning_amber_rounded
+                              : Icons.shield_outlined,
                           color: isDeficit
                               ? AppColors.deficitAlert
-                              : Colors.white.withValues(alpha: 0.92),
-                          letterSpacing: 0.3,
+                              : Colors.white.withValues(alpha: 0.9),
+                          size: 18,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            isDeficit ? 'DEFISIT ANGGARAN' : 'Uang Bebas Pakai',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: isDeficit
+                                  ? AppColors.deficitAlert
+                                  : Colors.white.withValues(alpha: 0.92),
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(

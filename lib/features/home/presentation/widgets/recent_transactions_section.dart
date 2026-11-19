@@ -133,6 +133,13 @@ class RecentTransactionsSection extends ConsumerWidget {
       prefix = '-';
     }
 
+    final fallbackTitle = isIncome
+        ? 'Pemasukan'
+        : (isTransfer ? 'Transfer' : 'Pengeluaran');
+    final displayTitle = tx.merchantOrNote?.trim().isNotEmpty == true
+        ? tx.merchantOrNote!.trim()
+        : fallbackTitle;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
@@ -164,17 +171,19 @@ class RecentTransactionsSection extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tx.merchantOrNote?.isNotEmpty == true
-                      ? tx.merchantOrNote!
-                      : (isIncome ? 'Pemasukan' : 'Pengeluaran'),
+                  displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Row(
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -191,8 +200,7 @@ class RecentTransactionsSection extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    if (tx.isPrimaryIncome) ...[
-                      const SizedBox(width: 6),
+                    if (tx.isPrimaryIncome)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
@@ -208,19 +216,26 @@ class RecentTransactionsSection extends ConsumerWidget {
                           ),
                         ),
                       ),
-                    ],
                   ],
                 ),
               ],
             ),
           ),
-          Text(
-            '$prefix${CurrencyFormatter.formatRupiah(tx.amount)}',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: amountColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          const SizedBox(width: 10),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 132),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                '$prefix${CurrencyFormatter.formatRupiah(tx.amount)}',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: amountColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ),
           ),
         ],

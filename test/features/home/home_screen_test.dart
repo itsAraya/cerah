@@ -241,4 +241,82 @@ void main() {
 
     await db.close();
   });
+
+  testWidgets(
+      'RecentTransactionsSection renders on narrow 360x800 screen without overflow for 9-digit primary income and displays accurate TRANSFER fallback title',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // 1. Transaksi INCOME (isPrimaryIncome = true) dengan nominal ratusan juta (123.445.599) dan tanpa catatan
+    await repo.recordTransaction(
+      const TransactionModel(
+        id: 'tx_primary_income_large',
+        type: 'INCOME',
+        amount: 123445599,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        merchantOrNote: null,
+        isPrimaryIncome: true,
+        timestamp: fixedNow,
+      ),
+    );
+
+    // 2. Transaksi TRANSFER tanpa catatan (merchantOrNote: null)
+    await repo.recordTransaction(
+      const TransactionModel(
+        id: 'tx_transfer_no_note',
+        type: 'TRANSFER',
+        amount: 250000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_cicilan',
+        merchantOrNote: null,
+        isPrimaryIncome: false,
+        timestamp: fixedNow + 1000,
+      ),
+      destinationAccountId: 'account_gopay',
+    );
+
+    // 3. Transaksi EXPENSE tanpa catatan (merchantOrNote: '')
+    await repo.recordTransaction(
+      const TransactionModel(
+        id: 'tx_expense_no_note',
+        type: 'EXPENSE',
+        amount: 45000,
+        accountId: 'account_gopay',
+        categoryId: 'cat_makan',
+        merchantOrNote: '   ',
+        isPrimaryIncome: false,
+        timestamp: fixedNow + 2000,
+      ),
+    );
+
+    await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
+    await tester.pumpAndSettle();
+
+    // Pastikan 0 RenderFlex overflow exception pada viewport sempit 360dp
+    expect(tester.takeException(), isNull);
+
+    // Pastikan badge akun & Pemasukan Utama beserta nominal panjang tampil lengkap
+    expect(find.text('Pemasukan Utama'), findsOneWidget);
+    expect(find.text('+Rp 123.445.599'), findsOneWidget);
+    expect(find.text('⇄ Rp 250.000'), findsOneWidget);
+    expect(find.text('-Rp 45.000'), findsOneWidget);
+
+    // Pastikan ketiga judul fallback tampil sesuai tipe transaksi masing-masing
+    expect(find.text('Pemasukan'), findsOneWidget);
+    expect(find.text('Transfer'), findsOneWidget);
+    expect(find.text('Pengeluaran'), findsOneWidget);
+
+    await db.close();
+  });
 }
