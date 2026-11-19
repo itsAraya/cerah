@@ -42,7 +42,7 @@ class BottomActionDock extends StatelessWidget {
                       'Form Quick-Add akan hadir di Tiket 2.2',
                     ),
                     icon: const Icon(Icons.add_rounded, size: 22),
-                    label: const Text('+ Catat'),
+                    label: const Text('Catat'),
                   ),
                 ),
               ),

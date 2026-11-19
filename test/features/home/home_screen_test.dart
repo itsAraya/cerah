@@ -67,14 +67,14 @@ void main() {
     // Empty Pockets State
     expect(find.text('Amplop Anggaran (Pockets)'), findsOneWidget);
     expect(find.text('Belum Ada Pocket Aktif'), findsOneWidget);
-    expect(find.text('+ Tambah Pocket'), findsOneWidget);
+    expect(find.text('Tambah Pocket'), findsOneWidget);
 
     // Empty Recent Transactions State
     expect(find.text('Transaksi Terakhir'), findsOneWidget);
     expect(find.text('Belum Ada Transaksi'), findsOneWidget);
 
     // Bottom Action Dock (+ Catat & Scan Struk / QRIS)
-    expect(find.text('+ Catat'), findsOneWidget);
+    expect(find.text('Catat'), findsOneWidget);
     expect(find.byTooltip('Scan Struk / QRIS'), findsOneWidget);
 
     // Tap + Catat placeholder
@@ -152,10 +152,10 @@ void main() {
     expect(decoration.gradient, isNotNull);
     expect(decoration.color, isNull);
 
-    // Pocket Card & + Tambah Pocket
+    // Pocket Card & Tambah Pocket
     expect(find.text('Kirim Kakak'), findsOneWidget);
     expect(find.text('Rp 100.000 / Rp 200.000'), findsOneWidget);
-    expect(find.text('+ Tambah Pocket'), findsOneWidget);
+    expect(find.text('Tambah Pocket'), findsOneWidget);
 
     // Recent Transactions
     expect(find.text('Tahu Walik'), findsOneWidget);

@@ -167,7 +167,7 @@ class PocketsGridSection extends ConsumerWidget {
           OutlinedButton.icon(
             onPressed: () => _showAddPocketPlaceholder(context),
             icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('+ Tambah Pocket'),
+            label: const Text('Tambah Pocket'),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.primaryAction,
               backgroundColor: AppColors.softContainer.withValues(alpha: 0.45),
@@ -332,7 +332,7 @@ class PocketsGridSection extends ConsumerWidget {
             ),
             SizedBox(height: 6),
             Text(
-              '+ Tambah Pocket',
+              'Tambah Pocket',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
