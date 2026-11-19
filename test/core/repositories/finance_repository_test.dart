@@ -298,4 +298,150 @@ void main() {
       expect(cycle.activeCycleEnd, equals(cycle.activeCycleStart + (23 * 86400000)));
     });
   });
+
+  group('FinanceRepository — Debt Payable & Friend Receivable (Tiket 3.5)', () {
+    setUp(() async {
+      await repository.initialize(currentTimestamp: 1700000000000);
+    });
+
+    test('Nalangin teman (EXPENSE) & teman bayar hutang (INCOME) pada pocket DEBT_RECEIVABLE tidak me-reset siklus', () async {
+      await repository.createPocket(sampleKirimKakakPocket);
+      const receivablePocket = PocketModel(
+        id: 'pocket_talangan_andi',
+        name: 'Talangan Andi',
+        icon: 'wallet',
+        behaviorType: PocketModel.behaviorDebtReceivable,
+        targetAmount: 0,
+        allocatedAmount: 0,
+        isActive: true,
+      );
+      await repository.createPocket(receivablePocket);
+
+      // Saldo awal via pemasukan utama
+      const tStart = 1700000100000;
+      await repository.recordTransaction(
+        const TransactionModel(
+          id: 'tx_gaji_awal',
+          type: 'INCOME',
+          amount: 1000000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_gaji',
+          isPrimaryIncome: true,
+          timestamp: tStart,
+        ),
+      );
+
+      // 1. Nalangin Andi Rp 150.000
+      await repository.recordTransaction(
+        const TransactionModel(
+          id: 'tx_nalangin_andi',
+          type: 'EXPENSE',
+          amount: 150000,
+          accountId: 'account_bank_jago',
+          pocketId: 'pocket_talangan_andi',
+          categoryId: 'cat_makan',
+          merchantOrNote: 'Nalangin makan Andi',
+          timestamp: tStart + 10000,
+        ),
+      );
+
+      var accounts = await repository.getAccounts();
+      var pockets = await repository.getPockets();
+      expect(accounts.firstWhere((a) => a.id == 'account_bank_jago').balance, equals(850000));
+      expect(pockets.firstWhere((p) => p.id == 'pocket_talangan_andi').allocatedAmount, equals(150000));
+      expect(engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets), equals(750000)); // 850k - 100k kakak
+      expect(engine.calculateTotalReceivables(pockets), equals(150000));
+      expect(engine.calculateEffectiveMainWithReceivables(accounts: accounts, pockets: pockets), equals(900000));
+
+      // 2. Andi membayar Rp 100.000 (walau isPrimaryIncome dikirim true, repository wajib memaksa false)
+      await repository.recordTransaction(
+        const TransactionModel(
+          id: 'tx_andi_bayar_1',
+          type: 'INCOME',
+          amount: 100000,
+          accountId: 'account_bank_jago',
+          pocketId: 'pocket_talangan_andi',
+          categoryId: 'cat_gaji',
+          merchantOrNote: 'Cicil talangan Andi',
+          isPrimaryIncome: true,
+          timestamp: tStart + (3 * 86400000),
+        ),
+      );
+
+      accounts = await repository.getAccounts();
+      pockets = await repository.getPockets();
+      final cycle = await repository.getCycleSettings();
+      final savedTx = (await repository.getTransactions()).firstWhere((t) => t.id == 'tx_andi_bayar_1');
+
+      expect(savedTx.isPrimaryIncome, isFalse, reason: 'Baris transaksi di DB wajib tersimpan isPrimaryIncome = false');
+      expect(cycle.activeCycleStart, equals(tStart), reason: 'Siklus aktif tidak boleh bergeser');
+      expect(pockets.firstWhere((p) => p.id == 'pocket_kirim_kakak').allocatedAmount, equals(100000), reason: 'Kirim Kakak tidak boleh terpotong lagi');
+      expect(accounts.firstWhere((a) => a.id == 'account_bank_jago').balance, equals(950000));
+      expect(pockets.firstWhere((p) => p.id == 'pocket_talangan_andi').allocatedAmount, equals(50000));
+      expect(engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets), equals(850000));
+      expect(engine.calculateEffectiveMainWithReceivables(accounts: accounts, pockets: pockets), equals(900000));
+    });
+
+    test('Membayar Hutangku (EXPENSE pada pocket DEBT_PAYABLE) mengurangi allocated_amount dan target_amount di DB', () async {
+      const debtPocket = PocketModel(
+        id: 'pocket_hutang_budi',
+        name: 'Hutang Budi',
+        icon: 'wallet',
+        behaviorType: PocketModel.behaviorDebtPayable,
+        targetAmount: 300000,
+        allocatedAmount: 300000,
+        allocationRule: 'AUTO_BY_CYCLE',
+        isActive: true,
+      );
+      await repository.createPocket(debtPocket);
+
+      await repository.recordTransaction(
+        const TransactionModel(
+          id: 'tx_saldo_awal',
+          type: 'INCOME',
+          amount: 1000000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_gaji',
+          isPrimaryIncome: false,
+          timestamp: 1700000100000,
+        ),
+      );
+
+      // Bayar sebagian Rp 120.000
+      await repository.recordTransaction(
+        const TransactionModel(
+          id: 'tx_bayar_budi_1',
+          type: 'EXPENSE',
+          amount: 120000,
+          accountId: 'account_bank_jago',
+          pocketId: 'pocket_hutang_budi',
+          categoryId: 'cat_cicilan',
+          timestamp: 1700000200000,
+        ),
+      );
+
+      var pockets = await repository.getPockets();
+      var budi = pockets.firstWhere((p) => p.id == 'pocket_hutang_budi');
+      expect(budi.allocatedAmount, equals(180000));
+      expect(budi.targetAmount, equals(180000));
+
+      // Pemasukan utama berikutnya tidak memotong lagi karena allocatedAmount == targetAmount (180.000)
+      await repository.recordTransaction(
+        const TransactionModel(
+          id: 'tx_gaji_berikutnya',
+          type: 'INCOME',
+          amount: 1000000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_gaji',
+          isPrimaryIncome: true,
+          timestamp: 1700000300000,
+        ),
+      );
+
+      pockets = await repository.getPockets();
+      budi = pockets.firstWhere((p) => p.id == 'pocket_hutang_budi');
+      expect(budi.allocatedAmount, equals(180000));
+      expect(budi.targetAmount, equals(180000));
+    });
+  });
 }

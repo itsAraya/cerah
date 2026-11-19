@@ -27,7 +27,7 @@ class Pockets extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
   TextColumn get icon => text()();
-  TextColumn get behaviorType => text()(); // 'FIXED_COMMITMENT' | 'INSTALLMENT_RESERVE' | 'SINKING_FUND' | 'SPENDING_CAP'
+  TextColumn get behaviorType => text()(); // 'FIXED_COMMITMENT' | 'INSTALLMENT_RESERVE' | 'SINKING_FUND' | 'SPENDING_CAP' | 'DEBT_PAYABLE' | 'DEBT_RECEIVABLE'
   IntColumn get targetAmount => integer().withDefault(const Constant(0))();
   IntColumn get allocatedAmount => integer().withDefault(const Constant(0))();
   TextColumn get allocationRule => text().withDefault(const Constant('AUTO_BY_CYCLE'))();

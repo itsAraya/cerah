@@ -163,7 +163,19 @@ class _QuickAddTransactionSheetState
         _selectedAccountId = _findDefaultLiquidAccount(accounts)?.id;
       }
       _selectedDestinationAccountId = null;
-      _selectedPocketId = null;
+
+      // Pada tab INCOME, _selectedPocketId hanya valid jika merujuk ke pocket aktif DEBT_RECEIVABLE
+      final isValidReceivable = _selectedPocketId != null &&
+          activePockets.any(
+            (p) =>
+                p.id == _selectedPocketId &&
+                p.behaviorType == PocketModel.behaviorDebtReceivable,
+          );
+      if (!isValidReceivable) {
+        _selectedPocketId = null;
+      } else {
+        _isPrimaryIncome = false;
+      }
     } else if (_selectedType == 'TRANSFER') {
       // Dari akun: wajib LIQUID
       final validSource = liquidAccounts.any((a) => a.id == _selectedAccountId);
@@ -202,6 +214,12 @@ class _QuickAddTransactionSheetState
         _selectedAccountId = _findDefaultAccount(accounts)?.id;
       }
       _selectedDestinationAccountId = null;
+
+      // Saat akun LIABILITY dipilih pada tab EXPENSE, paksa pocketId selalu null
+      final chosenSource = accounts.where((a) => a.id == _selectedAccountId);
+      if (chosenSource.isNotEmpty && chosenSource.first.type == 'LIABILITY') {
+        _selectedPocketId = null;
+      }
     }
 
     // Validasi pocket aktif jika terpilih
@@ -243,6 +261,7 @@ class _QuickAddTransactionSheetState
         if (incomeCats.isNotEmpty) {
           _selectedCategoryId = incomeCats.first.id;
         }
+        _isPrimaryIncome = true;
       } else if (newType == 'EXPENSE') {
         _selectedAccountId = _findDefaultAccount(accounts)?.id;
         final expenseCats =
@@ -293,9 +312,22 @@ class _QuickAddTransactionSheetState
     }
   }
 
+  String _buildPocketChipLabel(PocketModel pocket) {
+    if (_selectedType == 'EXPENSE') {
+      if (pocket.behaviorType == PocketModel.behaviorDebtReceivable) {
+        return '${pocket.name} • Nalangin (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})';
+      }
+      if (pocket.behaviorType == PocketModel.behaviorDebtPayable) {
+        return '${pocket.name} • Bayar Hutang (Sisa ${CurrencyFormatter.formatRupiah(pocket.targetAmount)})';
+      }
+    }
+    return '${pocket.name} (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})';
+  }
+
   Future<void> _handleSubmit({
     required List<AccountModel> accounts,
     required List<CategoryModel> categories,
+    required List<PocketModel> pockets,
   }) async {
     final amount = CurrencyFormatter.parseRupiah(_amountController.text);
     if (amount <= 0) {
@@ -346,13 +378,30 @@ class _QuickAddTransactionSheetState
         : (_selectedCategoryId ??
             (categories.isNotEmpty ? categories.first.id : 'cat_makan'));
 
-    // Guard Sumber Pocket sesuai aturan:
-    // - INCOME: selalu null
+    // Guard Sumber / Tujuan Pocket sesuai aturan:
+    // - INCOME: null (Main Pocket) ATAU pocket aktif DEBT_RECEIVABLE (pelunasan piutang teman, memaksa isPrimaryIncome = false)
     // - EXPENSE pada LIABILITY: selalu null (akrual otomatis ke INSTALLMENT_RESERVE)
     // - TRANSFER ke LIQUID: selalu null (murni pindah saldo antar dompet)
     // - EXPENSE pada LIQUID & TRANSFER ke LIABILITY: sesuai _selectedPocketId
     String? effectivePocketId;
-    if (_selectedType == 'EXPENSE' && sourceAccount.type == 'LIQUID') {
+    var effectiveIsPrimaryIncome = false;
+
+    if (_selectedType == 'INCOME' && sourceAccount.type == 'LIQUID') {
+      final isReceivablePocket = _selectedPocketId != null &&
+          pockets.any(
+            (p) =>
+                p.isActive &&
+                p.id == _selectedPocketId &&
+                p.behaviorType == PocketModel.behaviorDebtReceivable,
+          );
+      if (isReceivablePocket) {
+        effectivePocketId = _selectedPocketId;
+        effectiveIsPrimaryIncome = false;
+      } else {
+        effectivePocketId = null;
+        effectiveIsPrimaryIncome = _isPrimaryIncome;
+      }
+    } else if (_selectedType == 'EXPENSE' && sourceAccount.type == 'LIQUID') {
       effectivePocketId = _selectedPocketId;
     } else if (_selectedType == 'TRANSFER' && destAccount?.type == 'LIABILITY') {
       effectivePocketId = _selectedPocketId;
@@ -373,7 +422,7 @@ class _QuickAddTransactionSheetState
       pocketId: effectivePocketId,
       categoryId: categoryId,
       merchantOrNote: merchantOrNote,
-      isPrimaryIncome: _selectedType == 'INCOME' ? _isPrimaryIncome : false,
+      isPrimaryIncome: effectiveIsPrimaryIncome,
       timestamp: nowTimestamp,
     );
 
@@ -459,6 +508,17 @@ class _QuickAddTransactionSheetState
         (_selectedType == 'EXPENSE' && selectedSourceAccount?.type == 'LIQUID') ||
             (_selectedType == 'TRANSFER' &&
                 selectedDestAccount?.type == 'LIABILITY');
+    final activeReceivablePockets = activePockets
+        .where((p) => p.behaviorType == PocketModel.behaviorDebtReceivable)
+        .toList();
+    final showIncomeReceivableSelector =
+        _selectedType == 'INCOME' &&
+        selectedSourceAccount?.type == 'LIQUID' &&
+        activeReceivablePockets.isNotEmpty;
+    final isIncomeReceivableSelected =
+        _selectedType == 'INCOME' &&
+        _selectedPocketId != null &&
+        activeReceivablePockets.any((p) => p.id == _selectedPocketId);
 
     return Padding(
       padding: EdgeInsets.only(
@@ -487,13 +547,17 @@ class _QuickAddTransactionSheetState
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Catat Transaksi',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                    letterSpacing: -0.3,
+                const Expanded(
+                  child: Text(
+                    'Catat Transaksi',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -640,17 +704,21 @@ class _QuickAddTransactionSheetState
                       ),
                     ),
                     subtitle: Text(
-                      _isPrimaryIncome
-                          ? 'Me-reset siklus aktif dan memotong jatah pocket kewajiban otomatis.'
-                          : 'Dicatat sebagai saldo awal / tambahan tanpa reset siklus.',
+                      isIncomeReceivableSelected
+                          ? 'Pelunasan piutang dari teman otomatis tidak me-reset siklus.'
+                          : (_isPrimaryIncome
+                              ? 'Me-reset siklus aktif dan memotong jatah pocket kewajiban otomatis.'
+                              : 'Dicatat sebagai saldo awal / tambahan tanpa reset siklus.'),
                       style: const TextStyle(
                         fontSize: 11,
                         color: AppColors.textSecondary,
                       ),
                     ),
-                    value: _isPrimaryIncome,
+                    value: isIncomeReceivableSelected ? false : _isPrimaryIncome,
                     activeThumbColor: AppColors.primaryAction,
-                    onChanged: (val) => setState(() => _isPrimaryIncome = val),
+                    onChanged: isIncomeReceivableSelected
+                        ? null
+                        : (val) => setState(() => _isPrimaryIncome = val),
                   ),
                 ),
               ),
@@ -844,6 +912,65 @@ class _QuickAddTransactionSheetState
               ),
             ],
 
+            // Tujuan Pemasukan (khusus tab INCOME jika ada pocket aktif DEBT_RECEIVABLE)
+            if (showIncomeReceivableSelector) ...[
+              const SizedBox(height: 14),
+              const _QuickAddLabel('Tujuan Pemasukan'),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    key: const Key('chip_income_pocket_main'),
+                    label: const Text('Main Pocket / Biasa'),
+                    selected: _selectedPocketId == null,
+                    selectedColor: AppColors.primaryAction,
+                    backgroundColor: AppColors.softContainer,
+                    labelStyle: TextStyle(
+                      color: _selectedPocketId == null
+                          ? Colors.white
+                          : AppColors.softContainerText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() {
+                      _selectedPocketId = null;
+                      _isPrimaryIncome = true;
+                    }),
+                  ),
+                  ...activeReceivablePockets.map((pocket) {
+                    final isSelected = _selectedPocketId == pocket.id;
+                    return ChoiceChip(
+                      key: Key('chip_income_pocket_${pocket.id}'),
+                      label: Text(
+                        'Pelunasan: ${pocket.name} (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})',
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      selected: isSelected,
+                      selectedColor: AppColors.positiveIndicator,
+                      backgroundColor: const Color(0xFFD1FAE5),
+                      labelStyle: TextStyle(
+                        color: isSelected
+                            ? Colors.white
+                            : AppColors.positiveIndicator,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _selectedPocketId = pocket.id;
+                        _isPrimaryIncome = false;
+                      }),
+                    );
+                  }),
+                ],
+              ),
+            ],
+
             // STEP 3C: Sumber Pocket (hanya untuk EXPENSE LIQUID & TRANSFER ke LIABILITY)
             if (showPocketSelector) ...[
               const SizedBox(height: 14),
@@ -874,7 +1001,7 @@ class _QuickAddTransactionSheetState
                     return ChoiceChip(
                       key: Key('chip_pocket_${pocket.id}'),
                       label: Text(
-                        '${pocket.name} (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})',
+                        _buildPocketChipLabel(pocket),
                         style: const TextStyle(
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -923,6 +1050,7 @@ class _QuickAddTransactionSheetState
                     : () => _handleSubmit(
                           accounts: accounts,
                           categories: categories,
+                          pockets: pockets,
                         ),
                 child: const Text('Simpan Transaksi'),
               ),

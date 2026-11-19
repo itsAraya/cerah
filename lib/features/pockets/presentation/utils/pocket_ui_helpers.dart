@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/models/pocket_model.dart';
+import '../../../../core/theme/app_colors.dart';
+
 class PocketIconOption {
   final String key;
   final String label;
@@ -21,6 +24,24 @@ class PocketChoiceOption {
     required this.value,
     required this.label,
     required this.description,
+  });
+}
+
+class PocketBehaviorBadgeStyle {
+  final String? badgeLabel;
+  final Color iconBackgroundColor;
+  final Color iconColor;
+  final Color badgeBackgroundColor;
+  final Color badgeTextColor;
+  final Color amountColor;
+
+  const PocketBehaviorBadgeStyle({
+    this.badgeLabel,
+    required this.iconBackgroundColor,
+    required this.iconColor,
+    required this.badgeBackgroundColor,
+    required this.badgeTextColor,
+    required this.amountColor,
   });
 }
 
@@ -64,6 +85,11 @@ class PocketUiHelpers {
       icon: Icons.school_rounded,
     ),
     PocketIconOption(
+      key: 'handshake',
+      label: 'Pinjaman',
+      icon: Icons.handshake_rounded,
+    ),
+    PocketIconOption(
       key: 'wallet',
       label: 'Lainnya',
       icon: Icons.wallet_rounded,
@@ -72,24 +98,34 @@ class PocketUiHelpers {
 
   static const List<PocketChoiceOption> behaviorOptions = [
     PocketChoiceOption(
-      value: 'FIXED_COMMITMENT',
+      value: PocketModel.behaviorFixedCommitment,
       label: 'Kewajiban Tetap',
       description: 'Kirim keluarga, kos, tagihan rutin bulanan.',
     ),
     PocketChoiceOption(
-      value: 'INSTALLMENT_RESERVE',
+      value: PocketModel.behaviorInstallmentReserve,
       label: 'Cadangan PayLater',
       description: 'Mengunci dana tunai otomatis saat belanja PayLater.',
     ),
     PocketChoiceOption(
-      value: 'SINKING_FUND',
+      value: PocketModel.behaviorSinkingFund,
       label: 'Dana Tujuan',
       description: 'Tabungan servis, darurat, atau target tertentu.',
     ),
     PocketChoiceOption(
-      value: 'SPENDING_CAP',
+      value: PocketModel.behaviorSpendingCap,
       label: 'Batas Jajan',
       description: 'Amplop batas khusus untuk pengeluaran tertentu.',
+    ),
+    PocketChoiceOption(
+      value: PocketModel.behaviorDebtPayable,
+      label: 'Hutangku',
+      description: 'Pinjaman/hutang ke orang lain yang harus dilunasi.',
+    ),
+    PocketChoiceOption(
+      value: PocketModel.behaviorDebtReceivable,
+      label: 'Piutang Teman',
+      description: 'Dana talangan / hutang teman yang akan diganti.',
     ),
   ];
 
@@ -118,5 +154,46 @@ class PocketUiHelpers {
       }
     }
     return Icons.wallet_rounded;
+  }
+
+  static PocketBehaviorBadgeStyle getBehaviorStyle(String behaviorType) {
+    switch (behaviorType) {
+      case PocketModel.behaviorInstallmentReserve:
+        return const PocketBehaviorBadgeStyle(
+          badgeLabel: 'Akrual',
+          iconBackgroundColor: Color(0xFFFEF3C7),
+          iconColor: AppColors.warningIndicator,
+          badgeBackgroundColor: Color(0xFFFEF3C7),
+          badgeTextColor: Color(0xFFB45309),
+          amountColor: AppColors.primaryAction,
+        );
+      case PocketModel.behaviorDebtPayable:
+        return const PocketBehaviorBadgeStyle(
+          badgeLabel: 'Hutangku',
+          iconBackgroundColor: AppColors.deficitBackground,
+          iconColor: AppColors.deficitAlert,
+          badgeBackgroundColor: AppColors.deficitBackground,
+          badgeTextColor: AppColors.deficitAlert,
+          amountColor: AppColors.deficitAlert,
+        );
+      case PocketModel.behaviorDebtReceivable:
+        return const PocketBehaviorBadgeStyle(
+          badgeLabel: 'Piutang',
+          iconBackgroundColor: Color(0xFFD1FAE5),
+          iconColor: AppColors.positiveIndicator,
+          badgeBackgroundColor: Color(0xFFD1FAE5),
+          badgeTextColor: AppColors.positiveIndicator,
+          amountColor: AppColors.positiveIndicator,
+        );
+      default:
+        return const PocketBehaviorBadgeStyle(
+          badgeLabel: null,
+          iconBackgroundColor: AppColors.softContainer,
+          iconColor: AppColors.softContainerText,
+          badgeBackgroundColor: AppColors.softContainer,
+          badgeTextColor: AppColors.softContainerText,
+          amountColor: AppColors.primaryAction,
+        );
+    }
   }
 }

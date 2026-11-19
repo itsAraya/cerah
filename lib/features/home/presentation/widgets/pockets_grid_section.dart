@@ -19,6 +19,7 @@ class PocketsGridSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pocketsAsync = ref.watch(pocketsStreamProvider);
+    final engine = ref.watch(recalculationEngineProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -42,9 +43,7 @@ class PocketsGridSection extends ConsumerWidget {
             const SizedBox(width: 8),
             pocketsAsync.when(
               data: (pockets) {
-                final totalLocked = pockets
-                    .where((p) => p.isActive)
-                    .fold<int>(0, (sum, p) => sum + p.allocatedAmount);
+                final totalLocked = engine.calculateTotalLockedPockets(pockets);
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -83,7 +82,7 @@ class PocketsGridSection extends ConsumerWidget {
                 crossAxisCount: 2,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                childAspectRatio: 1.05,
+                mainAxisExtent: 158,
               ),
               itemCount: activePockets.length + 1, // +1 untuk + Tambah Pocket
               itemBuilder: (context, index) {
@@ -172,11 +171,15 @@ class PocketsGridSection extends ConsumerWidget {
   }
 
   Widget _buildPocketCard(BuildContext context, PocketModel pocket) {
-    final hasTarget = pocket.targetAmount > 0;
+    final isDebtReceivable =
+        pocket.behaviorType == PocketModel.behaviorDebtReceivable;
+    final isDebtPayable =
+        pocket.behaviorType == PocketModel.behaviorDebtPayable;
+    final hasTarget = !isDebtReceivable && pocket.targetAmount > 0;
     final progress = hasTarget
         ? (pocket.allocatedAmount / pocket.targetAmount).clamp(0.0, 1.0)
         : 0.0;
-    final isPayLaterReserve = pocket.behaviorType == 'INSTALLMENT_RESERVE';
+    final badgeStyle = PocketUiHelpers.getBehaviorStyle(pocket.behaviorType);
 
     return InkWell(
       key: Key('pocket_card_${pocket.id}'),
@@ -206,93 +209,138 @@ class PocketsGridSection extends ConsumerWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: isPayLaterReserve
-                        ? const Color(0xFFFEF3C7)
-                        : AppColors.softContainer,
+                    color: badgeStyle.iconBackgroundColor,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
                     PocketUiHelpers.getIconData(pocket.icon),
                     size: 20,
-                    color: isPayLaterReserve
-                        ? AppColors.warningIndicator
-                        : AppColors.softContainerText,
+                    color: badgeStyle.iconColor,
                   ),
                 ),
-              if (isPayLaterReserve)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text(
-                    'Akrual',
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFFB45309),
+                if (badgeStyle.badgeLabel != null) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeStyle.badgeBackgroundColor,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        badgeStyle.badgeLabel!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w700,
+                          color: badgeStyle.badgeTextColor,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                pocket.name,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.primaryAction,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              if (hasTarget) ...[
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(100),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 5,
-                    backgroundColor: AppColors.softContainer,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      AppColors.primaryAction,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  '${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)} / ${CurrencyFormatter.formatRupiah(pocket.targetAmount)}',
+                  pocket.name,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: badgeStyle.amountColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
+                if (isDebtReceivable) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Piutang aktif: ${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ] else if (isDebtPayable) ...[
+                  if (hasTarget) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(100),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 5,
+                        backgroundColor: AppColors.deficitBackground,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          AppColors.deficitAlert,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'Terkunci ${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)} / Sisa ${CurrencyFormatter.formatRupiah(pocket.targetAmount)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ] else if (hasTarget) ...[
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(100),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 5,
+                      backgroundColor: AppColors.softContainer,
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        AppColors.primaryAction,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)} / ${CurrencyFormatter.formatRupiah(pocket.targetAmount)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ],
-            ],
-          ),
+            ),
           ],
         ),
       ),

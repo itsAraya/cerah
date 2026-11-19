@@ -319,4 +319,106 @@ void main() {
 
     await db.close();
   });
+
+  testWidgets(
+      'HeroSafeToSpendCard & PocketsGridSection render DEBT_PAYABLE and DEBT_RECEIVABLE accurately in normal and deficit modes with 0 overflow on 360x800',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // Saldo awal Rp 500.000
+    await repo.recordTransaction(
+      const TransactionModel(
+        id: 'tx_init_500k',
+        type: 'INCOME',
+        amount: 500000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        isPrimaryIncome: false,
+        timestamp: fixedNow,
+      ),
+    );
+
+    await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
+    await tester.pumpAndSettle();
+
+    // Saat totalReceivables == 0, panel transparan tidak ditampilkan
+    expect(find.byKey(const Key('hero_receivables_panel')), findsNothing);
+
+    // Tambah pocket DEBT_PAYABLE (Terkunci 100.000 / Sisa 250.000) & DEBT_RECEIVABLE (Piutang aktif 150.000)
+    await repo.createPocket(
+      const PocketModel(
+        id: 'pocket_hutang_budi',
+        name: 'Hutang Budi',
+        icon: 'handshake',
+        behaviorType: PocketModel.behaviorDebtPayable,
+        targetAmount: 250000,
+        allocatedAmount: 100000,
+        isActive: true,
+      ),
+    );
+    await repo.createPocket(
+      const PocketModel(
+        id: 'pocket_piutang_andi',
+        name: 'Piutang Andi',
+        icon: 'handshake',
+        behaviorType: PocketModel.behaviorDebtReceivable,
+        targetAmount: 0,
+        allocatedAmount: 150000,
+        isActive: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Pastikan 0 overflow pada 360x800
+    expect(tester.takeException(), isNull);
+
+    // Main_Safe_To_Spend = 500.000 - 100.000 = 400.000 (Piutang 150.000 TIDAK mengurangi Main_Safe_To_Spend)
+    // Total_Receivables = 150.000 -> Effective_Main = 550.000
+    expect(find.text('Uang Bebas Pakai'), findsOneWidget);
+    expect(find.text('Rp 400.000'), findsOneWidget);
+    expect(find.text('Terkunci di Pocket: Rp 100.000'), findsOneWidget);
+    expect(find.byKey(const Key('hero_receivables_panel')), findsOneWidget);
+    expect(find.text('Dana talangan (piutang): +Rp 150.000'), findsOneWidget);
+    expect(find.text('Total hak uangmu: Rp 550.000'), findsOneWidget);
+
+    // Kartu pocket di PocketsGridSection menampilkan badge & status ringkas
+    expect(find.text('Hutangku'), findsOneWidget);
+    expect(find.text('Terkunci Rp 100.000 / Sisa Rp 250.000'), findsOneWidget);
+    expect(find.text('Piutang'), findsOneWidget);
+    expect(find.text('Piutang aktif: Rp 150.000'), findsOneWidget);
+
+    // Ubah Hutang Budi menjadi Kunci Penuh 600.000 -> Main_Safe_To_Spend = -100.000 (Mode Defisit)
+    // Effective_Main = -100.000 + 150.000 = +50.000
+    await repo.updatePocket(
+      const PocketModel(
+        id: 'pocket_hutang_budi',
+        name: 'Hutang Budi',
+        icon: 'handshake',
+        behaviorType: PocketModel.behaviorDebtPayable,
+        targetAmount: 600000,
+        allocatedAmount: 600000,
+        isActive: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('DEFISIT ANGGARAN'), findsOneWidget);
+    expect(find.text('-Rp 100.000'), findsOneWidget);
+    expect(find.byKey(const Key('hero_receivables_panel')), findsOneWidget);
+    expect(find.text('Dana talangan (piutang): +Rp 150.000'), findsOneWidget);
+    expect(find.text('Total hak uangmu: Rp 50.000'), findsOneWidget);
+
+    await db.close();
+  });
 }

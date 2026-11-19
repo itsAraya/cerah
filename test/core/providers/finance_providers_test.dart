@@ -142,5 +142,44 @@ void main() {
     // 5. Riwayat transaksi terpantau
     final txs = await container.read(recentTransactionsStreamProvider.future);
     expect(txs.length, equals(3));
+
+    // 6. Tambah pocket DEBT_RECEIVABLE & catat talangan -> totalReceivablesProvider & effectiveMainWithReceivablesProvider reaktif
+    container.listen(totalReceivablesProvider, (previous, next) {});
+    container.listen(effectiveMainWithReceivablesProvider, (previous, next) {});
+
+    await repo.createPocket(
+      const PocketModel(
+        id: 'pocket_talangan_teman',
+        name: 'Talangan Rina',
+        icon: 'wallet',
+        behaviorType: PocketModel.behaviorDebtReceivable,
+        targetAmount: 0,
+        allocatedAmount: 0,
+        isActive: true,
+      ),
+    );
+    await pumpEventQueue();
+    expect(container.read(totalReceivablesProvider).value, equals(0));
+    expect(container.read(effectiveMainWithReceivablesProvider).value, equals(1800000));
+
+    // Catat pengeluaran nalangin Rina Rp 250.000
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_nalangin_rina',
+        type: 'EXPENSE',
+        amount: 250000,
+        accountId: 'account_bank_jago',
+        pocketId: 'pocket_talangan_teman',
+        categoryId: 'cat_makan',
+        timestamp: fixedNow + 10800000,
+      ),
+    );
+    await pumpEventQueue();
+
+    // Uang bebas pakai turun 250.000 menjadi 1.550.000, piutang naik menjadi 250.000,
+    // tetapi EffectiveMainWithReceivables tetap 1.800.000!
+    expect(container.read(mainSafeToSpendProvider).value, equals(1550000));
+    expect(container.read(totalReceivablesProvider).value, equals(250000));
+    expect(container.read(effectiveMainWithReceivablesProvider).value, equals(1800000));
   });
 }

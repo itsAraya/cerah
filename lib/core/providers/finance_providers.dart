@@ -168,6 +168,51 @@ final mainSafeToSpendProvider = Provider<AsyncValue<int>>((ref) {
   return const AsyncValue.loading();
 });
 
+final totalReceivablesProvider = Provider<AsyncValue<int>>((ref) {
+  final accountsAsync = ref.watch(accountsStreamProvider);
+  final pocketsAsync = ref.watch(pocketsStreamProvider);
+  final engine = ref.watch(recalculationEngineProvider);
+
+  if (accountsAsync.hasError) {
+    return AsyncValue.error(accountsAsync.error!, accountsAsync.stackTrace!);
+  }
+  if (pocketsAsync.hasError) {
+    return AsyncValue.error(pocketsAsync.error!, pocketsAsync.stackTrace!);
+  }
+
+  if (pocketsAsync.hasValue) {
+    final totalReceivables = engine.calculateTotalReceivables(
+      pocketsAsync.value!,
+    );
+    return AsyncValue.data(totalReceivables);
+  }
+
+  return const AsyncValue.loading();
+});
+
+final effectiveMainWithReceivablesProvider = Provider<AsyncValue<int>>((ref) {
+  final accountsAsync = ref.watch(accountsStreamProvider);
+  final pocketsAsync = ref.watch(pocketsStreamProvider);
+  final engine = ref.watch(recalculationEngineProvider);
+
+  if (accountsAsync.hasError) {
+    return AsyncValue.error(accountsAsync.error!, accountsAsync.stackTrace!);
+  }
+  if (pocketsAsync.hasError) {
+    return AsyncValue.error(pocketsAsync.error!, pocketsAsync.stackTrace!);
+  }
+
+  if (accountsAsync.hasValue && pocketsAsync.hasValue) {
+    final effectiveMain = engine.calculateEffectiveMainWithReceivables(
+      accounts: accountsAsync.value!,
+      pockets: pocketsAsync.value!,
+    );
+    return AsyncValue.data(effectiveMain);
+  }
+
+  return const AsyncValue.loading();
+});
+
 final activeCycleStatusProvider = Provider<AsyncValue<CycleStatus>>((ref) {
   final cycleAsync = ref.watch(cycleSettingsStreamProvider);
   final now = ref.watch(currentTimeProvider);

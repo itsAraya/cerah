@@ -38,16 +38,28 @@ class FinanceRepository {
     String? destinationAccountId,
   }) async {
     await db.transaction(() async {
+      var effectiveTransaction = transaction;
+      if (transaction.type == 'INCOME' && transaction.pocketId != null) {
+        final pocketRow = await (db.select(db.pockets)
+              ..where((p) => p.id.equals(transaction.pocketId!)))
+            .getSingleOrNull();
+        if (pocketRow != null &&
+            pocketRow.behaviorType == PocketModel.behaviorDebtReceivable &&
+            transaction.isPrimaryIncome) {
+          effectiveTransaction = transaction.copyWith(isPrimaryIncome: false);
+        }
+      }
+
       // 1. Simpan baris transaksi ke tabel database
-      await db.into(db.transactions).insert(transaction.toCompanion());
+      await db.into(db.transactions).insert(effectiveTransaction.toCompanion());
 
       // 2. Tangani berdasarkan tipe transaksi
-      if (transaction.type == 'TRANSFER') {
+      if (effectiveTransaction.type == 'TRANSFER') {
         // Transaksi Transfer: dari akun sumber (liquid) ke tujuan (liquid / liability)
-        final sourceRow = await (db.select(db.accounts)..where((a) => a.id.equals(transaction.accountId))).getSingle();
+        final sourceRow = await (db.select(db.accounts)..where((a) => a.id.equals(effectiveTransaction.accountId))).getSingle();
         final source = sourceRow.toModel();
         await (db.update(db.accounts)..where((a) => a.id.equals(source.id))).write(
-          AccountsCompanion(balance: Value(source.balance - transaction.amount)),
+          AccountsCompanion(balance: Value(source.balance - effectiveTransaction.amount)),
         );
 
         if (destinationAccountId != null) {
@@ -56,23 +68,23 @@ class FinanceRepository {
           if (dest.type == 'LIABILITY') {
             // Pelunasan utang: kurangi utang berjalan (clamp ke 0)
             await (db.update(db.accounts)..where((a) => a.id.equals(dest.id))).write(
-              AccountsCompanion(balance: Value(max(0, dest.balance - transaction.amount))),
+              AccountsCompanion(balance: Value(max(0, dest.balance - effectiveTransaction.amount))),
             );
           } else {
             // Transfer antar rekening liquid: tambah saldo tujuan
             await (db.update(db.accounts)..where((a) => a.id.equals(dest.id))).write(
-              AccountsCompanion(balance: Value(dest.balance + transaction.amount)),
+              AccountsCompanion(balance: Value(dest.balance + effectiveTransaction.amount)),
             );
           }
         }
 
         // Jika pelunasan didanai dari pocket khusus (misal Cadangan PayLater)
-        if (transaction.pocketId != null) {
-          final pocketRow = await (db.select(db.pockets)..where((p) => p.id.equals(transaction.pocketId!))).getSingle();
+        if (effectiveTransaction.pocketId != null) {
+          final pocketRow = await (db.select(db.pockets)..where((p) => p.id.equals(effectiveTransaction.pocketId!))).getSingle();
           final pocket = pocketRow.toModel();
           await (db.update(db.pockets)..where((p) => p.id.equals(pocket.id))).write(
             PocketsCompanion(
-              allocatedAmount: Value(max(0, pocket.allocatedAmount - transaction.amount)),
+              allocatedAmount: Value(max(0, pocket.allocatedAmount - effectiveTransaction.amount)),
             ),
           );
         }
@@ -84,10 +96,10 @@ class FinanceRepository {
 
         // Fallback PayLater (EC-07): jika pengeluaran memakai akun LIABILITY dan
         // belum ada pocket aktif bertipe INSTALLMENT_RESERVE, buat otomatis secara atomik.
-        if (transaction.type == 'EXPENSE') {
+        if (effectiveTransaction.type == 'EXPENSE') {
           final sourceAccount = currentAccounts.firstWhere(
-            (a) => a.id == transaction.accountId,
-            orElse: () => throw StateError('Account ${transaction.accountId} not found'),
+            (a) => a.id == effectiveTransaction.accountId,
+            orElse: () => throw StateError('Account ${effectiveTransaction.accountId} not found'),
           );
           if (sourceAccount.type == 'LIABILITY') {
             final hasActiveReserve = currentPockets.any(
@@ -124,15 +136,15 @@ class FinanceRepository {
         }
 
         final result = engine.processTransaction(
-          transaction: transaction,
+          transaction: effectiveTransaction,
           accounts: currentAccounts,
           pockets: currentPockets,
           cycleSettings: currentCycle,
-          currentTimestamp: transaction.timestamp,
+          currentTimestamp: effectiveTransaction.timestamp,
         );
 
         // Update cycle jika isPrimaryIncome
-        if (transaction.isPrimaryIncome) {
+        if (effectiveTransaction.isPrimaryIncome) {
           await (db.update(db.cycleSettings)..where((c) => c.id.equals(result.cycleSettings.id))).write(
             result.cycleSettings.toCompanion(),
           );

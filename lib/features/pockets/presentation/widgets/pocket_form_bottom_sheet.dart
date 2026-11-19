@@ -83,6 +83,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
     _behaviorType = p?.behaviorType ?? 'FIXED_COMMITMENT';
     _allocationRule = p?.allocationRule ?? 'AUTO_BY_CYCLE';
 
+    _targetController.addListener(_onAllocatedChanged);
     _allocatedController.addListener(_onAllocatedChanged);
   }
 
@@ -94,6 +95,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
   @override
   void dispose() {
+    _targetController.removeListener(_onAllocatedChanged);
     _allocatedController.removeListener(_onAllocatedChanged);
     _nameController.dispose();
     _targetController.dispose();
@@ -104,12 +106,27 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
   int _computeProjectedSafeToSpend(int currentSafeToSpend) {
     final newAllocated = CurrencyFormatter.parseRupiah(_allocatedController.text);
-    if (_isEditMode) {
-      final oldPocket = widget.pocket!;
-      final oldContribution = oldPocket.isActive ? oldPocket.allocatedAmount : 0;
-      return currentSafeToSpend + oldContribution - newAllocated;
+    final oldPocket = widget.pocket;
+    final oldLocked = (oldPocket != null &&
+            oldPocket.isActive &&
+            oldPocket.behaviorType != PocketModel.behaviorDebtReceivable)
+        ? oldPocket.allocatedAmount
+        : 0;
+    final newLocked = _behaviorType != PocketModel.behaviorDebtReceivable
+        ? newAllocated
+        : 0;
+    return currentSafeToSpend + oldLocked - newLocked;
+  }
+
+  void _handleLockFullDebt() {
+    final targetVal = CurrencyFormatter.parseRupiah(_targetController.text);
+    if (targetVal <= 0) {
+      _allocatedController.text = '';
+    } else {
+      _allocatedController.text =
+          CurrencyFormatter.formatPlainNumber(targetVal);
     }
-    return currentSafeToSpend - newAllocated;
+    setState(() {});
   }
 
   Future<void> _handleSave() async {
@@ -119,11 +136,17 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
       return;
     }
 
-    final targetAmount = CurrencyFormatter.parseRupiah(_targetController.text);
+    final isReceivable =
+        _behaviorType == PocketModel.behaviorDebtReceivable;
+    final targetAmount = isReceivable
+        ? 0
+        : CurrencyFormatter.parseRupiah(_targetController.text);
     final allocatedAmount = CurrencyFormatter.parseRupiah(_allocatedController.text);
+    final effectiveAllocationRule =
+        isReceivable ? 'AUTO_BY_CYCLE' : _allocationRule;
 
     var customSplitValue = 0;
-    if (_allocationRule == 'CUSTOM_PERCENTAGE') {
+    if (!isReceivable && effectiveAllocationRule == 'CUSTOM_PERCENTAGE') {
       final digits = _customSplitController.text.replaceAll(RegExp(r'[^0-9]'), '');
       final pct = int.tryParse(digits) ?? 0;
       if (pct < 1 || pct > 100) {
@@ -133,7 +156,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
         return;
       }
       customSplitValue = pct;
-    } else if (_allocationRule == 'FIXED_PER_INCOME') {
+    } else if (!isReceivable && effectiveAllocationRule == 'FIXED_PER_INCOME') {
       final fixedVal = CurrencyFormatter.parseRupiah(_customSplitController.text);
       if (fixedVal <= 0) {
         setState(
@@ -158,7 +181,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
           behaviorType: _behaviorType,
           targetAmount: targetAmount,
           allocatedAmount: allocatedAmount,
-          allocationRule: _allocationRule,
+          allocationRule: effectiveAllocationRule,
           customSplitValue: customSplitValue,
           isActive: true,
         );
@@ -171,7 +194,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
           behaviorType: _behaviorType,
           targetAmount: targetAmount,
           allocatedAmount: allocatedAmount,
-          allocationRule: _allocationRule,
+          allocationRule: effectiveAllocationRule,
           customSplitValue: customSplitValue,
           isActive: true,
         );
@@ -286,7 +309,9 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
     final safeToSpendAsync = ref.watch(mainSafeToSpendProvider);
     final currentSafeToSpend = safeToSpendAsync.value ?? 0;
     final projectedSafeToSpend = _computeProjectedSafeToSpend(currentSafeToSpend);
-    final willBeDeficit = projectedSafeToSpend < 0;
+    final isDebtPayable = _behaviorType == PocketModel.behaviorDebtPayable;
+    final isDebtReceivable = _behaviorType == PocketModel.behaviorDebtReceivable;
+    final willBeDeficit = !isDebtReceivable && projectedSafeToSpend < 0;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -315,13 +340,17 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  _isEditMode ? 'Edit Pocket' : 'Tambah Pocket Baru',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                    letterSpacing: -0.3,
+                Expanded(
+                  child: Text(
+                    _isEditMode ? 'Edit Pocket' : 'Tambah Pocket Baru',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -410,62 +439,114 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
             ),
             const SizedBox(height: 16),
 
-            // Target & Dana Terkunci (2 kolom sejajar)
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const _SectionLabel('Target Anggaran'),
-                      const SizedBox(height: 6),
-                      TextField(
-                        key: const Key('pocket_target_field'),
-                        controller: _targetController,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: const [RupiahInputFormatter()],
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                        decoration: const InputDecoration(
-                          prefixText: 'Rp ',
-                          hintText: '200.000',
-                        ),
-                      ),
-                    ],
-                  ),
+            // Target & Dana Terkunci / Piutang
+            if (isDebtReceivable) ...[
+              const _SectionLabel('Nominal Piutang / Talangan Saat Ini'),
+              const SizedBox(height: 6),
+              TextField(
+                key: const Key('pocket_allocated_field'),
+                controller: _allocatedController,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [RupiahInputFormatter()],
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _SectionLabel(
-                        _isEditMode ? 'Dana Terkunci' : 'Kunci Awal (Opsional)',
-                      ),
-                      const SizedBox(height: 6),
-                      TextField(
-                        key: const Key('pocket_allocated_field'),
-                        controller: _allocatedController,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: const [RupiahInputFormatter()],
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                decoration: const InputDecoration(
+                  prefixText: 'Rp ',
+                  hintText: '0 (Kosongkan jika baru akan menalangi)',
+                ),
+              ),
+            ] else ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SectionLabel(
+                          isDebtPayable
+                              ? 'Total / Sisa Hutangku'
+                              : 'Target Anggaran',
                         ),
-                        decoration: const InputDecoration(
-                          prefixText: 'Rp ',
-                          hintText: '0',
+                        const SizedBox(height: 6),
+                        TextField(
+                          key: const Key('pocket_target_field'),
+                          controller: _targetController,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: const [RupiahInputFormatter()],
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                          decoration: const InputDecoration(
+                            prefixText: 'Rp ',
+                            hintText: '200.000',
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SectionLabel(
+                          isDebtPayable
+                              ? 'Dana Dikunci Sekarang'
+                              : (_isEditMode
+                                  ? 'Dana Terkunci'
+                                  : 'Kunci Awal (Opsional)'),
+                        ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          key: const Key('pocket_allocated_field'),
+                          controller: _allocatedController,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: const [RupiahInputFormatter()],
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                          decoration: const InputDecoration(
+                            prefixText: 'Rp ',
+                            hintText: '0',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (isDebtPayable) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: ActionChip(
+                    key: const Key('btn_lock_full_debt'),
+                    avatar: const Icon(
+                      Icons.lock_rounded,
+                      size: 15,
+                      color: AppColors.primaryAction,
+                    ),
+                    label: const Text('Kunci Penuh'),
+                    backgroundColor: AppColors.softContainer,
+                    side: BorderSide(
+                      color: AppColors.primaryAction.withValues(alpha: 0.3),
+                    ),
+                    labelStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.softContainerText,
+                    ),
+                    onPressed: _handleLockFullDebt,
                   ),
                 ),
               ],
-            ),
+            ],
 
-            // Live Deficit Warning Banner (Delta-aware untuk mode Edit)
+            // Live Deficit Warning Banner (Delta-aware untuk mode Edit, disembunyikan untuk DEBT_RECEIVABLE)
             if (willBeDeficit) ...[
               const SizedBox(height: 12),
               Container(
@@ -501,80 +582,82 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 ),
               ),
             ],
-            const SizedBox(height: 16),
 
-            // Aturan Potongan (allocation_rule)
-            const _SectionLabel('Aturan Potongan Otomatis'),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: PocketUiHelpers.allocationRuleOptions.map((option) {
-                final isSelected = _allocationRule == option.value;
-                return ChoiceChip(
-                  key: Key('pocket_rule_${option.value}'),
-                  label: Text(option.label),
-                  selected: isSelected,
-                  selectedColor: AppColors.primaryAction,
-                  backgroundColor: AppColors.softContainer,
-                  labelStyle: TextStyle(
-                    color: isSelected
-                        ? Colors.white
-                        : AppColors.softContainerText,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+            // Aturan Potongan (allocation_rule — disembunyikan untuk DEBT_RECEIVABLE)
+            if (!isDebtReceivable) ...[
+              const SizedBox(height: 16),
+              const _SectionLabel('Aturan Potongan Otomatis'),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: PocketUiHelpers.allocationRuleOptions.map((option) {
+                  final isSelected = _allocationRule == option.value;
+                  return ChoiceChip(
+                    key: Key('pocket_rule_${option.value}'),
+                    label: Text(option.label),
+                    selected: isSelected,
+                    selectedColor: AppColors.primaryAction,
+                    backgroundColor: AppColors.softContainer,
+                    labelStyle: TextStyle(
+                      color: isSelected
+                          ? Colors.white
+                          : AppColors.softContainerText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    showCheckmark: false,
+                    onSelected: (_) {
+                      setState(() {
+                        _allocationRule = option.value;
+                        _customSplitController.clear();
+                        _errorMessage = null;
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+
+              if (_allocationRule == 'CUSTOM_PERCENTAGE') ...[
+                const SizedBox(height: 12),
+                const _SectionLabel('Persentase Potongan per Pemasukan (1–100%)'),
+                const SizedBox(height: 6),
+                TextField(
+                  key: const Key('pocket_custom_split_field'),
+                  controller: _customSplitController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ],
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
-                  showCheckmark: false,
-                  onSelected: (_) {
-                    setState(() {
-                      _allocationRule = option.value;
-                      _customSplitController.clear();
-                      _errorMessage = null;
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-
-            if (_allocationRule == 'CUSTOM_PERCENTAGE') ...[
-              const SizedBox(height: 12),
-              const _SectionLabel('Persentase Potongan per Pemasukan (1–100%)'),
-              const SizedBox(height: 6),
-              TextField(
-                key: const Key('pocket_custom_split_field'),
-                controller: _customSplitController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(3),
-                ],
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  decoration: const InputDecoration(
+                    hintText: 'Contoh: 50',
+                    suffixText: '%',
+                  ),
                 ),
-                decoration: const InputDecoration(
-                  hintText: 'Contoh: 50',
-                  suffixText: '%',
+              ] else if (_allocationRule == 'FIXED_PER_INCOME') ...[
+                const SizedBox(height: 12),
+                const _SectionLabel('Nominal Tetap per Pemasukan Utama'),
+                const SizedBox(height: 6),
+                TextField(
+                  key: const Key('pocket_custom_split_field'),
+                  controller: _customSplitController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: const [RupiahInputFormatter()],
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                  decoration: const InputDecoration(
+                    prefixText: 'Rp ',
+                    hintText: 'Contoh: 100.000',
+                  ),
                 ),
-              ),
-            ] else if (_allocationRule == 'FIXED_PER_INCOME') ...[
-              const SizedBox(height: 12),
-              const _SectionLabel('Nominal Tetap per Pemasukan Utama'),
-              const SizedBox(height: 6),
-              TextField(
-                key: const Key('pocket_custom_split_field'),
-                controller: _customSplitController,
-                keyboardType: TextInputType.number,
-                inputFormatters: const [RupiahInputFormatter()],
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-                decoration: const InputDecoration(
-                  prefixText: 'Rp ',
-                  hintText: 'Contoh: 100.000',
-                ),
-              ),
+              ],
             ],
 
             if (_errorMessage != null) ...[

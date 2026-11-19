@@ -597,4 +597,382 @@ void main() {
       expect(result.end, equals(DateTime(2026, 2, 28).millisecondsSinceEpoch));
     });
   });
+
+  group('RecalculationEngine — Debt Payable & Friend Receivable (Tiket 3.5)', () {
+    late RecalculationEngine engine;
+
+    setUp(() {
+      engine = const RecalculationEngine();
+    });
+
+    test('DEBT_RECEIVABLE tidak mengurangi Main_Safe_To_Spend (anti-double-deduction) dan tidak terpotong pemasukan utama', () {
+      final accounts = [
+        const AccountModel(
+          id: 'acc-jago',
+          name: 'Bank Jago',
+          type: 'LIQUID',
+          balance: 400000,
+        ),
+      ];
+
+      final pockets = [
+        const PocketModel(
+          id: 'p-kakak',
+          name: 'Kirim Kakak',
+          icon: 'family_restroom',
+          behaviorType: 'FIXED_COMMITMENT',
+          targetAmount: 200000,
+          allocatedAmount: 100000,
+        ),
+        const PocketModel(
+          id: 'p-talangan',
+          name: 'Piutang Andi',
+          icon: 'wallet',
+          behaviorType: 'DEBT_RECEIVABLE',
+          targetAmount: 150000, // bahkan jika diisi > 0, tetap tidak boleh dipotong otomatis
+          allocatedAmount: 80000,
+        ),
+      ];
+
+      // Total locked hanya menghitung p-kakak (100.000), bukan p-talangan (80.000)
+      expect(engine.calculateTotalLockedPockets(pockets), equals(100000));
+      final safeToSpend = engine.calculateMainSafeToSpend(
+        accounts: accounts,
+        pockets: pockets,
+      );
+      expect(safeToSpend, equals(300000), reason: '400.000 - 100.000 = 300.000');
+
+      final totalReceivables = engine.calculateTotalReceivables(pockets);
+      expect(totalReceivables, equals(80000));
+
+      final effectiveMain = engine.calculateEffectiveMainWithReceivables(
+        accounts: accounts,
+        pockets: pockets,
+      );
+      expect(effectiveMain, equals(380000), reason: '300.000 + 80.000 = 380.000');
+
+      // Saat pemasukan utama masuk, DEBT_RECEIVABLE tidak ikut terpotong
+      final updatedPockets = engine.calculateObligationCuts(
+        pockets: pockets,
+        cycleDurationDays: 14,
+      );
+      final updatedKakak = updatedPockets.firstWhere((p) => p.id == 'p-kakak');
+      final updatedTalangan = updatedPockets.firstWhere((p) => p.id == 'p-talangan');
+      expect(updatedKakak.allocatedAmount, equals(200000));
+      expect(updatedTalangan.allocatedAmount, equals(80000), reason: 'DEBT_RECEIVABLE tidak boleh dipotong otomatis');
+
+      // simulateObligationCuts juga mengecualikan DEBT_RECEIVABLE
+      final sims = engine.simulateObligationCuts(
+        pockets: pockets,
+        cycleDurationDays: 14,
+      );
+      expect(sims.any((s) => s.pocket.id == 'p-talangan'), isFalse);
+    });
+
+    test('Alur lengkap Nalangin Teman (EXPENSE) & Teman Bayar Hutang sebagian, lunas, dan berlebih (INCOME tanpa reset siklus)', () {
+      final t0 = DateTime(2026, 11, 1).millisecondsSinceEpoch;
+      var cycleSettings = CycleSettingsModel(
+        id: 1,
+        cycleDurationDays: 14,
+        triggerMode: 'EVENT_DRIVEN',
+        activeCycleStart: t0,
+        activeCycleEnd: t0 + (14 * 86400000),
+      );
+
+      var accounts = [
+        const AccountModel(
+          id: 'acc-jago',
+          name: 'Bank Jago',
+          type: 'LIQUID',
+          balance: 500000,
+        ),
+      ];
+
+      var pockets = [
+        const PocketModel(
+          id: 'p-kakak',
+          name: 'Kirim Kakak',
+          icon: 'family_restroom',
+          behaviorType: 'FIXED_COMMITMENT',
+          targetAmount: 200000,
+          allocatedAmount: 0,
+        ),
+        const PocketModel(
+          id: 'p-andi',
+          name: 'Talangan Andi',
+          icon: 'wallet',
+          behaviorType: 'DEBT_RECEIVABLE',
+          targetAmount: 0,
+          allocatedAmount: 0,
+        ),
+      ];
+
+      // 1. Nalangin Andi Rp 120.000 (EXPENSE dari Bank Jago ke pocket DEBT_RECEIVABLE)
+      final txNalangin = TransactionModel(
+        id: 'tx-nalangin-1',
+        type: 'EXPENSE',
+        amount: 120000,
+        accountId: 'acc-jago',
+        pocketId: 'p-andi',
+        categoryId: 'cat-makan',
+        timestamp: t0 + 3600000,
+      );
+
+      var res = engine.applyTransaction(
+        transaction: txNalangin,
+        accounts: accounts,
+        pockets: pockets,
+        cycleSettings: cycleSettings,
+        currentTimestamp: txNalangin.timestamp,
+      );
+
+      expect(res.accounts.first.balance, equals(380000), reason: 'Uang fisik keluar Rp 120.000');
+      expect(
+        res.pockets.firstWhere((p) => p.id == 'p-andi').allocatedAmount,
+        equals(120000),
+        reason: 'Piutang Andi naik Rp 120.000',
+      );
+      expect(res.mainSafeToSpend, equals(380000), reason: 'Main_Safe_To_Spend jujur mengikuti kas tersisa');
+      expect(res.totalReceivables, equals(120000));
+      expect(
+        res.effectiveMainWithReceivables,
+        equals(500000),
+        reason: 'Total hak uang (EffectiveMain) tetap utuh Rp 500.000',
+      );
+
+      // 2. Andi bayar sebagian Rp 50.000 (INCOME dengan pocketId = p-andi; walau isPrimaryIncome=true dikirim, wajib dipaksa false)
+      final txBayarSebagian = TransactionModel(
+        id: 'tx-repay-1',
+        type: 'INCOME',
+        amount: 50000,
+        accountId: 'acc-jago',
+        pocketId: 'p-andi',
+        categoryId: 'cat-gaji',
+        isPrimaryIncome: true, // Harus diabaikan/dipaksa false karena pelunasan DEBT_RECEIVABLE
+        timestamp: t0 + (3 * 86400000),
+      );
+
+      res = engine.processTransaction(
+        transaction: txBayarSebagian,
+        accounts: res.accounts,
+        pockets: res.pockets,
+        cycleSettings: res.cycleSettings,
+        currentTimestamp: txBayarSebagian.timestamp,
+      );
+
+      expect(res.accounts.first.balance, equals(430000));
+      expect(res.pockets.firstWhere((p) => p.id == 'p-andi').allocatedAmount, equals(70000));
+      expect(res.pockets.firstWhere((p) => p.id == 'p-kakak').allocatedAmount, equals(0), reason: 'Tidak boleh memotong pocket kewajiban');
+      expect(res.cycleSettings.activeCycleStart, equals(t0), reason: 'Siklus tidak boleh reset saat pelunasan piutang');
+      expect(res.mainSafeToSpend, equals(430000));
+      expect(res.effectiveMainWithReceivables, equals(500000));
+
+      // 3. Andi bayar lunas / berlebih Rp 80.000 (sisa piutang 70.000 -> di-clamp ke 0)
+      final txBayarLunas = TransactionModel(
+        id: 'tx-repay-2',
+        type: 'INCOME',
+        amount: 80000,
+        accountId: 'acc-jago',
+        pocketId: 'p-andi',
+        categoryId: 'cat-gaji',
+        isPrimaryIncome: false,
+        timestamp: t0 + (4 * 86400000),
+      );
+
+      res = engine.processTransaction(
+        transaction: txBayarLunas,
+        accounts: res.accounts,
+        pockets: res.pockets,
+        cycleSettings: res.cycleSettings,
+        currentTimestamp: txBayarLunas.timestamp,
+      );
+
+      expect(res.accounts.first.balance, equals(510000));
+      expect(res.pockets.firstWhere((p) => p.id == 'p-andi').allocatedAmount, equals(0), reason: 'Sisa piutang minimal 0');
+      expect(res.mainSafeToSpend, equals(510000));
+      expect(res.totalReceivables, equals(0));
+      expect(res.effectiveMainWithReceivables, equals(510000));
+    });
+
+    test('Alur lengkap DEBT_PAYABLE: kunci penuh (termasuk defisit), cicil via pemasukan utama, dan bayar sebagian/lunas tanpa over-deduct', () {
+      final t0 = DateTime(2026, 11, 1).millisecondsSinceEpoch;
+      final cycleSettings = CycleSettingsModel(
+        id: 1,
+        cycleDurationDays: 14,
+        triggerMode: 'EVENT_DRIVEN',
+        activeCycleStart: t0,
+        activeCycleEnd: t0 + (14 * 86400000),
+      );
+
+      // A. Kunci penuh yang melebihi saldo menyebabkan defisit jujur
+      final deficitAccounts = [
+        const AccountModel(
+          id: 'acc-jago',
+          name: 'Bank Jago',
+          type: 'LIQUID',
+          balance: 100000,
+        ),
+      ];
+      final lockedDebtPocket = [
+        const PocketModel(
+          id: 'p-hutang-budi',
+          name: 'Hutang Budi',
+          icon: 'wallet',
+          behaviorType: 'DEBT_PAYABLE',
+          targetAmount: 150000,
+          allocatedAmount: 150000,
+        ),
+      ];
+      expect(
+        engine.calculateMainSafeToSpend(
+          accounts: deficitAccounts,
+          pockets: lockedDebtPocket,
+        ),
+        equals(-50000),
+      );
+
+      // B. Cicil via pemasukan utama + bayar sebagian + pemasukan berikutnya tidak over-deduct
+      var accounts = [
+        const AccountModel(
+          id: 'acc-jago',
+          name: 'Bank Jago',
+          type: 'LIQUID',
+          balance: 0,
+        ),
+      ];
+      var pockets = [
+        const PocketModel(
+          id: 'p-hutang',
+          name: 'Hutang Kos',
+          icon: 'home',
+          behaviorType: 'DEBT_PAYABLE',
+          targetAmount: 200000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+        ),
+      ];
+
+      // Pastikan DEBT_PAYABLE masuk dalam simulateObligationCuts
+      final sims = engine.simulateObligationCuts(
+        pockets: pockets,
+        cycleDurationDays: 14,
+      );
+      expect(sims.length, equals(1));
+      expect(sims.first.pocket.id, equals('p-hutang'));
+      expect(sims.first.rawCut, equals(100000));
+
+      // 1. Pemasukan utama pertama Rp 500.000 (siklus 14 hari -> potong 50% = Rp 100.000)
+      var res = engine.processTransaction(
+        transaction: TransactionModel(
+          id: 'tx-inc-1',
+          type: 'INCOME',
+          amount: 500000,
+          accountId: 'acc-jago',
+          categoryId: 'cat-gaji',
+          isPrimaryIncome: true,
+          timestamp: t0,
+        ),
+        accounts: accounts,
+        pockets: pockets,
+        cycleSettings: cycleSettings,
+        currentTimestamp: t0,
+      );
+
+      var debtPocket = res.pockets.first;
+      expect(debtPocket.allocatedAmount, equals(100000));
+      expect(debtPocket.targetAmount, equals(200000));
+      expect(res.mainSafeToSpend, equals(400000));
+
+      // 2. Bayar hutang sebagian Rp 100.000 (EXPENSE dengan pocketId = p-hutang)
+      // allocatedAmount: 100.000 -> 0, targetAmount (sisa hutang): 200.000 -> 100.000
+      res = engine.processTransaction(
+        transaction: TransactionModel(
+          id: 'tx-pay-debt-1',
+          type: 'EXPENSE',
+          amount: 100000,
+          accountId: 'acc-jago',
+          pocketId: 'p-hutang',
+          categoryId: 'cat-cicilan',
+          timestamp: t0 + 86400000,
+        ),
+        accounts: res.accounts,
+        pockets: res.pockets,
+        cycleSettings: res.cycleSettings,
+        currentTimestamp: t0 + 86400000,
+      );
+
+      debtPocket = res.pockets.first;
+      expect(res.accounts.first.balance, equals(400000));
+      expect(debtPocket.allocatedAmount, equals(0));
+      expect(debtPocket.targetAmount, equals(100000), reason: 'Sisa hutang berkurang menjadi Rp 100.000');
+      expect(res.mainSafeToSpend, equals(400000), reason: 'Main_Safe_To_Spend tidak terpotong lagi karena memakai dana terkunci');
+
+      // 3. Pemasukan utama kedua Rp 500.000 (50% dari sisa target 100.000 = 50.000; atau pada siklus 30 hari max 100.000)
+      res = engine.processTransaction(
+        transaction: TransactionModel(
+          id: 'tx-inc-2',
+          type: 'INCOME',
+          amount: 500000,
+          accountId: 'acc-jago',
+          categoryId: 'cat-gaji',
+          isPrimaryIncome: true,
+          timestamp: t0 + (14 * 86400000),
+        ),
+        accounts: res.accounts,
+        pockets: res.pockets,
+        cycleSettings: res.cycleSettings.copyWith(cycleDurationDays: 30),
+        currentTimestamp: t0 + (14 * 86400000),
+      );
+
+      debtPocket = res.pockets.first;
+      expect(
+        debtPocket.allocatedAmount,
+        equals(100000),
+        reason: 'Hanya memotong sisa hutang Rp 100.000, tidak pernah memotong ulang Rp 100.000 yang sudah dibayar',
+      );
+      expect(debtPocket.targetAmount, equals(100000));
+
+      // 4. Bayar lunas sisa Rp 100.000 -> allocatedAmount == 0, targetAmount == 0
+      res = engine.processTransaction(
+        transaction: TransactionModel(
+          id: 'tx-pay-debt-2',
+          type: 'EXPENSE',
+          amount: 100000,
+          accountId: 'acc-jago',
+          pocketId: 'p-hutang',
+          categoryId: 'cat-cicilan',
+          timestamp: t0 + (15 * 86400000),
+        ),
+        accounts: res.accounts,
+        pockets: res.pockets,
+        cycleSettings: res.cycleSettings,
+        currentTimestamp: t0 + (15 * 86400000),
+      );
+
+      debtPocket = res.pockets.first;
+      expect(debtPocket.allocatedAmount, equals(0));
+      expect(debtPocket.targetAmount, equals(0));
+
+      // 5. Pemasukan utama ketiga -> potongan Rp 0 karena targetAmount sudah 0
+      res = engine.processTransaction(
+        transaction: TransactionModel(
+          id: 'tx-inc-3',
+          type: 'INCOME',
+          amount: 500000,
+          accountId: 'acc-jago',
+          categoryId: 'cat-gaji',
+          isPrimaryIncome: true,
+          timestamp: t0 + (30 * 86400000),
+        ),
+        accounts: res.accounts,
+        pockets: res.pockets,
+        cycleSettings: res.cycleSettings,
+        currentTimestamp: t0 + (30 * 86400000),
+      );
+
+      debtPocket = res.pockets.first;
+      expect(debtPocket.allocatedAmount, equals(0));
+      expect(debtPocket.targetAmount, equals(0));
+    });
+  });
 }

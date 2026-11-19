@@ -435,4 +435,244 @@ void main() {
 
     await db.close();
   });
+
+  testWidgets(
+      'Tiket 3.5 flow: Buat pocket DEBT_PAYABLE (Kunci Penuh & delta edit) dan DEBT_RECEIVABLE, catat talangan, pelunasan teman di tab INCOME, dan bayar hutangku',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // Saldo awal Bank Jago Rp 500.000
+    await repo.recordTransaction(
+      const TransactionModel(
+        id: 'tx_seed_500k',
+        type: 'INCOME',
+        amount: 500000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        isPrimaryIncome: false,
+        timestamp: fixedNow,
+      ),
+    );
+
+    await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
+    await tester.pumpAndSettle();
+
+    // ---------------------------------------------------------
+    // 1. BUAT POCKET DEBT_PAYABLE ("Hutang Budi") DENGAN TOMBOL KUNCI PENUH
+    // ---------------------------------------------------------
+    await scrollAndTap(tester, find.byKey(const Key('btn_add_pocket_empty')));
+    await tester.enterText(
+      find.byKey(const Key('pocket_name_field')),
+      'Hutang Budi',
+    );
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('pocket_behavior_DEBT_PAYABLE')),
+    );
+
+    expect(find.text('Total / Sisa Hutangku'), findsOneWidget);
+    expect(find.text('Dana Dikunci Sekarang'), findsOneWidget);
+    expect(find.byKey(const Key('btn_lock_full_debt')), findsOneWidget);
+
+    // Tap Kunci Penuh saat target masih kosong -> aman (tetap kosong & tidak crash)
+    await scrollAndTap(tester, find.byKey(const Key('btn_lock_full_debt')));
+    expect(tester.takeException(), isNull);
+
+    // Isi target Rp 200.000 lalu tap Kunci Penuh -> alokasi otomatis terisi 200.000
+    await tester.enterText(
+      find.byKey(const Key('pocket_target_field')),
+      '200000',
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_lock_full_debt')));
+
+    final allocatedField = tester.widget<TextField>(
+      find.byKey(const Key('pocket_allocated_field')),
+    );
+    expect(allocatedField.controller?.text, equals('200.000'));
+    expect(find.byKey(const Key('pocket_deficit_warning')), findsNothing);
+
+    await scrollAndTap(tester, find.byKey(const Key('btn_save_pocket')));
+
+    // Main_Safe_To_Spend = 500.000 - 200.000 = 300.000
+    expect(find.text('Rp 300.000'), findsOneWidget);
+    expect(find.text('Terkunci Rp 200.000 / Sisa Rp 200.000'), findsOneWidget);
+
+    // ---------------------------------------------------------
+    // 2. BUAT POCKET DEBT_RECEIVABLE ("Talangan Andi") — TANPA TARGET & TANPA DEFICIT WARNING
+    // ---------------------------------------------------------
+    await scrollAndTap(tester, find.byKey(const Key('btn_add_pocket_grid')));
+    await tester.enterText(
+      find.byKey(const Key('pocket_name_field')),
+      'Talangan Andi',
+    );
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('pocket_behavior_DEBT_RECEIVABLE')),
+    );
+
+    // Input target & allocation_rule disembunyikan
+    expect(find.byKey(const Key('pocket_target_field')), findsNothing);
+    expect(find.byKey(const Key('pocket_rule_AUTO_BY_CYCLE')), findsNothing);
+    expect(find.text('Nominal Piutang / Talangan Saat Ini'), findsOneWidget);
+
+    // Meski diisi Rp 900.000 (> Main_Safe_To_Spend Rp 300.000), TIDAK menampilkan deficit warning
+    await tester.enterText(
+      find.byKey(const Key('pocket_allocated_field')),
+      '900000',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pocket_deficit_warning')), findsNothing);
+
+    // Jika diubah ke DEBT_PAYABLE saat alokasi 900.000 -> delta warning langsung muncul!
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('pocket_behavior_DEBT_PAYABLE')),
+    );
+    expect(find.byKey(const Key('pocket_deficit_warning')), findsOneWidget);
+
+    // Kembalikan ke DEBT_RECEIVABLE dengan alokasi awal 0 (akan dicatat lewat transaksi talangan)
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('pocket_behavior_DEBT_RECEIVABLE')),
+    );
+    await tester.enterText(
+      find.byKey(const Key('pocket_allocated_field')),
+      '0',
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_save_pocket')));
+
+    final allPockets = await repo.getPockets();
+    final hutangBudi = allPockets.firstWhere((p) => p.name == 'Hutang Budi');
+    final talanganAndi = allPockets.firstWhere((p) => p.name == 'Talangan Andi');
+
+    // ---------------------------------------------------------
+    // 3. CATAT PENGELUARAN NALANGIN TEMAN (Rp 100.000 ke Talangan Andi)
+    // ---------------------------------------------------------
+    await tester.tap(find.byKey(const Key('btn_quick_add')));
+    await tester.pumpAndSettle();
+
+    // Verifikasi label kontekstual pada chip pocket EXPENSE
+    expect(
+      find.text('Talangan Andi • Nalangin (Rp 0)'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Hutang Budi • Bayar Hutang (Sisa Rp 200.000)'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('quick_add_amount_field')),
+      '100000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('quick_add_note_field')),
+      'Talangin Tiket Andi',
+    );
+    await scrollAndTap(
+      tester,
+      find.byKey(Key('chip_pocket_${talanganAndi.id}')),
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_submit_transaction')));
+
+    // Saldo Bank Jago turun ke 400.000, Main_Safe_To_Spend = 400.000 - 200.000 = 200.000
+    // Piutang Andi naik ke 100.000 -> Panel transparan Hero tampil: EffectiveMain = 300.000
+    expect(find.text('Rp 200.000'), findsWidgets);
+    expect(find.byKey(const Key('hero_receivables_panel')), findsOneWidget);
+    expect(find.text('Dana talangan (piutang): +Rp 100.000'), findsOneWidget);
+    expect(find.text('Total hak uangmu: Rp 300.000'), findsOneWidget);
+    expect(find.text('Piutang aktif: Rp 100.000'), findsOneWidget);
+
+    // ---------------------------------------------------------
+    // 4. SANITASI PERPINDAHAN TAB & CATAT PELUNASAN TEMAN DI TAB INCOME (Rp 60.000)
+    // ---------------------------------------------------------
+    await tester.tap(find.byKey(const Key('btn_quick_add')));
+    await tester.pumpAndSettle();
+
+    // Pilih pocket Hutang Budi di tab EXPENSE, lalu pindah ke tab INCOME -> _selectedPocketId harus di-reset ke Main Pocket
+    await scrollAndTap(
+      tester,
+      find.byKey(Key('chip_pocket_${hutangBudi.id}')),
+    );
+    await scrollAndTap(tester, find.byKey(const Key('tab_type_income')));
+
+    // Di tab INCOME, Tujuan Pemasukan tampil; Main Pocket / Biasa terpilih default & switch Pemasukan Utama aktif
+    expect(find.text('Tujuan Pemasukan'), findsOneWidget);
+    final mainIncomeChip = tester.widget<ChoiceChip>(
+      find.byKey(const Key('chip_income_pocket_main')),
+    );
+    expect(mainIncomeChip.selected, isTrue);
+
+    var incomeSwitch = tester.widget<SwitchListTile>(
+      find.byKey(const Key('switch_primary_income')),
+    );
+    expect(incomeSwitch.value, isTrue);
+    expect(incomeSwitch.onChanged, isNotNull);
+
+    // Pilih chip Pelunasan: Talangan Andi -> switch Pemasukan Utama otomatis mati & nonaktif
+    await scrollAndTap(
+      tester,
+      find.byKey(Key('chip_income_pocket_${talanganAndi.id}')),
+    );
+    incomeSwitch = tester.widget<SwitchListTile>(
+      find.byKey(const Key('switch_primary_income')),
+    );
+    expect(incomeSwitch.value, isFalse);
+    expect(incomeSwitch.onChanged, isNull);
+
+    await tester.enterText(
+      find.byKey(const Key('quick_add_amount_field')),
+      '60000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('quick_add_note_field')),
+      'Andi ganti sebagian',
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_submit_transaction')));
+
+    // Saldo Bank Jago naik ke 460.000 -> Main_Safe_To_Spend = 260.000
+    // Sisa Piutang Andi = 40.000 -> Total hak uangmu tetap Rp 300.000
+    expect(find.text('Rp 260.000'), findsOneWidget);
+    expect(find.text('Dana talangan (piutang): +Rp 40.000'), findsOneWidget);
+    expect(find.text('Total hak uangmu: Rp 300.000'), findsOneWidget);
+    expect(find.text('Piutang aktif: Rp 40.000'), findsOneWidget);
+
+    // ---------------------------------------------------------
+    // 5. BAYAR HUTANGKU SEBAGIAN (Rp 150.000 dari pocket Hutang Budi)
+    // ---------------------------------------------------------
+    await tester.tap(find.byKey(const Key('btn_quick_add')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('quick_add_amount_field')),
+      '150000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('quick_add_note_field')),
+      'Cicil Hutang Budi',
+    );
+    await scrollAndTap(
+      tester,
+      find.byKey(Key('chip_pocket_${hutangBudi.id}')),
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_submit_transaction')));
+
+    // Hutang Budi: allocatedAmount 200.000 -> 50.000, targetAmount 200.000 -> 50.000
+    // Main_Safe_To_Spend tetap Rp 260.000 karena memakai dana yang sudah dikunci
+    expect(find.text('Rp 260.000'), findsOneWidget);
+    expect(find.text('Terkunci Rp 50.000 / Sisa Rp 50.000'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await db.close();
+  });
 }

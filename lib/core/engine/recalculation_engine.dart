@@ -28,6 +28,8 @@ class RecalculationResult {
   final List<PocketModel> pockets;
   final CycleSettingsModel cycleSettings;
   final int mainSafeToSpend;
+  final int totalReceivables;
+  final int effectiveMainWithReceivables;
   final int remainingDays;
   final int dailySpendingLimit;
 
@@ -36,13 +38,26 @@ class RecalculationResult {
     required this.pockets,
     required this.cycleSettings,
     required this.mainSafeToSpend,
+    this.totalReceivables = 0,
+    int? effectiveMainWithReceivables,
     required this.remainingDays,
     required this.dailySpendingLimit,
-  });
+  }) : effectiveMainWithReceivables =
+           effectiveMainWithReceivables ?? (mainSafeToSpend + totalReceivables);
 }
 
 class RecalculationEngine {
+  static const String behaviorDebtPayable = PocketModel.behaviorDebtPayable;
+  static const String behaviorDebtReceivable = PocketModel.behaviorDebtReceivable;
+
   const RecalculationEngine();
+
+  /// Menghitung total dana terkunci pada seluruh pocket aktif selain piutang teman (DEBT_RECEIVABLE).
+  int calculateTotalLockedPockets(List<PocketModel> pockets) {
+    return pockets
+        .where((p) => p.isActive && p.behaviorType != behaviorDebtReceivable)
+        .fold<int>(0, (sum, p) => sum + p.allocatedAmount);
+  }
 
   /// Menghitung Main_Safe_To_Spend = Total_Liquid_Assets - Total_Locked_Pockets
   /// Nilai negatif ditampilkan jujur (tanpa di-clamp ke 0) bila terjadi defisit.
@@ -54,11 +69,30 @@ class RecalculationEngine {
         .where((a) => a.type == 'LIQUID')
         .fold<int>(0, (sum, a) => sum + a.balance);
 
-    final totalLocked = pockets
-        .where((p) => p.isActive)
-        .fold<int>(0, (sum, p) => sum + p.allocatedAmount);
+    final totalLocked = calculateTotalLockedPockets(pockets);
 
     return totalLiquid - totalLocked;
+  }
+
+  /// Menghitung total dana talangan / piutang teman aktif (DEBT_RECEIVABLE).
+  int calculateTotalReceivables(List<PocketModel> pockets) {
+    return pockets
+        .where((p) => p.isActive && p.behaviorType == behaviorDebtReceivable)
+        .fold<int>(0, (sum, p) => sum + p.allocatedAmount);
+  }
+
+  /// Menghitung total hak uang sebenarnya termasuk dana talangan yang harus dibayar teman:
+  /// Effective_Main = Main_Safe_To_Spend + Total_Receivables.
+  int calculateEffectiveMainWithReceivables({
+    required List<AccountModel> accounts,
+    required List<PocketModel> pockets,
+  }) {
+    final safeToSpend = calculateMainSafeToSpend(
+      accounts: accounts,
+      pockets: pockets,
+    );
+    final totalReceivables = calculateTotalReceivables(pockets);
+    return safeToSpend + totalReceivables;
   }
 
   /// Menghitung sisa hari dalam siklus aktif.
@@ -212,7 +246,7 @@ class RecalculationEngine {
     }
   }
 
-  /// Menyimulasikan potongan kewajiban otomatis untuk pocket aktif (FIXED_COMMITMENT & SINKING_FUND)
+  /// Menyimulasikan potongan kewajiban otomatis untuk pocket aktif (FIXED_COMMITMENT, SINKING_FUND, & DEBT_PAYABLE)
   /// pada durasi siklus tertentu tanpa memodifikasi state database.
   List<ObligationCutSimulation> simulateObligationCuts({
     required List<PocketModel> pockets,
@@ -222,7 +256,9 @@ class RecalculationEngine {
     final eligiblePockets = pockets.where(
       (p) =>
           p.isActive &&
-          (p.behaviorType == 'FIXED_COMMITMENT' || p.behaviorType == 'SINKING_FUND'),
+          (p.behaviorType == 'FIXED_COMMITMENT' ||
+              p.behaviorType == 'SINKING_FUND' ||
+              p.behaviorType == behaviorDebtPayable),
     );
 
     return eligiblePockets.map((pocket) {
@@ -267,12 +303,15 @@ class RecalculationEngine {
   }
 
   /// Menghitung potongan kewajiban otomatis pada pocket yang aktif dengan aturan anti-overdeduction.
+  /// Mengecualikan DEBT_RECEIVABLE agar pemasukan utama tidak pernah memotong otomatis ke pocket piutang.
   List<PocketModel> calculateObligationCuts({
     required List<PocketModel> pockets,
     required int cycleDurationDays,
   }) {
     return pockets.map((pocket) {
-      if (!pocket.isActive) return pocket;
+      if (!pocket.isActive || pocket.behaviorType == behaviorDebtReceivable) {
+        return pocket;
+      }
 
       final rawCut = _calculateRawCut(pocket, cycleDurationDays);
 
@@ -284,6 +323,23 @@ class RecalculationEngine {
         allocatedAmount: pocket.allocatedAmount + actualCut,
       );
     }).toList();
+  }
+
+  /// Alias atomik untuk memproses transaksi baru.
+  RecalculationResult applyTransaction({
+    required TransactionModel transaction,
+    required List<AccountModel> accounts,
+    required List<PocketModel> pockets,
+    required CycleSettingsModel cycleSettings,
+    required int currentTimestamp,
+  }) {
+    return processTransaction(
+      transaction: transaction,
+      accounts: accounts,
+      pockets: pockets,
+      cycleSettings: cycleSettings,
+      currentTimestamp: currentTimestamp,
+    );
   }
 
   /// Memproses transaksi baru dan memperbarui saldo akun, alokasi pocket, siklus, serta metrik keuangan.
@@ -298,7 +354,25 @@ class RecalculationEngine {
     var updatedPockets = List<PocketModel>.from(pockets);
     var updatedCycle = cycleSettings;
 
-    if (transaction.isPrimaryIncome) {
+    PocketModel? targetPocket;
+    if (transaction.pocketId != null) {
+      for (final p in updatedPockets) {
+        if (p.id == transaction.pocketId) {
+          targetPocket = p;
+          break;
+        }
+      }
+    }
+
+    // Pelunasan piutang dari teman (INCOME ke pocket DEBT_RECEIVABLE) tidak pernah me-reset siklus.
+    final isReceivableRepayment =
+        transaction.type == 'INCOME' &&
+        targetPocket != null &&
+        targetPocket.behaviorType == behaviorDebtReceivable;
+    final effectiveIsPrimaryIncome =
+        transaction.isPrimaryIncome && !isReceivableRepayment;
+
+    if (effectiveIsPrimaryIncome) {
       // 1. Reset / update siklus aktif
       final dates = calculateCycleDatesOnPrimaryIncome(
         transactionTimestamp: transaction.timestamp,
@@ -325,13 +399,24 @@ class RecalculationEngine {
         cycleDurationDays: updatedCycle.cycleDurationDays,
       );
     } else if (transaction.type == 'INCOME') {
-      // Pemasukan sekunder biasa (tidak me-reset siklus atau potong kewajiban)
+      // Pemasukan sekunder biasa atau pelunasan piutang teman (tidak me-reset siklus atau potong kewajiban)
       updatedAccounts = updatedAccounts.map((acc) {
         if (acc.id == transaction.accountId) {
           return acc.copyWith(balance: acc.balance + transaction.amount);
         }
         return acc;
       }).toList();
+
+      if (isReceivableRepayment) {
+        updatedPockets = updatedPockets.map((p) {
+          if (p.id == transaction.pocketId) {
+            return p.copyWith(
+              allocatedAmount: max(0, p.allocatedAmount - transaction.amount),
+            );
+          }
+          return p;
+        }).toList();
+      }
     } else if (transaction.type == 'EXPENSE') {
       final accountIndex = updatedAccounts.indexWhere((a) => a.id == transaction.accountId);
       if (accountIndex == -1) {
@@ -345,10 +430,23 @@ class RecalculationEngine {
           balance: account.balance - transaction.amount,
         );
 
-        // Jika belanja dari pocket khusus, kurangi alokasi dana pocket tersebut (EC-06)
+        // Jika transaksi terhubung ke pocket khusus:
         if (transaction.pocketId != null) {
           updatedPockets = updatedPockets.map((p) {
             if (p.id == transaction.pocketId) {
+              if (p.behaviorType == behaviorDebtReceivable) {
+                // Nalangin teman: piutang bertambah
+                return p.copyWith(
+                  allocatedAmount: p.allocatedAmount + transaction.amount,
+                );
+              } else if (p.behaviorType == behaviorDebtPayable) {
+                // Membayar hutangku: dana terkunci & sisa pokok hutang berkurang
+                return p.copyWith(
+                  allocatedAmount: max(0, p.allocatedAmount - transaction.amount),
+                  targetAmount: max(0, p.targetAmount - transaction.amount),
+                );
+              }
+              // Pengeluaran kewajiban biasa (EC-06)
               return p.copyWith(
                 allocatedAmount: max(0, p.allocatedAmount - transaction.amount),
               );
@@ -391,6 +489,9 @@ class RecalculationEngine {
       pockets: updatedPockets,
     );
 
+    final totalReceivables = calculateTotalReceivables(updatedPockets);
+    final effectiveMain = safeToSpend + totalReceivables;
+
     final remainingDays = calculateRemainingDays(
       activeCycleEnd: updatedCycle.activeCycleEnd,
       nowTimestamp: currentTimestamp,
@@ -406,6 +507,8 @@ class RecalculationEngine {
       pockets: updatedPockets,
       cycleSettings: updatedCycle,
       mainSafeToSpend: safeToSpend,
+      totalReceivables: totalReceivables,
+      effectiveMainWithReceivables: effectiveMain,
       remainingDays: remainingDays,
       dailySpendingLimit: dailyLimit,
     );

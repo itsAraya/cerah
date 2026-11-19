@@ -1,8 +1,15 @@
 class PocketModel {
+  static const String behaviorFixedCommitment = 'FIXED_COMMITMENT';
+  static const String behaviorInstallmentReserve = 'INSTALLMENT_RESERVE';
+  static const String behaviorSinkingFund = 'SINKING_FUND';
+  static const String behaviorSpendingCap = 'SPENDING_CAP';
+  static const String behaviorDebtPayable = 'DEBT_PAYABLE';
+  static const String behaviorDebtReceivable = 'DEBT_RECEIVABLE';
+
   final String id;
   final String name;
   final String icon;
-  final String behaviorType; // 'FIXED_COMMITMENT' | 'INSTALLMENT_RESERVE' | 'SINKING_FUND' | 'SPENDING_CAP'
+  final String behaviorType; // 'FIXED_COMMITMENT' | 'INSTALLMENT_RESERVE' | 'SINKING_FUND' | 'SPENDING_CAP' | 'DEBT_PAYABLE' | 'DEBT_RECEIVABLE'
   final int targetAmount;
   final int allocatedAmount;
   final String allocationRule; // 'AUTO_BY_CYCLE' | 'CUSTOM_PERCENTAGE' | 'FIXED_PER_INCOME'

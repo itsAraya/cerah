@@ -13,8 +13,11 @@ class HeroSafeToSpendCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final safeToSpendAsync = ref.watch(mainSafeToSpendProvider);
     final dailyLimitAsync = ref.watch(dailySpendingLimitProvider);
+    final totalReceivablesAsync = ref.watch(totalReceivablesProvider);
+    final effectiveMainAsync = ref.watch(effectiveMainWithReceivablesProvider);
     final accountsAsync = ref.watch(accountsStreamProvider);
     final pocketsAsync = ref.watch(pocketsStreamProvider);
+    final engine = ref.watch(recalculationEngineProvider);
 
     return safeToSpendAsync.when(
       data: (safeToSpend) {
@@ -25,10 +28,13 @@ class HeroSafeToSpendCard extends ConsumerWidget {
                 .fold<int>(0, (sum, a) => sum + a.balance) ??
             0;
 
-        final totalLocked = pocketsAsync.value
-                ?.where((p) => p.isActive)
-                .fold<int>(0, (sum, p) => sum + p.allocatedAmount) ??
-            0;
+        final totalLocked = pocketsAsync.value != null
+            ? engine.calculateTotalLockedPockets(pocketsAsync.value!)
+            : 0;
+
+        final totalReceivables = totalReceivablesAsync.value ?? 0;
+        final effectiveMain =
+            effectiveMainAsync.value ?? (safeToSpend + totalReceivables);
 
         final dailyLimit = dailyLimitAsync.value ?? 0;
 
@@ -178,6 +184,78 @@ class HeroSafeToSpendCard extends ConsumerWidget {
                   ],
                 ),
               ),
+
+              // Kapsul/Panel Dana Transparan Piutang Teman (hanya tampil jika totalReceivables > 0)
+              if (totalReceivables > 0) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const Key('hero_receivables_panel'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDeficit
+                        ? Colors.white.withValues(alpha: 0.82)
+                        : Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isDeficit
+                          ? AppColors.deficitBorder
+                          : Colors.white.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.handshake_outlined,
+                            size: 15,
+                            color: isDeficit
+                                ? AppColors.deficitAlert
+                                : Colors.white.withValues(alpha: 0.95),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Dana talangan (piutang): +${CurrencyFormatter.formatRupiah(totalReceivables)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDeficit
+                                    ? AppColors.deficitAlert
+                                    : Colors.white.withValues(alpha: 0.95),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Total hak uangmu: ${CurrencyFormatter.formatRupiah(effectiveMain)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: isDeficit
+                              ? AppColors.textPrimary
+                              : Colors.white,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
 
               // Sub-info: Total Saldo Bank & Terkunci di Pocket
