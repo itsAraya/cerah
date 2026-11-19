@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../transactions/presentation/widgets/quick_add_transaction_sheet.dart';
 
 class BottomActionDock extends StatelessWidget {
   const BottomActionDock({super.key});
@@ -37,10 +38,7 @@ class BottomActionDock extends StatelessWidget {
                   height: 52,
                   child: FilledButton.icon(
                     key: const Key('btn_quick_add'),
-                    onPressed: () => _showPlaceholder(
-                      context,
-                      'Form Quick-Add akan hadir di Tiket 2.2',
-                    ),
+                    onPressed: () => showQuickAddTransactionSheet(context),
                     icon: const Icon(Icons.add_rounded, size: 22),
                     label: const Text('Catat'),
                   ),

@@ -6,7 +6,7 @@
   - [x] Tiket 1.2: Repository & State Management (Riverpod) untuk operasi CRUD transaksi, seed data awal (Akun, Kategori, Default Pockets), dan sinkronisasi saldo reaktif.
 - [ ] **Phase 2: Blue Sky UI & Core Flows**
   - [x] Tiket 2.1: ThemeData *Blue Sky* (Expressive M3), setup `device_preview` untuk preview layar HP di Desktop, dan Home Dashboard (*Hero Safe-to-Spend Card*, *Cycle Countdown*, *Daily Limit*, *Custom Pockets Grid*).
-  - [ ] Tiket 2.2: *Quick-Add Transaction* 3 langkah & manajemen *Dynamic Custom Pockets* (Tambah/Edit/Hapus pocket di tengah siklus).
+  - [x] Tiket 2.2: *Quick-Add Transaction* 3 langkah & manajemen *Dynamic Custom Pockets* (Tambah/Edit/Hapus pocket di tengah siklus).
   - [ ] Tiket 2.3: Halaman *Pengaturan Siklus Pemasukan* (`14` / `23` / `30` / Custom hari, mode `EVENT_DRIVEN` vs `FIXED_DATE`) dengan simulasi potongan langsung.
 - [ ] **Phase 3: Hybrid Smart Scanner**
   - [ ] Tiket 3.1: EMVCo QRIS Parser (Tag 54, 59, 60) via `mobile_scanner` (dengan `Platform.isAndroid` guard).
@@ -71,20 +71,24 @@
 - `lib/core/providers/finance_providers.dart`: Riverpod state management dan providers reaktif (`mainSafeToSpendProvider`, `dailySpendingLimitProvider`, `activeCycleStatusProvider`, stream providers).
 - `lib/core/theme/app_colors.dart`: Palet warna desain sistem Blue Sky (#F4F9FD, #0284C7, #38BDF8, #E0F2FE, dll.).
 - `lib/core/theme/app_theme.dart`: ThemeData Expressive M3 & `AppRadii` (`28/22/16/32`), input/button theme, dan `FontFeature.tabularFigures()`.
-- `lib/core/utils/currency_formatter.dart`: Formatter nominal integer Rupiah murni `int` (e.g. `Rp 2.400.000` / `-Rp 50.000`).
+- `lib/core/utils/currency_formatter.dart`: Formatter nominal integer Rupiah murni `int` (`formatRupiah`, `formatPlainNumber`, `parseRupiah`) serta `RupiahInputFormatter` (maks 12 digit, pemisah ribuan real-time).
 - `lib/core/database/connection/`: Multi-platform Drift SQLite connection (Native IO + Web).
+- `lib/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart`: Modal Bottom Sheet Quick-Add 3 langkah (`EXPENSE`, `INCOME` khusus akun `LIQUID` + toggle Pemasukan Utama default aktif, dan `TRANSFER` dengan guard akun asal != tujuan serta auto-pilih `Cadangan PayLater` saat pelunasan `LIABILITY`).
+- `lib/features/pockets/presentation/utils/pocket_ui_helpers.dart`: Pemetaan terpusat ikon pocket, label `behavior_type`, dan label `allocation_rule`.
+- `lib/features/pockets/presentation/widgets/pocket_form_bottom_sheet.dart`: Modal Bottom Sheet CRUD *Dynamic Custom Pockets* (Tambah, Edit dengan *delta live deficit warning*, Nonaktifkan, Hapus aman FK, validasi `CUSTOM_PERCENTAGE` 1–100%).
 - `lib/features/home/presentation/widgets/home_header.dart`: Top header (`"Cerah"`, tombol ikon Pengaturan Siklus, dan badge siklus `Hari ke-X dari Y • Sisa Z hari` aman terhadap overdue `EC-08`).
 - `lib/features/home/presentation/widgets/hero_safe_to_spend_card.dart`: Hero card gradient Blue Sky / banner defisit merah (`#FFE4E6` / `#E11D48`), kapsul batas harian, serta sub-info `Total Saldo Bank` & `Terkunci di Pocket`.
-- `lib/features/home/presentation/widgets/pockets_grid_section.dart`: Grid amplop anggaran aktif dengan progress bar lembut (aman saat `targetAmount <= 0`), *empty state* rapi saat 0 pocket, serta kartu aksi `+ Tambah Pocket`.
+- `lib/features/home/presentation/widgets/pockets_grid_section.dart`: Grid amplop anggaran aktif dengan progress bar lembut (aman saat `targetAmount <= 0`), *empty state* rapi saat 0 pocket, kartu aksi `+ Tambah Pocket`, serta tap kartu pocket terhubung ke `PocketFormBottomSheet`.
 - `lib/features/home/presentation/widgets/recent_transactions_section.dart`: Daftar maksimal 5 transaksi terakhir (ikon kategori, merchant/catatan, badge akun aman, nominal) dengan *empty state*.
-- `lib/features/home/presentation/widgets/bottom_action_dock.dart`: Bottom Action Dock ber-`SafeArea(top: false)` berisi tombol utama `+ Catat` dan tombol ikon `Scan Struk / QRIS` (placeholder SnackBar untuk Tiket 2.2 & Phase 3).
+- `lib/features/home/presentation/widgets/bottom_action_dock.dart`: Bottom Action Dock ber-`SafeArea(top: false)` berisi tombol utama `+ Catat` (terhubung ke `QuickAddTransactionSheet`) dan tombol ikon `Scan Struk / QRIS` (placeholder Phase 3).
 - `lib/features/home/presentation/home_screen.dart`: Layar dashboard utama Cerah terhubung penuh secara reaktif dengan Riverpod.
 - `lib/main.dart`: Root entrypoint dengan single instance `AppDatabase`, auto-seeder, `ProviderScope`, dan `DevicePreview` khusus Desktop (`!kReleaseMode && !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)`).
 - `test/core/engine/recalculation_engine_test.dart`: Unit test komprehensif menguji skenario `EC-01` s.d. `EC-08` (100% lolos).
 - `test/core/database/app_database_test.dart`: Unit test skema dan CRUD Drift SQLite in-memory (100% lolos).
 - `test/core/repositories/finance_repository_test.dart`: Integration test repository layer (4 akun seed termasuk `Tunai`, 0 pocket awal, auto-fallback `Cadangan PayLater` pada belanja `LIABILITY`, transaksi pemasukan, pengeluaran, dan custom pocket; 100% lolos).
 - `test/core/providers/finance_providers_test.dart`: Integration test Riverpod state management (sinkronisasi reaktif safe-to-spend, daily spending limit, status siklus, dan PayLater fallback; 100% lolos).
-- `test/features/home/home_screen_test.dart`: Widget test HomeScreen (format Rupiah, empty state 0 pocket, normal state saldo positif + transaksi, deficit state merah `< 0`, overdue cycle `EC-08`, dan placeholder Bottom Action Dock; 100% lolos).
+- `test/features/home/home_screen_test.dart`: Widget test HomeScreen (format Rupiah, empty state 0 pocket, normal state saldo positif + transaksi, deficit state merah `< 0`, overdue cycle `EC-08`, dan verifikasi buka `QuickAddTransactionSheet`; 100% lolos).
+- `test/features/transactions/quick_add_and_pockets_test.dart`: Widget test end-to-end Tiket 2.2 (Quick-Add pemasukan utama, pengeluaran harian, belanja PayLater `EC-07`, pelunasan PayLater, transfer antar-dompet `LIQUID`, serta CRUD Custom Pocket hingga kondisi defisit `EC-05`, delta warning, validasi persen, nonaktifkan, dan hapus aman FK; 100% lolos).
 
 ## Known Notes & Decisions
 - Pengembangan dilakukan tanpa Android Studio: preview UI memakai target Desktop + `device_preview`, sedangkan kompilasi `.apk` memakai GitHub Actions.

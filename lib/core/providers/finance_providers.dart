@@ -70,6 +70,10 @@ final currentTimeProvider = Provider<int>((ref) {
   return DateTime.now().millisecondsSinceEpoch;
 });
 
+final transactionClockProvider = Provider<int Function()>((ref) {
+  return () => DateTime.now().millisecondsSinceEpoch;
+});
+
 final financeRepositoryProvider = Provider<FinanceRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final engine = ref.watch(recalculationEngineProvider);

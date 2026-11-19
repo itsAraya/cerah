@@ -170,7 +170,14 @@ class FinanceRepository {
   }
 
   Future<void> deletePocket(String pocketId) async {
-    await (db.delete(db.pockets)..where((p) => p.id.equals(pocketId))).go();
+    await db.transaction(() async {
+      // Lepas referensi pocket pada riwayat transaksi sebelum menghapus pocket
+      // agar tidak melanggar PRAGMA foreign_keys = ON.
+      await (db.update(db.transactions)..where((t) => t.pocketId.equals(pocketId))).write(
+        const TransactionsCompanion(pocketId: Value(null)),
+      );
+      await (db.delete(db.pockets)..where((p) => p.id.equals(pocketId))).go();
+    });
   }
 
   // ==========================================

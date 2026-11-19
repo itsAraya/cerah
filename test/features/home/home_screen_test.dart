@@ -77,10 +77,14 @@ void main() {
     expect(find.text('Catat'), findsOneWidget);
     expect(find.byTooltip('Scan Struk / QRIS'), findsOneWidget);
 
-    // Tap + Catat placeholder
+    // Tap + Catat membuka Quick-Add Bottom Sheet
     await tester.tap(find.byKey(const Key('btn_quick_add')));
-    await tester.pump();
-    expect(find.text('Form Quick-Add akan hadir di Tiket 2.2'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Catat Transaksi'), findsOneWidget);
+
+    // Tutup sheet
+    await tester.tap(find.byTooltip('Tutup'));
+    await tester.pumpAndSettle();
 
     // Tap Scan Struk / QRIS placeholder
     await tester.tap(find.byKey(const Key('btn_scan_qris')));

@@ -6,34 +6,14 @@ import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../pockets/presentation/utils/pocket_ui_helpers.dart';
+import '../../../pockets/presentation/widgets/pocket_form_bottom_sheet.dart';
 
 class PocketsGridSection extends ConsumerWidget {
   const PocketsGridSection({super.key});
 
-  IconData _getIconData(String iconName) {
-    switch (iconName) {
-      case 'family_restroom':
-        return Icons.family_restroom_rounded;
-      case 'credit_card':
-        return Icons.credit_card_rounded;
-      case 'flight':
-        return Icons.flight_takeoff_rounded;
-      case 'savings':
-        return Icons.savings_rounded;
-      default:
-        return Icons.wallet_rounded;
-    }
-  }
-
-  void _showAddPocketPlaceholder(BuildContext context) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Form Tambah Pocket akan hadir di Tiket 2.2'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+  void _openPocketForm(BuildContext context, {PocketModel? pocket}) {
+    showPocketFormBottomSheet(context, pocket: pocket);
   }
 
   @override
@@ -165,7 +145,8 @@ class PocketsGridSection extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
           OutlinedButton.icon(
-            onPressed: () => _showAddPocketPlaceholder(context),
+            key: const Key('btn_add_pocket_empty'),
+            onPressed: () => _openPocketForm(context),
             icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text('Tambah Pocket'),
             style: OutlinedButton.styleFrom(
@@ -192,43 +173,47 @@ class PocketsGridSection extends ConsumerWidget {
         : 0.0;
     final isPayLaterReserve = pocket.behaviorType == 'INSTALLMENT_RESERVE';
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: isPayLaterReserve
-                      ? const Color(0xFFFEF3C7)
-                      : AppColors.softContainer,
-                  borderRadius: BorderRadius.circular(12),
+    return InkWell(
+      key: Key('pocket_card_${pocket.id}'),
+      onTap: () => _openPocketForm(context, pocket: pocket),
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceCard,
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          border: Border.all(color: AppColors.surfaceBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.02),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: isPayLaterReserve
+                        ? const Color(0xFFFEF3C7)
+                        : AppColors.softContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    PocketUiHelpers.getIconData(pocket.icon),
+                    size: 20,
+                    color: isPayLaterReserve
+                        ? AppColors.warningIndicator
+                        : AppColors.softContainerText,
+                  ),
                 ),
-                child: Icon(
-                  _getIconData(pocket.icon),
-                  size: 20,
-                  color: isPayLaterReserve
-                      ? AppColors.warningIndicator
-                      : AppColors.softContainerText,
-                ),
-              ),
               if (isPayLaterReserve)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -303,14 +288,16 @@ class PocketsGridSection extends ConsumerWidget {
               ],
             ],
           ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildAddPocketCard(BuildContext context) {
     return InkWell(
-      onTap: () => _showAddPocketPlaceholder(context),
+      key: const Key('btn_add_pocket_grid'),
+      onTap: () => _openPocketForm(context),
       borderRadius: BorderRadius.circular(AppRadii.card),
       child: Container(
         padding: const EdgeInsets.all(14),
