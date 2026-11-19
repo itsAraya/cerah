@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../analytics/presentation/analytics_dashboard_screen.dart';
 import '../../../cycle_settings/presentation/cycle_settings_screen.dart';
 
 class HomeHeader extends ConsumerWidget {
@@ -71,7 +72,30 @@ class HomeHeader extends ConsumerWidget {
             ),
             const SizedBox(width: 8),
             IconButton(
+              key: const Key('btn_analytics_dashboard'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AnalyticsDashboardScreen(),
+                  ),
+                );
+              },
+              tooltip: 'Analitik & Proyeksi',
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.surfaceCard,
+                foregroundColor: AppColors.textPrimary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  side: const BorderSide(color: AppColors.surfaceBorder),
+                ),
+              ),
+              icon: const Icon(Icons.insights_rounded, size: 20),
+            ),
+            const SizedBox(width: 6),
+            IconButton(
               key: const Key('btn_cycle_settings'),
+              visualDensity: VisualDensity.compact,
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(

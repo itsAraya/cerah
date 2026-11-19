@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../features/analytics/data/csv_file_exporter.dart';
+import '../../features/analytics/domain/analytics_engine.dart';
+import '../../features/analytics/domain/csv_export_service.dart';
 import '../../features/scanner/data/share_intake_service.dart';
 import '../database/app_database.dart';
 import '../engine/recalculation_engine.dart';
@@ -87,6 +90,18 @@ final shareIntakeServiceProvider = Provider<ShareIntakeService>((ref) {
   return service;
 });
 
+final analyticsEngineProvider = Provider<AnalyticsEngine>((ref) {
+  return const AnalyticsEngine();
+});
+
+final csvExportServiceProvider = Provider<CsvExportService>((ref) {
+  return const CsvExportService();
+});
+
+final csvFileExporterProvider = Provider<CsvFileExporter>((ref) {
+  return const CsvFileExporter();
+});
+
 // ==========================================
 // DATA STREAM PROVIDERS
 // ==========================================
@@ -119,6 +134,11 @@ final transactionsStreamProvider = StreamProvider.family<List<TransactionModel>,
 final recentTransactionsStreamProvider = StreamProvider<List<TransactionModel>>((ref) {
   final repo = ref.watch(financeRepositoryProvider);
   return repo.watchTransactions(limit: 20);
+});
+
+final allTransactionsStreamProvider = StreamProvider<List<TransactionModel>>((ref) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchTransactions(limit: null);
 });
 
 // ==========================================
@@ -199,6 +219,47 @@ final dailySpendingLimitProvider = Provider<AsyncValue<int>>((ref) {
       remainingDays: cycleStatusAsync.value!.remainingDays,
     );
     return AsyncValue.data(limit);
+  }
+
+  return const AsyncValue.loading();
+});
+
+final analyticsSnapshotProvider =
+    Provider.family<AsyncValue<AnalyticsSnapshot>, int>((ref, monthsWindow) {
+  final accountsAsync = ref.watch(accountsStreamProvider);
+  final categoriesAsync = ref.watch(categoriesStreamProvider);
+  final transactionsAsync = ref.watch(allTransactionsStreamProvider);
+  final engine = ref.watch(analyticsEngineProvider);
+  final clock = ref.watch(transactionClockProvider);
+
+  if (accountsAsync.hasError) {
+    return AsyncValue.error(accountsAsync.error!, accountsAsync.stackTrace!);
+  }
+  if (categoriesAsync.hasError) {
+    return AsyncValue.error(
+      categoriesAsync.error!,
+      categoriesAsync.stackTrace!,
+    );
+  }
+  if (transactionsAsync.hasError) {
+    return AsyncValue.error(
+      transactionsAsync.error!,
+      transactionsAsync.stackTrace!,
+    );
+  }
+
+  if (accountsAsync.hasValue &&
+      categoriesAsync.hasValue &&
+      transactionsAsync.hasValue) {
+    final nowTimestamp = clock();
+    final snapshot = engine.buildSnapshot(
+      accounts: accountsAsync.value!,
+      categories: categoriesAsync.value!,
+      transactions: transactionsAsync.value!,
+      nowTimestamp: nowTimestamp,
+      monthsWindow: monthsWindow,
+    );
+    return AsyncValue.data(snapshot);
   }
 
   return const AsyncValue.loading();
