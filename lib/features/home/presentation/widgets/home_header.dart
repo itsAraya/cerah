@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../cycle_settings/presentation/cycle_settings_screen.dart';
 
 class HomeHeader extends ConsumerWidget {
   const HomeHeader({super.key});
@@ -61,15 +62,13 @@ class HomeHeader extends ConsumerWidget {
               ],
             ),
             IconButton(
+              key: const Key('btn_cycle_settings'),
               onPressed: () {
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    const SnackBar(
-                      content: Text('Pengaturan Siklus akan hadir di Tiket 2.3'),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CycleSettingsScreen(),
+                  ),
+                );
               },
               tooltip: 'Pengaturan Siklus',
               style: IconButton.styleFrom(

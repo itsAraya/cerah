@@ -4,10 +4,10 @@
 - [x] **Phase 1: Core Database & Recalculation Engine**
   - [x] Tiket 1.1: Skema database lokal (Drift/SQLite) + `RecalculationEngine` (Configurable Cycle 14/23/30/Custom hari, Dynamic Split, Custom Pockets, PayLater Accrual) + Unit Tests (`EC-01` s.d. `EC-08`).
   - [x] Tiket 1.2: Repository & State Management (Riverpod) untuk operasi CRUD transaksi, seed data awal (Akun, Kategori, Default Pockets), dan sinkronisasi saldo reaktif.
-- [ ] **Phase 2: Blue Sky UI & Core Flows**
+- [x] **Phase 2: Blue Sky UI & Core Flows**
   - [x] Tiket 2.1: ThemeData *Blue Sky* (Expressive M3), setup `device_preview` untuk preview layar HP di Desktop, dan Home Dashboard (*Hero Safe-to-Spend Card*, *Cycle Countdown*, *Daily Limit*, *Custom Pockets Grid*).
   - [x] Tiket 2.2: *Quick-Add Transaction* 3 langkah & manajemen *Dynamic Custom Pockets* (Tambah/Edit/Hapus pocket di tengah siklus).
-  - [ ] Tiket 2.3: Halaman *Pengaturan Siklus Pemasukan* (`14` / `23` / `30` / Custom hari, mode `EVENT_DRIVEN` vs `FIXED_DATE`) dengan simulasi potongan langsung.
+  - [x] Tiket 2.3: Halaman *Pengaturan Siklus Pemasukan* (`14` / `23` / `30` / Custom hari, mode `EVENT_DRIVEN` vs `FIXED_DATE`) dengan simulasi potongan langsung.
 - [ ] **Phase 3: Hybrid Smart Scanner**
   - [ ] Tiket 3.1: EMVCo QRIS Parser (Tag 54, 59, 60) via `mobile_scanner` (dengan `Platform.isAndroid` guard).
   - [ ] Tiket 3.2: On-Device Receipt & Transfer OCR via `google_mlkit_text_recognition` + fallback pilih gambar dari galeri.
@@ -59,9 +59,9 @@
 - `lib/core/models/account_model.dart`: Model immutable entitas rekening/liabilitas keuangan.
 - `lib/core/models/pocket_model.dart`: Model immutable amplop anggaran virtual (*Pockets*).
 - `lib/core/models/category_model.dart`: Model immutable entitas kategori transaksi ('INCOME' | 'EXPENSE').
-- `lib/core/models/cycle_settings_model.dart`: Model konfigurasi siklus pemasukan dinamis.
+- `lib/core/models/cycle_settings_model.dart`: Model konfigurasi siklus pemasukan dinamis (dengan `clearFixedDayOfMonth` pada `copyWith`).
 - `lib/core/models/transaction_model.dart`: Model pencatatan transaksi masuk/keluar/transfer.
-- `lib/core/engine/recalculation_engine.dart`: Engine murni kalkulasi finansial (`Main_Safe_To_Spend`, `Daily_Spending_Limit`, potongan anti-overdeduction, PayLater accrual).
+- `lib/core/engine/recalculation_engine.dart`: Engine murni kalkulasi finansial (`Main_Safe_To_Spend`, `Daily_Spending_Limit`, potongan anti-overdeduction, PayLater accrual, `simulateObligationCuts` untuk Live Simulation Preview, serta `calculateFixedDateCycleBounds` & `calculateCycleBoundsForSettings` untuk mode `FIXED_DATE` termasuk *edge-case* tanggal 29–31 pada bulan pendek).
 - `lib/core/database/schema.dart`: Definisi tabel SQLite/Drift untuk Cerah.
 - `lib/core/database/app_database.dart`: Database class Drift dengan SQLite native & in-memory support.
 - `lib/core/database/app_database.g.dart`: Generated code Drift oleh `build_runner`.
@@ -76,19 +76,22 @@
 - `lib/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart`: Modal Bottom Sheet Quick-Add 3 langkah (`EXPENSE`, `INCOME` khusus akun `LIQUID` + toggle Pemasukan Utama default aktif, dan `TRANSFER` dengan guard akun asal != tujuan serta auto-pilih `Cadangan PayLater` saat pelunasan `LIABILITY`).
 - `lib/features/pockets/presentation/utils/pocket_ui_helpers.dart`: Pemetaan terpusat ikon pocket, label `behavior_type`, dan label `allocation_rule`.
 - `lib/features/pockets/presentation/widgets/pocket_form_bottom_sheet.dart`: Modal Bottom Sheet CRUD *Dynamic Custom Pockets* (Tambah, Edit dengan *delta live deficit warning*, Nonaktifkan, Hapus aman FK, validasi `CUSTOM_PERCENTAGE` 1–100%).
-- `lib/features/home/presentation/widgets/home_header.dart`: Top header (`"Cerah"`, tombol ikon Pengaturan Siklus, dan badge siklus `Hari ke-X dari Y • Sisa Z hari` aman terhadap overdue `EC-08`).
+- `lib/features/home/presentation/widgets/home_header.dart`: Top header (`"Cerah"`, tombol ikon Pengaturan Siklus terhubung ke `CycleSettingsScreen`, dan badge siklus `Hari ke-X dari Y • Sisa Z hari` aman terhadap overdue `EC-08`).
+- `lib/features/cycle_settings/presentation/widgets/live_simulation_preview_card.dart`: Kartu *Live Simulation Preview* bertema *Blue Sky* yang menampilkan simulasi potongan per pemasukan & rasio efektif seluruh pocket kewajiban aktif (`FIXED_COMMITMENT` & `SINKING_FUND`) langsung dari `RecalculationEngine`, lengkap dengan *empty state* rapi dan catatan *anti-overdeduction*.
+- `lib/features/cycle_settings/presentation/cycle_settings_screen.dart`: Halaman Pengaturan Siklus Pemasukan (preset cepat `14`/`30` hari, input kustom `1–365` hari murni `int`, toggle `EVENT_DRIVEN` vs `FIXED_DATE` dengan pemilih `fixed_day_of_month` `1–31`, *Live Simulation Preview* real-time, serta penyimpanan atomik reaktif).
 - `lib/features/home/presentation/widgets/hero_safe_to_spend_card.dart`: Hero card gradient Blue Sky / banner defisit merah (`#FFE4E6` / `#E11D48`), kapsul batas harian, serta sub-info `Total Saldo Bank` & `Terkunci di Pocket`.
 - `lib/features/home/presentation/widgets/pockets_grid_section.dart`: Grid amplop anggaran aktif dengan progress bar lembut (aman saat `targetAmount <= 0`), *empty state* rapi saat 0 pocket, kartu aksi `+ Tambah Pocket`, serta tap kartu pocket terhubung ke `PocketFormBottomSheet`.
 - `lib/features/home/presentation/widgets/recent_transactions_section.dart`: Daftar maksimal 5 transaksi terakhir (ikon kategori, merchant/catatan, badge akun aman, nominal) dengan *empty state*.
 - `lib/features/home/presentation/widgets/bottom_action_dock.dart`: Bottom Action Dock ber-`SafeArea(top: false)` berisi tombol utama `+ Catat` (terhubung ke `QuickAddTransactionSheet`) dan tombol ikon `Scan Struk / QRIS` (placeholder Phase 3).
 - `lib/features/home/presentation/home_screen.dart`: Layar dashboard utama Cerah terhubung penuh secara reaktif dengan Riverpod.
 - `lib/main.dart`: Root entrypoint dengan single instance `AppDatabase`, auto-seeder, `ProviderScope`, dan `DevicePreview` khusus Desktop (`!kReleaseMode && !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)`).
-- `test/core/engine/recalculation_engine_test.dart`: Unit test komprehensif menguji skenario `EC-01` s.d. `EC-08` (100% lolos).
+- `test/core/engine/recalculation_engine_test.dart`: Unit test komprehensif menguji skenario `EC-01` s.d. `EC-08`, `simulateObligationCuts`, serta `FIXED_DATE` termasuk *edge-case* tanggal 31 pada Februari non-kabisat/kabisat, April, dan lintas tahun (100% lolos).
 - `test/core/database/app_database_test.dart`: Unit test skema dan CRUD Drift SQLite in-memory (100% lolos).
 - `test/core/repositories/finance_repository_test.dart`: Integration test repository layer (4 akun seed termasuk `Tunai`, 0 pocket awal, auto-fallback `Cadangan PayLater` pada belanja `LIABILITY`, transaksi pemasukan, pengeluaran, dan custom pocket; 100% lolos).
 - `test/core/providers/finance_providers_test.dart`: Integration test Riverpod state management (sinkronisasi reaktif safe-to-spend, daily spending limit, status siklus, dan PayLater fallback; 100% lolos).
 - `test/features/home/home_screen_test.dart`: Widget test HomeScreen (format Rupiah, empty state 0 pocket, normal state saldo positif + transaksi, deficit state merah `< 0`, overdue cycle `EC-08`, dan verifikasi buka `QuickAddTransactionSheet`; 100% lolos).
 - `test/features/transactions/quick_add_and_pockets_test.dart`: Widget test end-to-end Tiket 2.2 (Quick-Add pemasukan utama, pengeluaran harian, belanja PayLater `EC-07`, pelunasan PayLater, transfer antar-dompet `LIQUID`, serta CRUD Custom Pocket hingga kondisi defisit `EC-05`, delta warning, validasi persen, nonaktifkan, dan hapus aman FK; 100% lolos).
+- `test/features/cycle_settings/cycle_settings_screen_test.dart`: Widget test end-to-end Tiket 2.3 (navigasi dari `HomeHeader`, *empty state* simulasi, preset `14`/`30` hari, input kustom `23` hari, validasi input, mode `FIXED_DATE` tanggal 31 Februari, serta pembaruan reaktif `HomeHeader` & `HeroSafeToSpendCard`; 100% lolos).
 
 ## Known Notes & Decisions
 - Pengembangan dilakukan tanpa Android Studio: preview UI native **Linux Desktop** (`flutter run -d linux` dengan bingkai **`DevicePreview`** aktif dan database SQLite lokal asli `cerah.sqlite`) sudah aktif (Fedora Linux toolchain `[✓]`) dan menjadi **target preview default mulai Tiket 2.3**, sedangkan kompilasi `.apk` memakai GitHub Actions.

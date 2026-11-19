@@ -222,6 +222,58 @@ class FinanceRepository {
     });
   }
 
+  /// Menyimpan konfigurasi siklus secara atomik (durasi, trigger_mode, fixed_day_of_month)
+  /// dan menyinkronkan active_cycle_start serta active_cycle_end melalui RecalculationEngine.
+  Future<void> saveCycleSettings({
+    required int cycleDurationDays,
+    required String triggerMode,
+    int? fixedDayOfMonth,
+    int? referenceTimestamp,
+  }) async {
+    if (cycleDurationDays < 1 || cycleDurationDays > 365) {
+      throw ArgumentError.value(
+        cycleDurationDays,
+        'cycleDurationDays',
+        'Durasi siklus harus berada di antara 1 sampai 365 hari',
+      );
+    }
+    if (triggerMode != 'EVENT_DRIVEN' && triggerMode != 'FIXED_DATE') {
+      throw ArgumentError.value(
+        triggerMode,
+        'triggerMode',
+        'triggerMode harus EVENT_DRIVEN atau FIXED_DATE',
+      );
+    }
+    final int? normalizedFixedDay = triggerMode == 'FIXED_DATE'
+        ? (fixedDayOfMonth ?? 1).clamp(1, 31)
+        : null;
+
+    await db.transaction(() async {
+      final currentSettings = (await db.select(db.cycleSettings).get()).first.toModel();
+      final nowMs = referenceTimestamp ?? DateTime.now().millisecondsSinceEpoch;
+      final bounds = engine.calculateCycleBoundsForSettings(
+        currentSettings: currentSettings,
+        newCycleDurationDays: cycleDurationDays,
+        newTriggerMode: triggerMode,
+        newFixedDayOfMonth: normalizedFixedDay,
+        referenceTimestamp: nowMs,
+      );
+
+      final updated = currentSettings.copyWith(
+        cycleDurationDays: cycleDurationDays,
+        triggerMode: triggerMode,
+        fixedDayOfMonth: normalizedFixedDay,
+        clearFixedDayOfMonth: normalizedFixedDay == null,
+        activeCycleStart: bounds.start,
+        activeCycleEnd: bounds.end,
+      );
+
+      await (db.update(db.cycleSettings)..where((c) => c.id.equals(currentSettings.id))).write(
+        updated.toCompanion(),
+      );
+    });
+  }
+
   Future<void> updateCycleSettings(CycleSettingsModel settings) async {
     await (db.update(db.cycleSettings)..where((c) => c.id.equals(settings.id))).write(
       settings.toCompanion(),

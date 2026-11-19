@@ -431,4 +431,170 @@ void main() {
       expect(dailyLimit, equals(300000), reason: 'Daily limit equals mainSafeToSpend without throwing');
     });
   });
+
+  group('RecalculationEngine — Live Simulation & FIXED_DATE (Tiket 2.3)', () {
+    late RecalculationEngine engine;
+
+    setUp(() {
+      engine = const RecalculationEngine();
+    });
+
+    test('simulateObligationCuts hanya memfilter pocket aktif FIXED_COMMITMENT & SINKING_FUND', () {
+      final pockets = [
+        const PocketModel(
+          id: 'p-kakak',
+          name: 'Kirim Kakak',
+          icon: 'family_restroom',
+          behaviorType: 'FIXED_COMMITMENT',
+          targetAmount: 200000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        ),
+        const PocketModel(
+          id: 'p-servis',
+          name: 'Servis Laptop',
+          icon: 'build',
+          behaviorType: 'SINKING_FUND',
+          targetAmount: 300000,
+          allocatedAmount: 250000,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        ),
+        const PocketModel(
+          id: 'p-paylater',
+          name: 'Cadangan PayLater',
+          icon: 'credit_card',
+          behaviorType: 'INSTALLMENT_RESERVE',
+          targetAmount: 200000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        ),
+        const PocketModel(
+          id: 'p-cap',
+          name: 'Batas Jajan',
+          icon: 'wallet',
+          behaviorType: 'SPENDING_CAP',
+          targetAmount: 100000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        ),
+        const PocketModel(
+          id: 'p-inactive',
+          name: 'Nonaktif',
+          icon: 'savings',
+          behaviorType: 'FIXED_COMMITMENT',
+          targetAmount: 100000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: false,
+        ),
+      ];
+
+      // 14 hari -> 50%
+      final sim14 = engine.simulateObligationCuts(pockets: pockets, cycleDurationDays: 14);
+      expect(sim14.length, equals(2));
+      expect(sim14[0].pocket.id, equals('p-kakak'));
+      expect(sim14[0].rawCut, equals(100000));
+      expect(sim14[0].actualNextCut, equals(100000));
+      expect(sim14[0].isCapped, isFalse);
+
+      // p-servis: rawCut 150.000, tapi sisa target hanya 50.000 -> capped
+      expect(sim14[1].pocket.id, equals('p-servis'));
+      expect(sim14[1].rawCut, equals(150000));
+      expect(sim14[1].actualNextCut, equals(50000));
+      expect(sim14[1].isCapped, isTrue);
+
+      // 23 hari -> (target * 23) ~/ 30
+      final sim23 = engine.simulateObligationCuts(pockets: pockets, cycleDurationDays: 23);
+      expect(sim23[0].rawCut, equals(153333), reason: '(200000 * 23) ~/ 30 = 153333');
+      expect(sim23[1].rawCut, equals(230000), reason: '(300000 * 23) ~/ 30 = 230000');
+
+      // 30 hari -> 100%
+      final sim30 = engine.simulateObligationCuts(pockets: pockets, cycleDurationDays: 30);
+      expect(sim30[0].rawCut, equals(200000));
+      expect(sim30[1].rawCut, equals(300000));
+    });
+
+    test('FIXED_DATE edge-case: tanggal 31 pada Februari non-kabisat (2026) & kabisat (2028)', () {
+      // 15 Feb 2026 (sebelum tanggal gajian Feb = 28 Feb 2026)
+      final feb15NonLeap = DateTime(2026, 2, 15).millisecondsSinceEpoch;
+      final boundsBefore = engine.calculateFixedDateCycleBounds(
+        referenceTimestamp: feb15NonLeap,
+        fixedDayOfMonth: 31,
+      );
+      expect(boundsBefore.start, equals(DateTime(2026, 1, 31).millisecondsSinceEpoch));
+      expect(boundsBefore.end, equals(DateTime(2026, 2, 28).millisecondsSinceEpoch));
+
+      // 28 Feb 2026 (tepat di tanggal gajian yang di-clamp dari 31 -> 28)
+      final feb28NonLeap = DateTime(2026, 2, 28).millisecondsSinceEpoch;
+      final boundsOnPayday = engine.calculateFixedDateCycleBounds(
+        referenceTimestamp: feb28NonLeap,
+        fixedDayOfMonth: 31,
+      );
+      expect(boundsOnPayday.start, equals(DateTime(2026, 2, 28).millisecondsSinceEpoch));
+      expect(boundsOnPayday.end, equals(DateTime(2026, 3, 31).millisecondsSinceEpoch));
+
+      // 15 Feb 2028 (tahun kabisat -> 29 Feb 2028)
+      final feb15Leap = DateTime(2028, 2, 15).millisecondsSinceEpoch;
+      final boundsLeapBefore = engine.calculateFixedDateCycleBounds(
+        referenceTimestamp: feb15Leap,
+        fixedDayOfMonth: 31,
+      );
+      expect(boundsLeapBefore.start, equals(DateTime(2028, 1, 31).millisecondsSinceEpoch));
+      expect(boundsLeapBefore.end, equals(DateTime(2028, 2, 29).millisecondsSinceEpoch));
+
+      // 29 Feb 2028 (tepat hari gajian di tahun kabisat)
+      final feb29Leap = DateTime(2028, 2, 29).millisecondsSinceEpoch;
+      final boundsLeapOnPayday = engine.calculateFixedDateCycleBounds(
+        referenceTimestamp: feb29Leap,
+        fixedDayOfMonth: 31,
+      );
+      expect(boundsLeapOnPayday.start, equals(DateTime(2028, 2, 29).millisecondsSinceEpoch));
+      expect(boundsLeapOnPayday.end, equals(DateTime(2028, 3, 31).millisecondsSinceEpoch));
+    });
+
+    test('FIXED_DATE edge-case: tanggal 31 di bulan April (30 hari) & transisi lintas tahun', () {
+      // April 2026 hanya punya 30 hari
+      final apr30 = DateTime(2026, 4, 30).millisecondsSinceEpoch;
+      final boundsApr = engine.calculateFixedDateCycleBounds(
+        referenceTimestamp: apr30,
+        fixedDayOfMonth: 31,
+      );
+      expect(boundsApr.start, equals(DateTime(2026, 4, 30).millisecondsSinceEpoch));
+      expect(boundsApr.end, equals(DateTime(2026, 5, 31).millisecondsSinceEpoch));
+
+      // Transisi Des 2026 -> Jan 2027 (fixedDayOfMonth = 25)
+      final dec26 = DateTime(2026, 12, 26).millisecondsSinceEpoch;
+      final boundsDec = engine.calculateFixedDateCycleBounds(
+        referenceTimestamp: dec26,
+        fixedDayOfMonth: 25,
+      );
+      expect(boundsDec.start, equals(DateTime(2026, 12, 25).millisecondsSinceEpoch));
+      expect(boundsDec.end, equals(DateTime(2027, 1, 25).millisecondsSinceEpoch));
+
+      // Transisi mundur Jan 2026 -> Des 2025
+      final jan10 = DateTime(2026, 1, 10).millisecondsSinceEpoch;
+      final boundsJan = engine.calculateFixedDateCycleBounds(
+        referenceTimestamp: jan10,
+        fixedDayOfMonth: 25,
+      );
+      expect(boundsJan.start, equals(DateTime(2025, 12, 25).millisecondsSinceEpoch));
+      expect(boundsJan.end, equals(DateTime(2026, 1, 25).millisecondsSinceEpoch));
+    });
+
+    test('calculateCycleDatesOnPrimaryIncome mendukung mode FIXED_DATE', () {
+      final feb15 = DateTime(2026, 2, 15).millisecondsSinceEpoch;
+      final result = engine.calculateCycleDatesOnPrimaryIncome(
+        transactionTimestamp: feb15,
+        cycleDurationDays: 30,
+        triggerMode: 'FIXED_DATE',
+        fixedDayOfMonth: 31,
+      );
+      expect(result.start, equals(DateTime(2026, 1, 31).millisecondsSinceEpoch));
+      expect(result.end, equals(DateTime(2026, 2, 28).millisecondsSinceEpoch));
+    });
+  });
 }

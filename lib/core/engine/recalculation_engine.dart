@@ -5,6 +5,24 @@ import '../models/cycle_settings_model.dart';
 import '../models/pocket_model.dart';
 import '../models/transaction_model.dart';
 
+class ObligationCutSimulation {
+  final PocketModel pocket;
+  final int rawCut;
+  final int actualNextCut;
+  final int? effectiveRatioPercent;
+  final String ratioLabel;
+
+  const ObligationCutSimulation({
+    required this.pocket,
+    required this.rawCut,
+    required this.actualNextCut,
+    this.effectiveRatioPercent,
+    required this.ratioLabel,
+  });
+
+  bool get isCapped => actualNextCut < rawCut;
+}
+
 class RecalculationResult {
   final List<AccountModel> accounts;
   final List<PocketModel> pockets;
@@ -67,6 +85,72 @@ class RecalculationEngine {
     return mainSafeToSpend ~/ divisor;
   }
 
+  /// Menghitung jumlah hari dalam bulan tertentu (menangani Februari 28/29 hari & bulan 30/31 hari).
+  int _daysInMonth(int year, int month) {
+    return DateTime(year, month + 1, 0).day;
+  }
+
+  /// Menghitung tanggal dalam bulan yang aman di-clamp (mis. tgl 31 pada Feb 2026 -> 28 Feb 2026).
+  DateTime _clampedMonthDate(int year, int month, int desiredDay) {
+    final normalized = DateTime(year, month, 1);
+    final maxDay = _daysInMonth(normalized.year, normalized.month);
+    final safeDay = desiredDay.clamp(1, maxDay);
+    return DateTime(normalized.year, normalized.month, safeDay);
+  }
+
+  /// Menghitung rentang siklus aktif (start, end) untuk mode FIXED_DATE berdasarkan tanggal referensi.
+  /// Menangani edge-case tanggal 29–31 pada bulan pendek (Februari kabisat/non-kabisat, April, dll.)
+  /// serta transisi lintas tahun (Desember <-> Januari).
+  ({int start, int end}) calculateFixedDateCycleBounds({
+    required int referenceTimestamp,
+    required int fixedDayOfMonth,
+  }) {
+    final safeDay = fixedDayOfMonth.clamp(1, 31);
+    final ref = DateTime.fromMillisecondsSinceEpoch(referenceTimestamp);
+    final refDateOnly = DateTime(ref.year, ref.month, ref.day);
+    final thisMonthPayday = _clampedMonthDate(ref.year, ref.month, safeDay);
+
+    if (!refDateOnly.isBefore(thisMonthPayday)) {
+      final nextMonthPayday = _clampedMonthDate(ref.year, ref.month + 1, safeDay);
+      return (
+        start: thisMonthPayday.millisecondsSinceEpoch,
+        end: nextMonthPayday.millisecondsSinceEpoch,
+      );
+    } else {
+      final prevMonthPayday = _clampedMonthDate(ref.year, ref.month - 1, safeDay);
+      return (
+        start: prevMonthPayday.millisecondsSinceEpoch,
+        end: thisMonthPayday.millisecondsSinceEpoch,
+      );
+    }
+  }
+
+  /// Menghitung rentang siklus aktif (start, end) ketika user menyimpan perubahan pengaturan siklus.
+  ({int start, int end}) calculateCycleBoundsForSettings({
+    required CycleSettingsModel currentSettings,
+    required int newCycleDurationDays,
+    required String newTriggerMode,
+    int? newFixedDayOfMonth,
+    required int referenceTimestamp,
+  }) {
+    final safeDuration = max(1, newCycleDurationDays);
+    if (newTriggerMode == 'FIXED_DATE') {
+      final day = (newFixedDayOfMonth ?? currentSettings.fixedDayOfMonth ?? 1).clamp(1, 31);
+      return calculateFixedDateCycleBounds(
+        referenceTimestamp: referenceTimestamp,
+        fixedDayOfMonth: day,
+      );
+    }
+
+    // Mode EVENT_DRIVEN: pertahankan activeCycleStart (atau gunakan referenceTimestamp jika start di masa depan)
+    // lalu sesuaikan activeCycleEnd = start + (newCycleDurationDays * 86400000).
+    final start = currentSettings.activeCycleStart <= referenceTimestamp
+        ? currentSettings.activeCycleStart
+        : referenceTimestamp;
+    final end = start + (safeDuration * 86400000);
+    return (start: start, end: end);
+  }
+
   /// Menghitung tanggal mulai dan akhir siklus baru saat pemasukan utama dicatat.
   ({int start, int end}) calculateCycleDatesOnPrimaryIncome({
     required int transactionTimestamp,
@@ -74,10 +158,112 @@ class RecalculationEngine {
     required String triggerMode,
     int? fixedDayOfMonth,
   }) {
+    if (triggerMode == 'FIXED_DATE') {
+      return calculateFixedDateCycleBounds(
+        referenceTimestamp: transactionTimestamp,
+        fixedDayOfMonth: (fixedDayOfMonth ?? 1).clamp(1, 31),
+      );
+    }
+
     // Mode EVENT_DRIVEN: siklus langsung dimulai dari timestamp pemasukan baru.
     final start = transactionTimestamp;
     final end = transactionTimestamp + (cycleDurationDays * 86400000);
     return (start: start, end: end);
+  }
+
+  /// Mengembalikan persentase rasio efektif (integer) untuk aturan AUTO_BY_CYCLE.
+  int calculateAutoCycleRatioPercent(int cycleDurationDays) {
+    final safeDays = max(1, cycleDurationDays);
+    if (safeDays <= 15) return 50;
+    if (safeDays >= 28) return 100;
+    return (safeDays * 100) ~/ 30;
+  }
+
+  /// Mengembalikan label ringkas rasio otomatis berdasarkan durasi siklus (untuk tampilan UI).
+  String describeAutoCycleRatio(int cycleDurationDays) {
+    final safeDays = max(1, cycleDurationDays);
+    if (safeDays <= 15) return '50% dari target';
+    if (safeDays >= 28) return '100% dari target';
+    final percent = calculateAutoCycleRatioPercent(safeDays);
+    return '$percent% ($safeDays/30 target)';
+  }
+
+  /// Menghitung nominal potongan mentah (sebelum cap anti-overdeduction) secara murni integer.
+  int _calculateRawCut(PocketModel pocket, int cycleDurationDays) {
+    final safeDays = max(1, cycleDurationDays);
+    switch (pocket.allocationRule) {
+      case 'AUTO_BY_CYCLE':
+        if (safeDays <= 15) {
+          // Misal siklus 14 hari: 50% target
+          return pocket.targetAmount ~/ 2;
+        } else if (safeDays >= 28) {
+          // Misal siklus 30 hari: 100% target
+          return pocket.targetAmount;
+        } else {
+          // Siklus fleksibel (misal 23 hari): proporsional pembagian integer
+          return (pocket.targetAmount * safeDays) ~/ 30;
+        }
+      case 'CUSTOM_PERCENTAGE':
+        return (pocket.targetAmount * pocket.customSplitValue) ~/ 100;
+      case 'FIXED_PER_INCOME':
+        return pocket.customSplitValue;
+      default:
+        return 0;
+    }
+  }
+
+  /// Menyimulasikan potongan kewajiban otomatis untuk pocket aktif (FIXED_COMMITMENT & SINKING_FUND)
+  /// pada durasi siklus tertentu tanpa memodifikasi state database.
+  List<ObligationCutSimulation> simulateObligationCuts({
+    required List<PocketModel> pockets,
+    required int cycleDurationDays,
+  }) {
+    final safeDays = max(1, cycleDurationDays);
+    final eligiblePockets = pockets.where(
+      (p) =>
+          p.isActive &&
+          (p.behaviorType == 'FIXED_COMMITMENT' || p.behaviorType == 'SINKING_FUND'),
+    );
+
+    return eligiblePockets.map((pocket) {
+      final rawCut = _calculateRawCut(pocket, safeDays);
+      final remainingNeed = max(0, pocket.targetAmount - pocket.allocatedAmount);
+      final actualNextCut = min(rawCut, remainingNeed);
+
+      int? effectivePercent;
+      String ratioLabel;
+      switch (pocket.allocationRule) {
+        case 'AUTO_BY_CYCLE':
+          effectivePercent = calculateAutoCycleRatioPercent(safeDays);
+          ratioLabel = safeDays <= 15
+              ? '50% target'
+              : safeDays >= 28
+                  ? '100% target'
+                  : '$effectivePercent% ($safeDays/30)';
+          break;
+        case 'CUSTOM_PERCENTAGE':
+          effectivePercent = pocket.customSplitValue;
+          ratioLabel = 'Kustom ${pocket.customSplitValue}%';
+          break;
+        case 'FIXED_PER_INCOME':
+          effectivePercent = pocket.targetAmount > 0
+              ? (rawCut * 100) ~/ pocket.targetAmount
+              : null;
+          ratioLabel = 'Nominal tetap';
+          break;
+        default:
+          effectivePercent = 0;
+          ratioLabel = '0%';
+      }
+
+      return ObligationCutSimulation(
+        pocket: pocket,
+        rawCut: rawCut,
+        actualNextCut: actualNextCut,
+        effectiveRatioPercent: effectivePercent,
+        ratioLabel: ratioLabel,
+      );
+    }).toList();
   }
 
   /// Menghitung potongan kewajiban otomatis pada pocket yang aktif dengan aturan anti-overdeduction.
@@ -88,29 +274,7 @@ class RecalculationEngine {
     return pockets.map((pocket) {
       if (!pocket.isActive) return pocket;
 
-      int rawCut = 0;
-      switch (pocket.allocationRule) {
-        case 'AUTO_BY_CYCLE':
-          if (cycleDurationDays <= 15) {
-            // Misal siklus 14 hari: 50% target
-            rawCut = pocket.targetAmount ~/ 2;
-          } else if (cycleDurationDays >= 28) {
-            // Misal siklus 30 hari: 100% target
-            rawCut = pocket.targetAmount;
-          } else {
-            // Siklus fleksibel (misal 23 hari): proporsional pembagian integer
-            rawCut = (pocket.targetAmount * cycleDurationDays) ~/ 30;
-          }
-          break;
-        case 'CUSTOM_PERCENTAGE':
-          rawCut = (pocket.targetAmount * pocket.customSplitValue) ~/ 100;
-          break;
-        case 'FIXED_PER_INCOME':
-          rawCut = pocket.customSplitValue;
-          break;
-        default:
-          rawCut = 0;
-      }
+      final rawCut = _calculateRawCut(pocket, cycleDurationDays);
 
       // Cap Anti-Overdeduction: tidak boleh melebihi sisa kebutuhan menuju target_amount
       final remainingNeed = max(0, pocket.targetAmount - pocket.allocatedAmount);

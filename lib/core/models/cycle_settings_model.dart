@@ -20,6 +20,7 @@ class CycleSettingsModel {
     int? cycleDurationDays,
     String? triggerMode,
     int? fixedDayOfMonth,
+    bool clearFixedDayOfMonth = false,
     int? activeCycleStart,
     int? activeCycleEnd,
   }) {
@@ -27,7 +28,9 @@ class CycleSettingsModel {
       id: id ?? this.id,
       cycleDurationDays: cycleDurationDays ?? this.cycleDurationDays,
       triggerMode: triggerMode ?? this.triggerMode,
-      fixedDayOfMonth: fixedDayOfMonth ?? this.fixedDayOfMonth,
+      fixedDayOfMonth: clearFixedDayOfMonth
+          ? null
+          : (fixedDayOfMonth ?? this.fixedDayOfMonth),
       activeCycleStart: activeCycleStart ?? this.activeCycleStart,
       activeCycleEnd: activeCycleEnd ?? this.activeCycleEnd,
     );
