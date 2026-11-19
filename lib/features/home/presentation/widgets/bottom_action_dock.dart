@@ -2,20 +2,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../scanner/presentation/receipt_scanner_screen.dart';
 import '../../../transactions/presentation/widgets/quick_add_transaction_sheet.dart';
 
 class BottomActionDock extends StatelessWidget {
   const BottomActionDock({super.key});
 
-  void _showPlaceholder(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+  void _openReceiptScanner(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const ReceiptScannerScreen(),
+      ),
+    );
   }
 
   @override
@@ -50,11 +48,8 @@ class BottomActionDock extends StatelessWidget {
                 width: 56,
                 child: IconButton(
                   key: const Key('btn_scan_qris'),
-                  onPressed: () => _showPlaceholder(
-                    context,
-                    'Smart Scanner Struk & QRIS akan hadir di Phase 3',
-                  ),
-                  tooltip: 'Scan Struk / QRIS',
+                  onPressed: () => _openReceiptScanner(context),
+                  tooltip: 'Scan Struk',
                   style: IconButton.styleFrom(
                     backgroundColor: AppColors.softContainer,
                     foregroundColor: AppColors.softContainerText,
@@ -63,7 +58,7 @@ class BottomActionDock extends StatelessWidget {
                       side: const BorderSide(color: AppColors.surfaceBorder),
                     ),
                   ),
-                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 24),
+                  icon: const Icon(Icons.document_scanner_rounded, size: 24),
                 ),
               ),
             ],

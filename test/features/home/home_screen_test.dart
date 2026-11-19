@@ -73,9 +73,9 @@ void main() {
     expect(find.text('Transaksi Terakhir'), findsOneWidget);
     expect(find.text('Belum Ada Transaksi'), findsOneWidget);
 
-    // Bottom Action Dock (+ Catat & Scan Struk / QRIS)
+    // Bottom Action Dock (+ Catat & Scan Struk)
     expect(find.text('Catat'), findsOneWidget);
-    expect(find.byTooltip('Scan Struk / QRIS'), findsOneWidget);
+    expect(find.byTooltip('Scan Struk'), findsOneWidget);
 
     // Tap + Catat membuka Quick-Add Bottom Sheet
     await tester.tap(find.byKey(const Key('btn_quick_add')));
@@ -86,10 +86,10 @@ void main() {
     await tester.tap(find.byTooltip('Tutup'));
     await tester.pumpAndSettle();
 
-    // Tap Scan Struk / QRIS placeholder
+    // Tap Scan Struk menavigasi ke ReceiptScannerScreen
     await tester.tap(find.byKey(const Key('btn_scan_qris')));
-    await tester.pump();
-    expect(find.text('Smart Scanner Struk & QRIS akan hadir di Phase 3'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Scan Struk & Bukti Transfer'), findsOneWidget);
 
     await db.close();
   });

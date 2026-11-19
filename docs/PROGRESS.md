@@ -8,9 +8,9 @@
   - [x] Tiket 2.1: ThemeData *Blue Sky* (Expressive M3), setup `device_preview` untuk preview layar HP di Desktop, dan Home Dashboard (*Hero Safe-to-Spend Card*, *Cycle Countdown*, *Daily Limit*, *Custom Pockets Grid*).
   - [x] Tiket 2.2: *Quick-Add Transaction* 3 langkah & manajemen *Dynamic Custom Pockets* (Tambah/Edit/Hapus pocket di tengah siklus).
   - [x] Tiket 2.3: Halaman *Pengaturan Siklus Pemasukan* (`14` / `23` / `30` / Custom hari, mode `EVENT_DRIVEN` vs `FIXED_DATE`) dengan simulasi potongan langsung.
-- [ ] **Phase 3: Hybrid Smart Scanner**
-  - [ ] Tiket 3.1: EMVCo QRIS Parser (Tag 54, 59, 60) via `mobile_scanner` (dengan `Platform.isAndroid` guard).
-  - [ ] Tiket 3.2: On-Device Receipt & Transfer OCR via `google_mlkit_text_recognition` + fallback pilih gambar dari galeri.
+- [x] **Phase 3: Hybrid Smart Scanner**
+  - [~] Tiket 3.1: EMVCo QRIS Parser (Tag 54, 59, 60) via `mobile_scanner` — Dilewati (Opsional — fokus ke OCR Struk & Notification Listener).
+  - [x] Tiket 3.2: On-Device Receipt & Transfer OCR via `google_mlkit_text_recognition` + fallback pilih gambar dari galeri & simulator Desktop.
 - [ ] **Phase 4: Android Notification Listener & Backup**
   - [ ] Tiket 4.1: Native Android `NotificationListenerService` + Strict Whitelist Filter + Regex Extractor + Local Action Notification.
   - [ ] Tiket 4.2: Export / Import JSON Backup lokal untuk pindah atau cadangkan data antar perangkat.
@@ -73,7 +73,9 @@
 - `lib/core/theme/app_theme.dart`: ThemeData Expressive M3 & `AppRadii` (`28/22/16/32`), input/button theme, dan `FontFeature.tabularFigures()`.
 - `lib/core/utils/currency_formatter.dart`: Formatter nominal integer Rupiah murni `int` (`formatRupiah`, `formatPlainNumber`, `parseRupiah`) serta `RupiahInputFormatter` (maks 12 digit, pemisah ribuan real-time).
 - `lib/core/database/connection/`: Multi-platform Drift SQLite connection (Native IO + Web).
-- `lib/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart`: Modal Bottom Sheet Quick-Add 3 langkah (`EXPENSE`, `INCOME` khusus akun `LIQUID` + toggle Pemasukan Utama default aktif, dan `TRANSFER` dengan guard akun asal != tujuan serta auto-pilih `Cadangan PayLater` saat pelunasan `LIABILITY`).
+- `lib/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart`: Modal Bottom Sheet Quick-Add 3 langkah (`EXPENSE`, `INCOME` khusus akun `LIQUID` + toggle Pemasukan Utama default aktif, dan `TRANSFER` dengan guard akun asal != tujuan serta auto-pilih `Cadangan PayLater` saat pelunasan `LIABILITY`), mendukung parameter opsional prefill hasil OCR (`initialAmount`, `initialMerchantOrNote`, `initialAccountId`, `initialType`) serta fokus otomatis ke field nominal saat nominal belum terbaca.
+- `lib/features/scanner/domain/receipt_ocr_parser.dart`: Pure Dart parser teks OCR struk kasir & bukti transfer (`ReceiptOcrParser` & `ReceiptOcrResult`, ekstraksi nominal murni `int` dengan prioritas evaluasi *exclusion* sebelum Tier 1–3, penanganan desimal `.00`/`,00` & akhiran `,-`/`.-`, ekstraksi nama merchant/penerima, serta deteksi petunjuk akun sesuai `DatabaseSeeder`).
+- `lib/features/scanner/presentation/receipt_scanner_screen.dart`: Halaman Scan Struk & Bukti Transfer bertema *Blue Sky Expressive M3* dengan guard `if (!kIsWeb && Platform.isAndroid)` untuk `ImagePicker` & `TextRecognizer` (`google_mlkit_text_recognition` + `finally { close() }`), mode simulator/tempel teks struk dengan 3 preset contoh di Linux Desktop, serta integrasi prefill ke `QuickAddTransactionSheet`.
 - `lib/features/pockets/presentation/utils/pocket_ui_helpers.dart`: Pemetaan terpusat ikon pocket, label `behavior_type`, dan label `allocation_rule`.
 - `lib/features/pockets/presentation/widgets/pocket_form_bottom_sheet.dart`: Modal Bottom Sheet CRUD *Dynamic Custom Pockets* (Tambah, Edit dengan *delta live deficit warning*, Nonaktifkan, Hapus aman FK, validasi `CUSTOM_PERCENTAGE` 1–100%).
 - `lib/features/home/presentation/widgets/home_header.dart`: Top header (`"Cerah"`, tombol ikon Pengaturan Siklus terhubung ke `CycleSettingsScreen`, dan badge siklus `Hari ke-X dari Y • Sisa Z hari` aman terhadap overdue `EC-08`).
@@ -82,16 +84,19 @@
 - `lib/features/home/presentation/widgets/hero_safe_to_spend_card.dart`: Hero card gradient Blue Sky / banner defisit merah (`#FFE4E6` / `#E11D48`), kapsul batas harian, serta sub-info `Total Saldo Bank` & `Terkunci di Pocket`.
 - `lib/features/home/presentation/widgets/pockets_grid_section.dart`: Grid amplop anggaran aktif dengan progress bar lembut (aman saat `targetAmount <= 0`), *empty state* rapi saat 0 pocket, kartu aksi `+ Tambah Pocket`, serta tap kartu pocket terhubung ke `PocketFormBottomSheet`.
 - `lib/features/home/presentation/widgets/recent_transactions_section.dart`: Daftar maksimal 5 transaksi terakhir (ikon kategori, merchant/catatan, badge akun aman, nominal) dengan *empty state*.
-- `lib/features/home/presentation/widgets/bottom_action_dock.dart`: Bottom Action Dock ber-`SafeArea(top: false)` berisi tombol utama `+ Catat` (terhubung ke `QuickAddTransactionSheet`) dan tombol ikon `Scan Struk / QRIS` (placeholder Phase 3).
+- `lib/features/home/presentation/widgets/bottom_action_dock.dart`: Bottom Action Dock ber-`SafeArea(top: false)` berisi tombol utama `+ Catat` (terhubung ke `QuickAddTransactionSheet`) dan tombol ikon `Scan Struk` (terhubung ke `ReceiptScannerScreen`).
 - `lib/features/home/presentation/home_screen.dart`: Layar dashboard utama Cerah terhubung penuh secara reaktif dengan Riverpod.
 - `lib/main.dart`: Root entrypoint dengan single instance `AppDatabase`, auto-seeder, `ProviderScope`, dan `DevicePreview` khusus Desktop (`!kReleaseMode && !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)`).
+- `android/app/proguard-rules.pro`: Aturan ProGuard/R8 untuk melindungi class `com.google.mlkit.**` saat kompilasi `flutter build apk --release`.
 - `test/core/engine/recalculation_engine_test.dart`: Unit test komprehensif menguji skenario `EC-01` s.d. `EC-08`, `simulateObligationCuts`, serta `FIXED_DATE` termasuk *edge-case* tanggal 31 pada Februari non-kabisat/kabisat, April, dan lintas tahun (100% lolos).
 - `test/core/database/app_database_test.dart`: Unit test skema dan CRUD Drift SQLite in-memory (100% lolos).
 - `test/core/repositories/finance_repository_test.dart`: Integration test repository layer (4 akun seed termasuk `Tunai`, 0 pocket awal, auto-fallback `Cadangan PayLater` pada belanja `LIABILITY`, transaksi pemasukan, pengeluaran, dan custom pocket; 100% lolos).
 - `test/core/providers/finance_providers_test.dart`: Integration test Riverpod state management (sinkronisasi reaktif safe-to-spend, daily spending limit, status siklus, dan PayLater fallback; 100% lolos).
-- `test/features/home/home_screen_test.dart`: Widget test HomeScreen (format Rupiah, empty state 0 pocket, normal state saldo positif + transaksi, deficit state merah `< 0`, overdue cycle `EC-08`, dan verifikasi buka `QuickAddTransactionSheet`; 100% lolos).
+- `test/features/home/home_screen_test.dart`: Widget test HomeScreen (format Rupiah, empty state 0 pocket, normal state saldo positif + transaksi, deficit state merah `< 0`, overdue cycle `EC-08`, serta verifikasi buka `QuickAddTransactionSheet` & `ReceiptScannerScreen`; 100% lolos).
 - `test/features/transactions/quick_add_and_pockets_test.dart`: Widget test end-to-end Tiket 2.2 (Quick-Add pemasukan utama, pengeluaran harian, belanja PayLater `EC-07`, pelunasan PayLater, transfer antar-dompet `LIQUID`, serta CRUD Custom Pocket hingga kondisi defisit `EC-05`, delta warning, validasi persen, nonaktifkan, dan hapus aman FK; 100% lolos).
 - `test/features/cycle_settings/cycle_settings_screen_test.dart`: Widget test end-to-end Tiket 2.3 (navigasi dari `HomeHeader`, *empty state* simulasi, preset `14`/`30` hari, input kustom `23` hari, validasi input, mode `FIXED_DATE` tanggal 31 Februari, serta pembaruan reaktif `HomeHeader` & `HeroSafeToSpendCard`; 100% lolos).
+- `test/features/scanner/receipt_ocr_parser_test.dart`: Unit test komprehensif `ReceiptOcrParser` (struk minimarket Total vs Tunai/Kembalian, prioritas exclusion `TOTAL ITEM`/`TOTAL DISKON`/`TOTAL HEMAT`, format `Rp 35.000,-`, bukti transfer Jago `.00`/`,00`, GoPay & Shopee PayLater, teks kotor/nomor referensi panjang, serta teks kosong/pudar; 100% lolos).
+- `test/features/scanner/receipt_scanner_screen_test.dart`: Widget test end-to-end Tiket 3.2 (navigasi dari `BottomActionDock` ke `ReceiptScannerScreen`, preset simulator Desktop -> prefill `QuickAddTransactionSheet` -> simpan transaksi, preservasi akun `LIABILITY` + info pill PayLater, fokus otomatis ke field nominal saat nominal tidak terbaca, serta penanganan batal `ImagePicker` & `PlatformException` di mode Android; 100% lolos).
 
 ## Known Notes & Decisions
 - Pengembangan dilakukan tanpa Android Studio: preview UI native **Linux Desktop** (`flutter run -d linux` dengan bingkai **`DevicePreview`** aktif dan database SQLite lokal asli `cerah.sqlite`) sudah aktif (Fedora Linux toolchain `[✓]`) dan menjadi **target preview default mulai Tiket 2.3**, sedangkan kompilasi `.apk` memakai GitHub Actions.

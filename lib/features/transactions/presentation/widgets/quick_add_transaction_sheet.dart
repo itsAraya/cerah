@@ -11,7 +11,13 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 
-Future<void> showQuickAddTransactionSheet(BuildContext context) {
+Future<void> showQuickAddTransactionSheet(
+  BuildContext context, {
+  int? initialAmount,
+  String? initialMerchantOrNote,
+  String? initialAccountId,
+  String? initialType,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -20,12 +26,28 @@ Future<void> showQuickAddTransactionSheet(BuildContext context) {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
     ),
-    builder: (context) => const QuickAddTransactionSheet(),
+    builder: (context) => QuickAddTransactionSheet(
+      initialAmount: initialAmount,
+      initialMerchantOrNote: initialMerchantOrNote,
+      initialAccountId: initialAccountId,
+      initialType: initialType,
+    ),
   );
 }
 
 class QuickAddTransactionSheet extends ConsumerStatefulWidget {
-  const QuickAddTransactionSheet({super.key});
+  final int? initialAmount;
+  final String? initialMerchantOrNote;
+  final String? initialAccountId;
+  final String? initialType;
+
+  const QuickAddTransactionSheet({
+    super.key,
+    this.initialAmount,
+    this.initialMerchantOrNote,
+    this.initialAccountId,
+    this.initialType,
+  });
 
   @override
   ConsumerState<QuickAddTransactionSheet> createState() =>
@@ -38,6 +60,7 @@ class _QuickAddTransactionSheetState
 
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
+  final FocusNode _amountFocusNode = FocusNode();
 
   String _selectedType = 'EXPENSE'; // 'EXPENSE' | 'INCOME' | 'TRANSFER'
   bool _isPrimaryIncome = true;
@@ -50,8 +73,46 @@ class _QuickAddTransactionSheetState
   String? _errorMessage;
   bool _isSubmitting = false;
 
+  bool get _hasPrefilledValidAmount =>
+      widget.initialAmount != null && widget.initialAmount! > 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final initType = widget.initialType;
+    if (initType == 'EXPENSE' ||
+        initType == 'INCOME' ||
+        initType == 'TRANSFER') {
+      _selectedType = initType!;
+    }
+
+    if (_hasPrefilledValidAmount) {
+      _amountController.text =
+          CurrencyFormatter.formatPlainNumber(widget.initialAmount!);
+    }
+
+    final initNote = widget.initialMerchantOrNote?.trim();
+    if (initNote != null && initNote.isNotEmpty) {
+      _noteController.text = initNote;
+    }
+
+    final initAccount = widget.initialAccountId?.trim();
+    if (initAccount != null && initAccount.isNotEmpty) {
+      _selectedAccountId = initAccount;
+    }
+
+    if (!_hasPrefilledValidAmount) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _amountFocusNode.requestFocus();
+        }
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _amountFocusNode.dispose();
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
@@ -507,7 +568,8 @@ class _QuickAddTransactionSheetState
                     child: TextField(
                       key: const Key('quick_add_amount_field'),
                       controller: _amountController,
-                      autofocus: true,
+                      focusNode: _amountFocusNode,
+                      autofocus: !_hasPrefilledValidAmount,
                       keyboardType: TextInputType.number,
                       textInputAction: TextInputAction.next,
                       inputFormatters: const [RupiahInputFormatter()],
