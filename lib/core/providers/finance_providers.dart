@@ -1,0 +1,194 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../database/app_database.dart';
+import '../engine/recalculation_engine.dart';
+import '../models/account_model.dart';
+import '../models/category_model.dart';
+import '../models/cycle_settings_model.dart';
+import '../models/pocket_model.dart';
+import '../models/transaction_model.dart';
+import '../repositories/finance_repository.dart';
+
+class CycleStatus {
+  final int cycleDurationDays;
+  final int activeCycleStart;
+  final int activeCycleEnd;
+  final int remainingDays;
+  final String triggerMode;
+  final int? fixedDayOfMonth;
+  final bool isOverdue;
+
+  const CycleStatus({
+    required this.cycleDurationDays,
+    required this.activeCycleStart,
+    required this.activeCycleEnd,
+    required this.remainingDays,
+    required this.triggerMode,
+    this.fixedDayOfMonth,
+    required this.isOverdue,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CycleStatus &&
+          runtimeType == other.runtimeType &&
+          cycleDurationDays == other.cycleDurationDays &&
+          activeCycleStart == other.activeCycleStart &&
+          activeCycleEnd == other.activeCycleEnd &&
+          remainingDays == other.remainingDays &&
+          triggerMode == other.triggerMode &&
+          fixedDayOfMonth == other.fixedDayOfMonth &&
+          isOverdue == other.isOverdue;
+
+  @override
+  int get hashCode =>
+      cycleDurationDays.hashCode ^
+      activeCycleStart.hashCode ^
+      activeCycleEnd.hashCode ^
+      remainingDays.hashCode ^
+      triggerMode.hashCode ^
+      fixedDayOfMonth.hashCode ^
+      isOverdue.hashCode;
+}
+
+// ==========================================
+// CORE INFRASTRUCTURE PROVIDERS
+// ==========================================
+
+final appDatabaseProvider = Provider<AppDatabase>((ref) {
+  final db = AppDatabase();
+  ref.onDispose(() => db.close());
+  return db;
+});
+
+final recalculationEngineProvider = Provider<RecalculationEngine>((ref) {
+  return const RecalculationEngine();
+});
+
+final currentTimeProvider = Provider<int>((ref) {
+  return DateTime.now().millisecondsSinceEpoch;
+});
+
+final financeRepositoryProvider = Provider<FinanceRepository>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final engine = ref.watch(recalculationEngineProvider);
+  return FinanceRepository(db: db, engine: engine);
+});
+
+// ==========================================
+// DATA STREAM PROVIDERS
+// ==========================================
+
+final accountsStreamProvider = StreamProvider<List<AccountModel>>((ref) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchAccounts();
+});
+
+final pocketsStreamProvider = StreamProvider<List<PocketModel>>((ref) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchPockets();
+});
+
+final categoriesStreamProvider = StreamProvider<List<CategoryModel>>((ref) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchCategories();
+});
+
+final cycleSettingsStreamProvider = StreamProvider<CycleSettingsModel>((ref) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchCycleSettings();
+});
+
+final transactionsStreamProvider = StreamProvider.family<List<TransactionModel>, int?>((ref, limit) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchTransactions(limit: limit);
+});
+
+final recentTransactionsStreamProvider = StreamProvider<List<TransactionModel>>((ref) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchTransactions(limit: 20);
+});
+
+// ==========================================
+// DERIVED COMPUTED STATE PROVIDERS
+// ==========================================
+
+final mainSafeToSpendProvider = Provider<AsyncValue<int>>((ref) {
+  final accountsAsync = ref.watch(accountsStreamProvider);
+  final pocketsAsync = ref.watch(pocketsStreamProvider);
+  final engine = ref.watch(recalculationEngineProvider);
+
+  if (accountsAsync.hasError) {
+    return AsyncValue.error(accountsAsync.error!, accountsAsync.stackTrace!);
+  }
+  if (pocketsAsync.hasError) {
+    return AsyncValue.error(pocketsAsync.error!, pocketsAsync.stackTrace!);
+  }
+
+  if (accountsAsync.hasValue && pocketsAsync.hasValue) {
+    final safeToSpend = engine.calculateMainSafeToSpend(
+      accounts: accountsAsync.value!,
+      pockets: pocketsAsync.value!,
+    );
+    return AsyncValue.data(safeToSpend);
+  }
+
+  return const AsyncValue.loading();
+});
+
+final activeCycleStatusProvider = Provider<AsyncValue<CycleStatus>>((ref) {
+  final cycleAsync = ref.watch(cycleSettingsStreamProvider);
+  final now = ref.watch(currentTimeProvider);
+  final engine = ref.watch(recalculationEngineProvider);
+
+  if (cycleAsync.hasError) {
+    return AsyncValue.error(cycleAsync.error!, cycleAsync.stackTrace!);
+  }
+
+  if (cycleAsync.hasValue) {
+    final cycle = cycleAsync.value!;
+    final remainingDays = engine.calculateRemainingDays(
+      activeCycleEnd: cycle.activeCycleEnd,
+      nowTimestamp: now,
+    );
+    final isOverdue = now >= cycle.activeCycleEnd;
+
+    return AsyncValue.data(
+      CycleStatus(
+        cycleDurationDays: cycle.cycleDurationDays,
+        activeCycleStart: cycle.activeCycleStart,
+        activeCycleEnd: cycle.activeCycleEnd,
+        remainingDays: remainingDays,
+        triggerMode: cycle.triggerMode,
+        fixedDayOfMonth: cycle.fixedDayOfMonth,
+        isOverdue: isOverdue,
+      ),
+    );
+  }
+
+  return const AsyncValue.loading();
+});
+
+final dailySpendingLimitProvider = Provider<AsyncValue<int>>((ref) {
+  final safeToSpendAsync = ref.watch(mainSafeToSpendProvider);
+  final cycleStatusAsync = ref.watch(activeCycleStatusProvider);
+  final engine = ref.watch(recalculationEngineProvider);
+
+  if (safeToSpendAsync.hasError) {
+    return AsyncValue.error(safeToSpendAsync.error!, safeToSpendAsync.stackTrace!);
+  }
+  if (cycleStatusAsync.hasError) {
+    return AsyncValue.error(cycleStatusAsync.error!, cycleStatusAsync.stackTrace!);
+  }
+
+  if (safeToSpendAsync.hasValue && cycleStatusAsync.hasValue) {
+    final limit = engine.calculateDailySpendingLimit(
+      mainSafeToSpend: safeToSpendAsync.value!,
+      remainingDays: cycleStatusAsync.value!.remainingDays,
+    );
+    return AsyncValue.data(limit);
+  }
+
+  return const AsyncValue.loading();
+});

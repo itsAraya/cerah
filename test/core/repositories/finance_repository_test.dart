@@ -1,0 +1,301 @@
+import 'package:cerah/core/database/app_database.dart';
+import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/models/pocket_model.dart';
+import 'package:cerah/core/models/transaction_model.dart';
+import 'package:cerah/core/repositories/finance_repository.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late AppDatabase db;
+  late RecalculationEngine engine;
+  late FinanceRepository repository;
+
+  const sampleKirimKakakPocket = PocketModel(
+    id: 'pocket_kirim_kakak',
+    name: 'Kirim Kakak',
+    icon: 'family_restroom',
+    behaviorType: 'FIXED_COMMITMENT',
+    targetAmount: 200000,
+    allocatedAmount: 0,
+    allocationRule: 'AUTO_BY_CYCLE',
+    customSplitValue: 0,
+    isActive: true,
+  );
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    engine = const RecalculationEngine();
+    repository = FinanceRepository(db: db, engine: engine);
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  group('FinanceRepository Seeding & Initialization', () {
+    test('initialize seeds 4 accounts, categories, cycle settings, and 0 pockets', () async {
+      await repository.initialize(currentTimestamp: 1700000000000);
+
+      final cycleSettings = await repository.getCycleSettings();
+      expect(cycleSettings.cycleDurationDays, equals(14));
+      expect(cycleSettings.triggerMode, equals('EVENT_DRIVEN'));
+      expect(cycleSettings.activeCycleStart, equals(1700000000000));
+      expect(cycleSettings.activeCycleEnd, equals(1700000000000 + (14 * 86400000)));
+
+      final accounts = await repository.getAccounts();
+      expect(accounts.length, equals(4));
+      expect(accounts.any((a) => a.id == 'account_bank_jago' && a.type == 'LIQUID' && a.isDefaultPayment), isTrue);
+      expect(accounts.any((a) => a.id == 'account_gopay' && a.type == 'LIQUID'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_tunai' && a.name == 'Tunai' && a.type == 'LIQUID'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_shopee_paylater' && a.type == 'LIABILITY'), isTrue);
+
+      final pockets = await repository.getPockets();
+      expect(pockets, isEmpty);
+
+      final categories = await repository.getCategories();
+      expect(categories.length, equals(6));
+      expect(categories.any((c) => c.name == 'Gaji / Kiriman' && c.type == 'INCOME'), isTrue);
+      expect(categories.any((c) => c.name == 'Makan & Jajan' && c.type == 'EXPENSE'), isTrue);
+    });
+
+    test('initialize is idempotent and does not duplicate data', () async {
+      await repository.initialize();
+      await repository.initialize();
+
+      final accounts = await repository.getAccounts();
+      expect(accounts.length, equals(4));
+      final pockets = await repository.getPockets();
+      expect(pockets, isEmpty);
+    });
+  });
+
+  group('FinanceRepository Transactions', () {
+    setUp(() async {
+      await repository.initialize(currentTimestamp: 1700000000000);
+    });
+
+    test('primary income resets cycle and cuts 50% for Kirim Kakak pocket', () async {
+      await repository.createPocket(sampleKirimKakakPocket);
+
+      final txTime = 1700000500000;
+      final incomeTx = TransactionModel(
+        id: 'tx_income_1',
+        type: 'INCOME',
+        amount: 2500000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        isPrimaryIncome: true,
+        timestamp: txTime,
+      );
+
+      await repository.recordTransaction(incomeTx);
+
+      final accounts = await repository.getAccounts();
+      final jago = accounts.firstWhere((a) => a.id == 'account_bank_jago');
+      expect(jago.balance, equals(2500000));
+
+      final pockets = await repository.getPockets();
+      final kakak = pockets.firstWhere((p) => p.id == 'pocket_kirim_kakak');
+      expect(kakak.allocatedAmount, equals(100000)); // 50% dari 200.000 (siklus 14 hari)
+
+      final cycle = await repository.getCycleSettings();
+      expect(cycle.activeCycleStart, equals(txTime));
+      expect(cycle.activeCycleEnd, equals(txTime + (14 * 86400000)));
+
+      final txList = await repository.getTransactions();
+      expect(txList.length, equals(1));
+      expect(txList.first.id, equals('tx_income_1'));
+    });
+
+    test('daily expense from liquid account reduces balance without touching pockets', () async {
+      await repository.createPocket(sampleKirimKakakPocket);
+
+      await repository.recordTransaction(
+        TransactionModel(
+          id: 'tx_income_1',
+          type: 'INCOME',
+          amount: 2500000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_gaji',
+          isPrimaryIncome: true,
+          timestamp: 1700000500000,
+        ),
+      );
+
+      await repository.recordTransaction(
+        TransactionModel(
+          id: 'tx_expense_1',
+          type: 'EXPENSE',
+          amount: 35000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_makan',
+          pocketId: null,
+          timestamp: 1700000600000,
+        ),
+      );
+
+      final accounts = await repository.getAccounts();
+      final jago = accounts.firstWhere((a) => a.id == 'account_bank_jago');
+      expect(jago.balance, equals(2500000 - 35000));
+
+      final pockets = await repository.getPockets();
+      final kakak = pockets.firstWhere((p) => p.id == 'pocket_kirim_kakak');
+      expect(kakak.allocatedAmount, equals(100000));
+    });
+
+    test('expense with pocketId reduces pocket allocated amount', () async {
+      await repository.createPocket(sampleKirimKakakPocket);
+
+      await repository.recordTransaction(
+        TransactionModel(
+          id: 'tx_inc',
+          type: 'INCOME',
+          amount: 2500000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_gaji',
+          isPrimaryIncome: true,
+          timestamp: 1700000500000,
+        ),
+      );
+
+      await repository.recordTransaction(
+        TransactionModel(
+          id: 'tx_kirim_kakak',
+          type: 'EXPENSE',
+          amount: 50000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_keluarga',
+          pocketId: 'pocket_kirim_kakak',
+          timestamp: 1700000700000,
+        ),
+      );
+
+      final accounts = await repository.getAccounts();
+      final jago = accounts.firstWhere((a) => a.id == 'account_bank_jago');
+      expect(jago.balance, equals(2450000));
+
+      final pockets = await repository.getPockets();
+      final kakak = pockets.firstWhere((p) => p.id == 'pocket_kirim_kakak');
+      expect(kakak.allocatedAmount, equals(50000));
+    });
+
+    test('liability expense auto-creates Cadangan PayLater pocket when empty and locks cash (EC-07)', () async {
+      // Pastikan awal benar-benar 0 pocket
+      expect(await repository.getPockets(), isEmpty);
+
+      await repository.recordTransaction(
+        TransactionModel(
+          id: 'tx_paylater_1',
+          type: 'EXPENSE',
+          amount: 150000,
+          accountId: 'account_shopee_paylater',
+          categoryId: 'cat_belanja',
+          timestamp: 1700000800000,
+        ),
+      );
+
+      final accounts = await repository.getAccounts();
+      final paylater = accounts.firstWhere((a) => a.id == 'account_shopee_paylater');
+      expect(paylater.balance, equals(150000));
+
+      final pockets = await repository.getPockets();
+      expect(pockets.length, equals(1));
+      final cadangan = pockets.firstWhere((p) => p.behaviorType == 'INSTALLMENT_RESERVE');
+      expect(cadangan.id, equals('pocket_cadangan_paylater'));
+      expect(cadangan.name, equals('Cadangan PayLater'));
+      expect(cadangan.isActive, isTrue);
+      expect(cadangan.allocatedAmount, equals(150000));
+    });
+
+    test('paying PayLater bill via TRANSFER decreases liquid, liability, and auto-created pocket reserve', () async {
+      await repository.recordTransaction(
+        TransactionModel(
+          id: 'tx_inc',
+          type: 'INCOME',
+          amount: 2500000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_gaji',
+          isPrimaryIncome: true,
+          timestamp: 1700000100000,
+        ),
+      );
+      await repository.recordTransaction(
+        TransactionModel(
+          id: 'tx_pl_spend',
+          type: 'EXPENSE',
+          amount: 150000,
+          accountId: 'account_shopee_paylater',
+          categoryId: 'cat_belanja',
+          timestamp: 1700000200000,
+        ),
+      );
+
+      await repository.recordTransaction(
+        TransactionModel(
+          id: 'tx_pl_pay',
+          type: 'TRANSFER',
+          amount: 150000,
+          accountId: 'account_bank_jago',
+          pocketId: 'pocket_cadangan_paylater',
+          categoryId: 'cat_cicilan',
+          timestamp: 1700000300000,
+        ),
+        destinationAccountId: 'account_shopee_paylater',
+      );
+
+      final accounts = await repository.getAccounts();
+      final jago = accounts.firstWhere((a) => a.id == 'account_bank_jago');
+      final paylater = accounts.firstWhere((a) => a.id == 'account_shopee_paylater');
+      expect(jago.balance, equals(2500000 - 150000));
+      expect(paylater.balance, equals(0));
+
+      final pockets = await repository.getPockets();
+      final cadangan = pockets.firstWhere((p) => p.id == 'pocket_cadangan_paylater');
+      expect(cadangan.allocatedAmount, equals(0));
+    });
+  });
+
+  group('FinanceRepository Pocket & Cycle Management', () {
+    setUp(() async {
+      await repository.initialize(currentTimestamp: 1700000000000);
+    });
+
+    test('can create, update, and deactivate custom dynamic pocket mid-cycle', () async {
+      final customPocket = PocketModel(
+        id: 'pocket_darurat',
+        name: 'Dana Darurat',
+        icon: 'savings',
+        behaviorType: 'SINKING_FUND',
+        targetAmount: 500000,
+        allocatedAmount: 100000,
+        allocationRule: 'AUTO_BY_CYCLE',
+        isActive: true,
+      );
+
+      await repository.createPocket(customPocket);
+
+      var pockets = await repository.getPockets();
+      expect(pockets.any((p) => p.id == 'pocket_darurat'), isTrue);
+
+      await repository.updatePocket(customPocket.copyWith(name: 'Dana Darurat Update', targetAmount: 600000));
+      pockets = await repository.getPockets();
+      final updated = pockets.firstWhere((p) => p.id == 'pocket_darurat');
+      expect(updated.name, equals('Dana Darurat Update'));
+      expect(updated.targetAmount, equals(600000));
+
+      await repository.setPocketActive('pocket_darurat', false);
+      pockets = await repository.getPockets();
+      final deactivated = pockets.firstWhere((p) => p.id == 'pocket_darurat');
+      expect(deactivated.isActive, isFalse);
+    });
+
+    test('can change cycle duration to 23 days mid-cycle', () async {
+      await repository.updateCycleDuration(23);
+
+      final cycle = await repository.getCycleSettings();
+      expect(cycle.cycleDurationDays, equals(23));
+      expect(cycle.activeCycleEnd, equals(cycle.activeCycleStart + (23 * 86400000)));
+    });
+  });
+}

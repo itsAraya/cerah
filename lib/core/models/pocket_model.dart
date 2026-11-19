@@ -1,0 +1,74 @@
+class PocketModel {
+  final String id;
+  final String name;
+  final String icon;
+  final String behaviorType; // 'FIXED_COMMITMENT' | 'INSTALLMENT_RESERVE' | 'SINKING_FUND' | 'SPENDING_CAP'
+  final int targetAmount;
+  final int allocatedAmount;
+  final String allocationRule; // 'AUTO_BY_CYCLE' | 'CUSTOM_PERCENTAGE' | 'FIXED_PER_INCOME'
+  final int customSplitValue;
+  final bool isActive;
+
+  const PocketModel({
+    required this.id,
+    required this.name,
+    required this.icon,
+    required this.behaviorType,
+    this.targetAmount = 0,
+    this.allocatedAmount = 0,
+    this.allocationRule = 'AUTO_BY_CYCLE',
+    this.customSplitValue = 0,
+    this.isActive = true,
+  });
+
+  PocketModel copyWith({
+    String? id,
+    String? name,
+    String? icon,
+    String? behaviorType,
+    int? targetAmount,
+    int? allocatedAmount,
+    String? allocationRule,
+    int? customSplitValue,
+    bool? isActive,
+  }) {
+    return PocketModel(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      icon: icon ?? this.icon,
+      behaviorType: behaviorType ?? this.behaviorType,
+      targetAmount: targetAmount ?? this.targetAmount,
+      allocatedAmount: allocatedAmount ?? this.allocatedAmount,
+      allocationRule: allocationRule ?? this.allocationRule,
+      customSplitValue: customSplitValue ?? this.customSplitValue,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PocketModel &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          icon == other.icon &&
+          behaviorType == other.behaviorType &&
+          targetAmount == other.targetAmount &&
+          allocatedAmount == other.allocatedAmount &&
+          allocationRule == other.allocationRule &&
+          customSplitValue == other.customSplitValue &&
+          isActive == other.isActive;
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      icon.hashCode ^
+      behaviorType.hashCode ^
+      targetAmount.hashCode ^
+      allocatedAmount.hashCode ^
+      allocationRule.hashCode ^
+      customSplitValue.hashCode ^
+      isActive.hashCode;
+}

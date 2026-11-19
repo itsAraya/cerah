@@ -1,0 +1,240 @@
+import 'package:cerah/core/database/app_database.dart';
+import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/models/pocket_model.dart';
+import 'package:cerah/core/models/transaction_model.dart';
+import 'package:cerah/core/providers/finance_providers.dart';
+import 'package:cerah/core/repositories/finance_repository.dart';
+import 'package:cerah/core/theme/app_colors.dart';
+import 'package:cerah/core/theme/app_theme.dart';
+import 'package:cerah/core/utils/currency_formatter.dart';
+import 'package:cerah/features/home/presentation/home_screen.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  const fixedNow = 1700000000000;
+
+  Widget buildTestApp({
+    required AppDatabase db,
+    required RecalculationEngine engine,
+    required FinanceRepository repo,
+    int nowTimestamp = fixedNow,
+  }) {
+    return ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        recalculationEngineProvider.overrideWithValue(engine),
+        financeRepositoryProvider.overrideWithValue(repo),
+        currentTimeProvider.overrideWithValue(nowTimestamp),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const HomeScreen(),
+      ),
+    );
+  }
+
+  test('CurrencyFormatter formats positive, zero, and negative Rupiah using int', () {
+    expect(CurrencyFormatter.formatRupiah(0), equals('Rp 0'));
+    expect(CurrencyFormatter.formatRupiah(285000), equals('Rp 285.000'));
+    expect(CurrencyFormatter.formatRupiah(2500000), equals('Rp 2.500.000'));
+    expect(CurrencyFormatter.formatRupiah(-50000), equals('-Rp 50.000'));
+  });
+
+  testWidgets('HomeScreen renders initial empty state (0 pockets, 0 transactions) and action dock',
+      (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
+    await tester.pumpAndSettle();
+
+    // Header + Cycle Badge + Pengaturan Siklus button
+    expect(find.text('Cerah'), findsOneWidget);
+    expect(find.text('Hari ke-1 dari 14 • Sisa 14 hari'), findsOneWidget);
+    expect(find.byTooltip('Pengaturan Siklus'), findsOneWidget);
+
+    // Hero Card
+    expect(find.text('Uang Bebas Pakai'), findsOneWidget);
+    expect(find.text('Batas aman hari ini: Rp 0 / hari'), findsOneWidget);
+    expect(find.text('Total Saldo Bank: Rp 0'), findsOneWidget);
+    expect(find.text('Terkunci di Pocket: Rp 0'), findsOneWidget);
+
+    // Empty Pockets State
+    expect(find.text('Amplop Anggaran (Pockets)'), findsOneWidget);
+    expect(find.text('Belum Ada Pocket Aktif'), findsOneWidget);
+    expect(find.text('+ Tambah Pocket'), findsOneWidget);
+
+    // Empty Recent Transactions State
+    expect(find.text('Transaksi Terakhir'), findsOneWidget);
+    expect(find.text('Belum Ada Transaksi'), findsOneWidget);
+
+    // Bottom Action Dock (+ Catat & Scan Struk / QRIS)
+    expect(find.text('+ Catat'), findsOneWidget);
+    expect(find.byTooltip('Scan Struk / QRIS'), findsOneWidget);
+
+    // Tap + Catat placeholder
+    await tester.tap(find.byKey(const Key('btn_quick_add')));
+    await tester.pump();
+    expect(find.text('Form Quick-Add akan hadir di Tiket 2.2'), findsOneWidget);
+
+    // Tap Scan Struk / QRIS placeholder
+    await tester.tap(find.byKey(const Key('btn_scan_qris')));
+    await tester.pump();
+    expect(find.text('Smart Scanner Struk & QRIS akan hadir di Phase 3'), findsOneWidget);
+
+    await db.close();
+  });
+
+  testWidgets('HomeScreen renders normal positive state with custom pockets and recent transactions',
+      (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    await repo.createPocket(
+      const PocketModel(
+        id: 'pocket_kirim_kakak',
+        name: 'Kirim Kakak',
+        icon: 'family_restroom',
+        behaviorType: 'FIXED_COMMITMENT',
+        targetAmount: 200000,
+        allocatedAmount: 0,
+        allocationRule: 'AUTO_BY_CYCLE',
+        isActive: true,
+      ),
+    );
+
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_gaji',
+        type: 'INCOME',
+        amount: 2500000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        merchantOrNote: 'Gaji Pokok',
+        isPrimaryIncome: true,
+        timestamp: fixedNow,
+      ),
+    );
+
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_makan',
+        type: 'EXPENSE',
+        amount: 35000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_makan',
+        merchantOrNote: 'Tahu Walik',
+        timestamp: fixedNow + 1000,
+      ),
+    );
+
+    await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
+    await tester.pumpAndSettle();
+
+    // Liquid = 2.465.000, Locked = 100.000 -> Safe-to-Spend = 2.365.000
+    // Daily Limit = 2.365.000 ~/ 14 = 168.928
+    expect(find.text('Uang Bebas Pakai'), findsOneWidget);
+    expect(find.text('Rp 2.365.000'), findsOneWidget);
+    expect(find.text('Batas aman hari ini: Rp 168.928 / hari'), findsOneWidget);
+    expect(find.text('Total Saldo Bank: Rp 2.465.000'), findsOneWidget);
+    expect(find.text('Terkunci di Pocket: Rp 100.000'), findsOneWidget);
+
+    // Hero Card has Blue Sky gradient (not deficit red)
+    final heroContainer = tester.widget<Container>(find.byKey(const Key('hero_safe_to_spend_card')));
+    final decoration = heroContainer.decoration as BoxDecoration;
+    expect(decoration.gradient, isNotNull);
+    expect(decoration.color, isNull);
+
+    // Pocket Card & + Tambah Pocket
+    expect(find.text('Kirim Kakak'), findsOneWidget);
+    expect(find.text('Rp 100.000 / Rp 200.000'), findsOneWidget);
+    expect(find.text('+ Tambah Pocket'), findsOneWidget);
+
+    // Recent Transactions
+    expect(find.text('Tahu Walik'), findsOneWidget);
+    expect(find.text('Gaji Pokok'), findsOneWidget);
+    expect(find.text('Bank Jago'), findsWidgets);
+
+    await db.close();
+  });
+
+  testWidgets('HomeScreen renders red deficit banner when Main_Safe_To_Spend < 0',
+      (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // Saldo liquid Rp 100.000
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_income',
+        type: 'INCOME',
+        amount: 100000,
+        accountId: 'account_tunai',
+        categoryId: 'cat_gaji',
+        merchantOrNote: 'Pemasukan Tunai',
+        isPrimaryIncome: false,
+        timestamp: fixedNow,
+      ),
+    );
+
+    // Tambah Custom Pocket Rp 150.000 -> Main_Safe_To_Spend = -50.000
+    await repo.createPocket(
+      const PocketModel(
+        id: 'pocket_kado',
+        name: 'Kado Mendadak',
+        icon: 'savings',
+        behaviorType: 'SINKING_FUND',
+        targetAmount: 150000,
+        allocatedAmount: 150000,
+        allocationRule: 'AUTO_BY_CYCLE',
+        isActive: true,
+      ),
+    );
+
+    await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
+    await tester.pumpAndSettle();
+
+    // Verify red deficit banner and honest negative amount
+    expect(find.text('DEFISIT ANGGARAN'), findsOneWidget);
+    expect(find.text('-Rp 50.000'), findsOneWidget);
+    expect(find.text('Batas aman hari ini: Rp 0 / hari'), findsOneWidget);
+
+    final heroContainer = tester.widget<Container>(find.byKey(const Key('hero_safe_to_spend_card')));
+    final decoration = heroContainer.decoration as BoxDecoration;
+    expect(decoration.color, equals(AppColors.deficitBackground));
+    expect(decoration.gradient, isNull);
+
+    final amountText = tester.widget<Text>(find.text('-Rp 50.000'));
+    expect(amountText.style?.color, equals(AppColors.deficitAlert));
+
+    await db.close();
+  });
+
+  testWidgets('HomeHeader safely clamps cycle day when overdue (EC-08)', (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // 20 hari setelah siklus 14 hari dimulai (overdue)
+    const overdueNow = fixedNow + (20 * 86400000);
+
+    await tester.pumpWidget(
+      buildTestApp(db: db, engine: engine, repo: repo, nowTimestamp: overdueNow),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hari ke-14 dari 14 • Sisa 1 hari'), findsOneWidget);
+
+    await db.close();
+  });
+}

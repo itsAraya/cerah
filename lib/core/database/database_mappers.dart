@@ -1,0 +1,144 @@
+import 'package:drift/drift.dart';
+
+import '../models/account_model.dart';
+import '../models/category_model.dart';
+import '../models/cycle_settings_model.dart';
+import '../models/pocket_model.dart';
+import '../models/transaction_model.dart';
+import 'app_database.dart';
+
+extension AccountMapper on Account {
+  AccountModel toModel() {
+    return AccountModel(
+      id: id,
+      name: name,
+      type: type,
+      balance: balance,
+      isDefaultPayment: isDefaultPayment,
+    );
+  }
+}
+
+extension AccountModelMapper on AccountModel {
+  AccountsCompanion toCompanion() {
+    return AccountsCompanion(
+      id: Value(id),
+      name: Value(name),
+      type: Value(type),
+      balance: Value(balance),
+      isDefaultPayment: Value(isDefaultPayment),
+    );
+  }
+}
+
+extension PocketMapper on Pocket {
+  PocketModel toModel() {
+    return PocketModel(
+      id: id,
+      name: name,
+      icon: icon,
+      behaviorType: behaviorType,
+      targetAmount: targetAmount,
+      allocatedAmount: allocatedAmount,
+      allocationRule: allocationRule,
+      customSplitValue: customSplitValue,
+      isActive: isActive,
+    );
+  }
+}
+
+extension PocketModelMapper on PocketModel {
+  PocketsCompanion toCompanion() {
+    return PocketsCompanion(
+      id: Value(id),
+      name: Value(name),
+      icon: Value(icon),
+      behaviorType: Value(behaviorType),
+      targetAmount: Value(targetAmount),
+      allocatedAmount: Value(allocatedAmount),
+      allocationRule: Value(allocationRule),
+      customSplitValue: Value(customSplitValue),
+      isActive: Value(isActive),
+    );
+  }
+}
+
+extension CategoryMapper on Category {
+  CategoryModel toModel() {
+    return CategoryModel(
+      id: id,
+      name: name,
+      type: type,
+      icon: icon,
+    );
+  }
+}
+
+extension CategoryModelMapper on CategoryModel {
+  CategoriesCompanion toCompanion() {
+    return CategoriesCompanion(
+      id: Value(id),
+      name: Value(name),
+      type: Value(type),
+      icon: Value(icon),
+    );
+  }
+}
+
+extension TransactionMapper on Transaction {
+  TransactionModel toModel() {
+    return TransactionModel(
+      id: id,
+      type: type,
+      amount: amount,
+      accountId: accountId,
+      pocketId: pocketId,
+      categoryId: categoryId,
+      merchantOrNote: merchantOrNote,
+      isPrimaryIncome: isPrimaryIncome,
+      timestamp: timestamp,
+    );
+  }
+}
+
+extension TransactionModelMapper on TransactionModel {
+  TransactionsCompanion toCompanion() {
+    return TransactionsCompanion(
+      id: Value(id),
+      type: Value(type),
+      amount: Value(amount),
+      accountId: Value(accountId),
+      pocketId: Value(pocketId),
+      categoryId: Value(categoryId),
+      merchantOrNote: Value(merchantOrNote),
+      isPrimaryIncome: Value(isPrimaryIncome),
+      timestamp: Value(timestamp),
+    );
+  }
+}
+
+extension CycleSettingMapper on CycleSetting {
+  CycleSettingsModel toModel() {
+    return CycleSettingsModel(
+      id: id,
+      cycleDurationDays: cycleDurationDays,
+      triggerMode: triggerMode,
+      fixedDayOfMonth: fixedDayOfMonth,
+      activeCycleStart: activeCycleStart,
+      activeCycleEnd: activeCycleEnd,
+    );
+  }
+}
+
+extension CycleSettingsModelMapper on CycleSettingsModel {
+  CycleSettingsCompanion toCompanion() {
+    return CycleSettingsCompanion(
+      id: Value(id),
+      cycleDurationDays: Value(cycleDurationDays),
+      triggerMode: Value(triggerMode),
+      fixedDayOfMonth: Value(fixedDayOfMonth),
+      activeCycleStart: Value(activeCycleStart),
+      activeCycleEnd: Value(activeCycleEnd),
+    );
+  }
+}

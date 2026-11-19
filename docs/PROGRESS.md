@@ -1,0 +1,93 @@
+# CERAH — Implementation Progress Tracker
+
+## Status Fase
+- [x] **Phase 1: Core Database & Recalculation Engine**
+  - [x] Tiket 1.1: Skema database lokal (Drift/SQLite) + `RecalculationEngine` (Configurable Cycle 14/23/30/Custom hari, Dynamic Split, Custom Pockets, PayLater Accrual) + Unit Tests (`EC-01` s.d. `EC-08`).
+  - [x] Tiket 1.2: Repository & State Management (Riverpod) untuk operasi CRUD transaksi, seed data awal (Akun, Kategori, Default Pockets), dan sinkronisasi saldo reaktif.
+- [ ] **Phase 2: Blue Sky UI & Core Flows**
+  - [x] Tiket 2.1: ThemeData *Blue Sky* (Expressive M3), setup `device_preview` untuk preview layar HP di Desktop, dan Home Dashboard (*Hero Safe-to-Spend Card*, *Cycle Countdown*, *Daily Limit*, *Custom Pockets Grid*).
+  - [ ] Tiket 2.2: *Quick-Add Transaction* 3 langkah & manajemen *Dynamic Custom Pockets* (Tambah/Edit/Hapus pocket di tengah siklus).
+  - [ ] Tiket 2.3: Halaman *Pengaturan Siklus Pemasukan* (`14` / `23` / `30` / Custom hari, mode `EVENT_DRIVEN` vs `FIXED_DATE`) dengan simulasi potongan langsung.
+- [ ] **Phase 3: Hybrid Smart Scanner**
+  - [ ] Tiket 3.1: EMVCo QRIS Parser (Tag 54, 59, 60) via `mobile_scanner` (dengan `Platform.isAndroid` guard).
+  - [ ] Tiket 3.2: On-Device Receipt & Transfer OCR via `google_mlkit_text_recognition` + fallback pilih gambar dari galeri.
+- [ ] **Phase 4: Android Notification Listener & Backup**
+  - [ ] Tiket 4.1: Native Android `NotificationListenerService` + Strict Whitelist Filter + Regex Extractor + Local Action Notification.
+  - [ ] Tiket 4.2: Export / Import JSON Backup lokal untuk pindah atau cadangkan data antar perangkat.
+
+## Current Active Schema
+- **`cycle_settings`** (Single Row Config, `id = 1`):
+  - `id`: `INTEGER PRIMARY KEY` (selalu `1`)
+  - `cycle_duration_days`: `INTEGER NOT NULL DEFAULT 14`
+  - `trigger_mode`: `TEXT NOT NULL DEFAULT 'EVENT_DRIVEN'` (`EVENT_DRIVEN` | `FIXED_DATE`)
+  - `fixed_day_of_month`: `INTEGER NULL` (1–31)
+  - `active_cycle_start`: `INTEGER NOT NULL` (Unix timestamp ms)
+  - `active_cycle_end`: `INTEGER NOT NULL` (Unix timestamp ms)
+- **`accounts`**:
+  - `id`: `TEXT PRIMARY KEY`
+  - `name`: `TEXT NOT NULL`
+  - `type`: `TEXT NOT NULL` (`LIQUID` | `LIABILITY`)
+  - `balance`: `INTEGER NOT NULL DEFAULT 0`
+  - `is_default_payment`: `INTEGER NOT NULL DEFAULT 0` (boolean)
+- **`pockets`**:
+  - `id`: `TEXT PRIMARY KEY`
+  - `name`: `TEXT NOT NULL`
+  - `icon`: `TEXT NOT NULL`
+  - `behavior_type`: `TEXT NOT NULL` (`FIXED_COMMITMENT` | `INSTALLMENT_RESERVE` | `SINKING_FUND` | `SPENDING_CAP`)
+  - `target_amount`: `INTEGER NOT NULL DEFAULT 0`
+  - `allocated_amount`: `INTEGER NOT NULL DEFAULT 0`
+  - `allocation_rule`: `TEXT NOT NULL DEFAULT 'AUTO_BY_CYCLE'` (`AUTO_BY_CYCLE` | `CUSTOM_PERCENTAGE` | `FIXED_PER_INCOME`)
+  - `custom_split_value`: `INTEGER NOT NULL DEFAULT 0`
+  - `is_active`: `INTEGER NOT NULL DEFAULT 1` (boolean)
+- **`categories`**:
+  - `id`: `TEXT PRIMARY KEY`
+  - `name`: `TEXT NOT NULL`
+  - `type`: `TEXT NOT NULL` (`INCOME` | `EXPENSE`)
+  - `icon`: `TEXT NOT NULL`
+- **`transactions`**:
+  - `id`: `TEXT PRIMARY KEY`
+  - `type`: `TEXT NOT NULL` (`INCOME` | `EXPENSE` | `TRANSFER`)
+  - `amount`: `INTEGER NOT NULL`
+  - `account_id`: `TEXT NOT NULL` (FK -> `accounts.id`)
+  - `pocket_id`: `TEXT NULL` (FK -> `pockets.id`)
+  - `category_id`: `TEXT NOT NULL` (FK -> `categories.id`)
+  - `merchant_or_note`: `TEXT NULL`
+  - `is_primary_income`: `INTEGER NOT NULL DEFAULT 0` (boolean)
+  - `timestamp`: `INTEGER NOT NULL` (Unix timestamp ms)
+
+## Completed Files
+- `lib/core/models/account_model.dart`: Model immutable entitas rekening/liabilitas keuangan.
+- `lib/core/models/pocket_model.dart`: Model immutable amplop anggaran virtual (*Pockets*).
+- `lib/core/models/category_model.dart`: Model immutable entitas kategori transaksi ('INCOME' | 'EXPENSE').
+- `lib/core/models/cycle_settings_model.dart`: Model konfigurasi siklus pemasukan dinamis.
+- `lib/core/models/transaction_model.dart`: Model pencatatan transaksi masuk/keluar/transfer.
+- `lib/core/engine/recalculation_engine.dart`: Engine murni kalkulasi finansial (`Main_Safe_To_Spend`, `Daily_Spending_Limit`, potongan anti-overdeduction, PayLater accrual).
+- `lib/core/database/schema.dart`: Definisi tabel SQLite/Drift untuk Cerah.
+- `lib/core/database/app_database.dart`: Database class Drift dengan SQLite native & in-memory support.
+- `lib/core/database/app_database.g.dart`: Generated code Drift oleh `build_runner`.
+- `lib/core/database/database_mappers.dart`: Mapper dua arah antara model domain dan entitas data Drift/SQLite.
+- `lib/core/database/database_seeder.dart`: Seeder data awal (`Bank Jago`, `GoPay`, `Tunai`, `Shopee PayLater`, 6 kategori standar, dan `cycle_settings` 14 hari; daftar `pockets` sengaja mulai dari kosong).
+- `lib/core/repositories/finance_repository.dart`: Repository layer dengan transaksi atomik SQLite/Drift untuk operasi transaksi (termasuk auto-fallback pembuatan pocket `Cadangan PayLater` saat belanja akun `LIABILITY` jika belum ada), pocket dinamis, durasi siklus, serta stream reaktif.
+- `lib/core/providers/finance_providers.dart`: Riverpod state management dan providers reaktif (`mainSafeToSpendProvider`, `dailySpendingLimitProvider`, `activeCycleStatusProvider`, stream providers).
+- `lib/core/theme/app_colors.dart`: Palet warna desain sistem Blue Sky (#F4F9FD, #0284C7, #38BDF8, #E0F2FE, dll.).
+- `lib/core/theme/app_theme.dart`: ThemeData Expressive M3 & `AppRadii` (`28/22/16/32`), input/button theme, dan `FontFeature.tabularFigures()`.
+- `lib/core/utils/currency_formatter.dart`: Formatter nominal integer Rupiah murni `int` (e.g. `Rp 2.400.000` / `-Rp 50.000`).
+- `lib/core/database/connection/`: Multi-platform Drift SQLite connection (Native IO + Web).
+- `lib/features/home/presentation/widgets/home_header.dart`: Top header (`"Cerah"`, tombol ikon Pengaturan Siklus, dan badge siklus `Hari ke-X dari Y • Sisa Z hari` aman terhadap overdue `EC-08`).
+- `lib/features/home/presentation/widgets/hero_safe_to_spend_card.dart`: Hero card gradient Blue Sky / banner defisit merah (`#FFE4E6` / `#E11D48`), kapsul batas harian, serta sub-info `Total Saldo Bank` & `Terkunci di Pocket`.
+- `lib/features/home/presentation/widgets/pockets_grid_section.dart`: Grid amplop anggaran aktif dengan progress bar lembut (aman saat `targetAmount <= 0`), *empty state* rapi saat 0 pocket, serta kartu aksi `+ Tambah Pocket`.
+- `lib/features/home/presentation/widgets/recent_transactions_section.dart`: Daftar maksimal 5 transaksi terakhir (ikon kategori, merchant/catatan, badge akun aman, nominal) dengan *empty state*.
+- `lib/features/home/presentation/widgets/bottom_action_dock.dart`: Bottom Action Dock ber-`SafeArea(top: false)` berisi tombol utama `+ Catat` dan tombol ikon `Scan Struk / QRIS` (placeholder SnackBar untuk Tiket 2.2 & Phase 3).
+- `lib/features/home/presentation/home_screen.dart`: Layar dashboard utama Cerah terhubung penuh secara reaktif dengan Riverpod.
+- `lib/main.dart`: Root entrypoint dengan single instance `AppDatabase`, auto-seeder, `ProviderScope`, dan `DevicePreview` khusus Desktop (`!kReleaseMode && !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)`).
+- `test/core/engine/recalculation_engine_test.dart`: Unit test komprehensif menguji skenario `EC-01` s.d. `EC-08` (100% lolos).
+- `test/core/database/app_database_test.dart`: Unit test skema dan CRUD Drift SQLite in-memory (100% lolos).
+- `test/core/repositories/finance_repository_test.dart`: Integration test repository layer (4 akun seed termasuk `Tunai`, 0 pocket awal, auto-fallback `Cadangan PayLater` pada belanja `LIABILITY`, transaksi pemasukan, pengeluaran, dan custom pocket; 100% lolos).
+- `test/core/providers/finance_providers_test.dart`: Integration test Riverpod state management (sinkronisasi reaktif safe-to-spend, daily spending limit, status siklus, dan PayLater fallback; 100% lolos).
+- `test/features/home/home_screen_test.dart`: Widget test HomeScreen (format Rupiah, empty state 0 pocket, normal state saldo positif + transaksi, deficit state merah `< 0`, overdue cycle `EC-08`, dan placeholder Bottom Action Dock; 100% lolos).
+
+## Known Notes & Decisions
+- Pengembangan dilakukan tanpa Android Studio: preview UI memakai target Desktop + `device_preview`, sedangkan kompilasi `.apk` memakai GitHub Actions.
+- Default siklus awal: `14` hari (`EVENT_DRIVEN`), rasio potong kewajiban bulanan: `50%` per pemasukan masuk, dan tetap dapat diubah kapan saja.
+- Daftar `pockets` sengaja dimulai dari kosong (`0` pocket) saat instalasi awal agar user membuat *Custom Pockets* sesuai kebutuhannya; namun jika user mencatat pengeluaran via akun `LIABILITY` (PayLater) tanpa pocket `INSTALLMENT_RESERVE` aktif, `FinanceRepository` otomatis membuatkan pocket `Cadangan PayLater` secara atomik agar aturan akrual (`EC-07`) tetap terjaga.
+- Seluruh nilai nominal uang di Dart dan SQLite murni bertipe `int` (`INTEGER`) Rupiah tanpa desimal / float.

@@ -1,0 +1,64 @@
+name: Build Android APK (Release)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build Android Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Java Development Kit (JDK 17)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Check Flutter Version
+        run: flutter --version
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Run Code Generation (Drift / Build Runner)
+        run: |
+          if grep -q "build_runner" pubspec.yaml 2>/dev/null; then
+            flutter pub run build_runner build --delete-conflicting-outputs
+          fi
+
+      - name: Run Unit Tests
+        run: |
+          if [ -d "test" ] && [ "$(ls -A test 2>/dev/null)" ]; then
+            flutter test
+          else
+            echo "Belum ada file unit test di direktori test/. Melanjutkan build..."
+          fi
+
+      - name: Build Android APK Release
+        run: flutter build apk --release
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cerah-app-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
