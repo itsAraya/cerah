@@ -23,8 +23,8 @@ void main() async {
   // Inisialisasi database dan seeder otomatis jika masih kosong.
   await repository.initialize();
 
-  final isPreviewHost =
-      kIsWeb || Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+  final isDesktopPreview =
+      !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
   runApp(
     ProviderScope(
@@ -34,7 +34,7 @@ void main() async {
         financeRepositoryProvider.overrideWithValue(repository),
       ],
       child: DevicePreview(
-        enabled: !kReleaseMode && isPreviewHost,
+        enabled: !kReleaseMode && isDesktopPreview,
         builder: (context) => const CerahApp(),
       ),
     ),

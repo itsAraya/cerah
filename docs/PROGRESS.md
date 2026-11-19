@@ -91,7 +91,7 @@
 - `test/features/transactions/quick_add_and_pockets_test.dart`: Widget test end-to-end Tiket 2.2 (Quick-Add pemasukan utama, pengeluaran harian, belanja PayLater `EC-07`, pelunasan PayLater, transfer antar-dompet `LIQUID`, serta CRUD Custom Pocket hingga kondisi defisit `EC-05`, delta warning, validasi persen, nonaktifkan, dan hapus aman FK; 100% lolos).
 
 ## Known Notes & Decisions
-- Pengembangan dilakukan tanpa Android Studio: preview UI memakai target Desktop + `device_preview`, sedangkan kompilasi `.apk` memakai GitHub Actions.
+- Pengembangan dilakukan tanpa Android Studio: preview UI native **Linux Desktop** (`flutter run -d linux` dengan bingkai **`DevicePreview`** aktif dan database SQLite lokal asli `cerah.sqlite`) sudah aktif (Fedora Linux toolchain `[✓]`) dan menjadi **target preview default mulai Tiket 2.3**, sedangkan kompilasi `.apk` memakai GitHub Actions.
 - Default siklus awal: `14` hari (`EVENT_DRIVEN`), rasio potong kewajiban bulanan: `50%` per pemasukan masuk, dan tetap dapat diubah kapan saja.
 - Daftar `pockets` sengaja dimulai dari kosong (`0` pocket) saat instalasi awal agar user membuat *Custom Pockets* sesuai kebutuhannya; namun jika user mencatat pengeluaran via akun `LIABILITY` (PayLater) tanpa pocket `INSTALLMENT_RESERVE` aktif, `FinanceRepository` otomatis membuatkan pocket `Cadangan PayLater` secara atomik agar aturan akrual (`EC-07`) tetap terjaga.
 - Seluruh nilai nominal uang di Dart dan SQLite murni bertipe `int` (`INTEGER`) Rupiah tanpa desimal / float.
