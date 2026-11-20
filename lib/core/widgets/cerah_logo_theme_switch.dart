@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 class CerahLogoThemeSwitch extends StatefulWidget {
+  /// Rasio posisi vertikal (`y / size.height`) tempat alas datar awan digambar.
+  static const double cloudBottomFactor = 0.87;
+
   final VoidCallback onToggle;
   final double size;
   final String? tooltip;
@@ -301,7 +304,7 @@ class CerahLogoPainter extends CustomPainter {
     // =========================================================================
     // 2. LAPISAN DEPAN: AWAN PUTIH BERALAS DATAR (FLAT BOTTOM)
     // =========================================================================
-    final cloudBottom = h * 0.87;
+    final cloudBottom = h * CerahLogoThemeSwitch.cloudBottomFactor;
     final leftArcCenter = Offset(w * 0.28, h * 0.69);
     final leftArcRadius = w * 0.18;
     final mainDomeCenter = Offset(w * 0.54, h * 0.54);

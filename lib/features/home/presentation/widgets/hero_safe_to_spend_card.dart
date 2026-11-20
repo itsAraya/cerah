@@ -498,18 +498,19 @@ class HeroDiagonalSheenPainter extends CustomPainter {
     final boostAlpha = math.sin(progress * math.pi) * (isDeficit ? 0.16 : 0.20);
     final peakAlpha = (baseAlpha + boostAlpha).clamp(0.0, 0.36);
 
-    // Satu-satunya lapisan siluet diagonal pada kartu (rotasi sejajar dengan shader
-    // sehingga tidak ada bidang ganda atau artefak statis di belakangnya).
-    // Posisi istirahat di 0.26, saat di-hover/tap meluncur ke kanan (0.82) lalu kembali ke 0.26.
-    final centerRatio = 0.26 + (progress * 0.56);
+    // Satu-satunya lapisan siluet diagonal pada kartu (rotasi dan lebar
+    // menyesuaikan rasio aspek kartu agar tetap proporsional saat kartu memanjang).
+    // Posisi istirahat di 0.30, saat di-hover/tap meluncur ke kanan (0.80) lalu kembali.
+    final centerRatio = 0.30 + (progress * 0.50);
     final bandCenterX = size.width * centerRatio;
-    final bandWidth = size.width * 0.44;
+    final bandWidth = math.max(size.width, size.height) * 0.48;
     final diagonalHeight =
         math.sqrt(size.width * size.width + size.height * size.height) * 1.4;
+    final angle = math.atan2(size.width, size.height) * 0.55;
 
     canvas.save();
     canvas.translate(bandCenterX, size.height / 2);
-    canvas.rotate(0.42); // ~24 derajat miring serasi dengan kartu
+    canvas.rotate(angle);
 
     final bandRect = Rect.fromCenter(
       center: Offset.zero,
