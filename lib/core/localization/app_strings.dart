@@ -60,8 +60,14 @@ class AppStrings {
       isEn ? 'Settings' : 'Pengaturan Siklus';
 
   String cycleDayBadge(int currentDay, int duration, int remaining) => isEn
-      ? 'Day $currentDay of $duration • $remaining days left'
-      : 'Hari ke-$currentDay dari $duration • Sisa $remaining hari';
+      ? 'Day $currentDay/$duration • ${remaining}d left'
+      : 'Hari $currentDay/$duration • Sisa $remaining hr';
+
+  String cycleDayPrimaryLabel(int currentDay, int duration) =>
+      isEn ? 'Day $currentDay/$duration' : 'Hari $currentDay/$duration';
+
+  String cycleRemainingSecondaryLabel(int remaining) =>
+      isEn ? '${remaining}d left' : 'Sisa $remaining hr';
 
   // ===========================================================================
   // HERO SAFE-TO-SPEND CARD
@@ -101,8 +107,7 @@ class AppStrings {
   // ===========================================================================
   // POCKETS GRID & HELPERS
   // ===========================================================================
-  String get pocketsSectionTitle =>
-      isEn ? 'Budget Envelopes (Pockets)' : 'Amplop Anggaran (Pockets)';
+  String get pocketsSectionTitle => isEn ? 'Pockets' : 'Kantong';
   String get noActivePocketsTitle =>
       isEn ? 'No Active Pockets Yet' : 'Belum Ada Pocket Aktif';
   String get noActivePocketsSubtitle => isEn

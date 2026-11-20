@@ -157,6 +157,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final strings = AppStrings.of(context);
 
     return Scaffold(
+      extendBody: true,
       backgroundColor: palette.backgroundCanvas,
       body: SafeArea(
         bottom: false,
@@ -169,7 +170,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           },
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 104),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

@@ -53,9 +53,10 @@ void main() {
     await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
     await tester.pumpAndSettle();
 
-    // Header + Cycle Badge + Pengaturan Siklus button
+    // Header + Cycle Indicator + Pengaturan Siklus button
     expect(find.text('Cerah'), findsOneWidget);
-    expect(find.text('Hari ke-1 dari 14 • Sisa 14 hari'), findsOneWidget);
+    expect(find.text('Hari 1/14'), findsOneWidget);
+    expect(find.text('Sisa 14 hr'), findsOneWidget);
     expect(find.byTooltip('Pengaturan Siklus'), findsOneWidget);
 
     // Hero Card
@@ -65,7 +66,7 @@ void main() {
     expect(find.text('Terkunci di Pocket: Rp 0'), findsOneWidget);
 
     // Empty Pockets State
-    expect(find.text('Amplop Anggaran (Pockets)'), findsOneWidget);
+    expect(find.text('Kantong'), findsOneWidget);
     expect(find.text('Belum Ada Pocket Aktif'), findsOneWidget);
     expect(find.text('Tambah Pocket'), findsOneWidget);
 
@@ -237,7 +238,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Hari ke-14 dari 14 • Sisa 1 hari'), findsOneWidget);
+    expect(find.text('Hari 14/14'), findsOneWidget);
+    expect(find.text('Sisa 1 hr'), findsOneWidget);
 
     await db.close();
   });

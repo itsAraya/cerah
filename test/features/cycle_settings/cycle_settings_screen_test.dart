@@ -175,7 +175,8 @@ void main() {
     await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hari ke-1 dari 14 • Sisa 14 hari'), findsOneWidget);
+    expect(find.text('Hari 1/14'), findsOneWidget);
+    expect(find.text('Sisa 14 hr'), findsOneWidget);
     expect(find.text('Batas aman hari ini: Rp 21.428 / hari'), findsOneWidget);
 
     // Buka CycleSettingsScreen, pilih 30 Hari, lalu Simpan
@@ -189,7 +190,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Kembali ke HomeScreen -> badge siklus & batas harian langsung ter-update reaktif
-    expect(find.text('Hari ke-1 dari 30 • Sisa 30 hari'), findsOneWidget);
+    expect(find.text('Hari 1/30'), findsOneWidget);
+    expect(find.text('Sisa 30 hr'), findsOneWidget);
     expect(find.text('Batas aman hari ini: Rp 10.000 / hari'), findsOneWidget);
 
     await db.close();

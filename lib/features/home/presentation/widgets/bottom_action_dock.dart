@@ -25,22 +25,29 @@ class BottomActionDock extends ConsumerWidget {
     final strings = AppStrings.of(context);
     final palette = AppPalette.of(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: palette.surfaceCard,
-        border: Border(
-          top: BorderSide(color: palette.surfaceBorder, width: 1),
-        ),
-      ),
+    return ColoredBox(
+      color: Colors.transparent,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
           child: Row(
             children: [
               Expanded(
-                child: SizedBox(
+                child: Container(
                   height: 52,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppRadii.control),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.primaryAction.withValues(
+                          alpha: palette.isDark ? 0.34 : 0.28,
+                        ),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
                   child: FilledButton.icon(
                     key: const Key('btn_quick_add'),
                     onPressed: () => showQuickAddTransactionSheet(context),
@@ -50,16 +57,28 @@ class BottomActionDock extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              SizedBox(
+              Container(
                 height: 52,
                 width: 56,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: palette.isDark ? 0.36 : 0.12,
+                      ),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
                 child: IconButton(
                   key: const Key('btn_scan_qris'),
                   onPressed: () => _openReceiptScanner(context),
                   tooltip: strings.scanReceiptTooltip,
                   style: IconButton.styleFrom(
-                    backgroundColor: palette.softContainer,
-                    foregroundColor: palette.softContainerText,
+                    backgroundColor: palette.surfaceCard,
+                    foregroundColor: palette.primaryAction,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppRadii.control),
                       side: BorderSide(color: palette.surfaceBorder),

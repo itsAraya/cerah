@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,18 +28,18 @@ class _HeroSafeToSpendCardState extends ConsumerState<HeroSafeToSpendCard>
     super.initState();
     _shineController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 880),
+      duration: const Duration(milliseconds: 850),
     );
     _shineProgress = TweenSequence<double>([
       TweenSequenceItem(
         tween: Tween<double>(begin: 0.0, end: 1.0)
             .chain(CurveTween(curve: Curves.easeInOutCubic)),
-        weight: 55,
+        weight: 56,
       ),
       TweenSequenceItem(
         tween: Tween<double>(begin: 1.0, end: 0.0)
             .chain(CurveTween(curve: Curves.easeInOutCubic)),
-        weight: 45,
+        weight: 44,
       ),
     ]).animate(_shineController);
   }
@@ -139,8 +138,7 @@ class _HeroSafeToSpendCardState extends ConsumerState<HeroSafeToSpendCard>
               ),
               child: Stack(
                 children: [
-                  // Potongan bayangan diagonal (shadow cut) + kilau cahaya (shining sheen)
-                  // yang bergerak menyatu saat kartu di-hover atau diklik.
+                  // Siluet diagonal & animasi shining / light sheen
                   Positioned.fill(
                     child: IgnorePointer(
                       child: AnimatedBuilder(
@@ -496,125 +494,47 @@ class HeroDiagonalSheenPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
 
-    // Posisi garis potong diagonal utama (0.56 saat diam -> bergerak menyapu ke 0.14 -> kembali ke 0.56).
-    // Seluruh bagian potongan warna gelap (shadow cut) dan kilau terang (light sheen)
-    // diikat langsung ke koordinat cutX ini sehingga bergerak 100% menyatu.
-    final cutRatio = 0.56 - (progress * 0.44);
-    final cutX = size.width * cutRatio;
+    final baseAlpha = isDeficit ? (isDark ? 0.07 : 0.28) : 0.11;
+    final boostAlpha = math.sin(progress * math.pi) * (isDeficit ? 0.14 : 0.17);
+    final peakAlpha = (baseAlpha + boostAlpha).clamp(0.0, 0.42);
+
+    // Satu-satunya siluet diagonal pada kartu:
+    // Posisi istirahat di 0.32, saat di-hover/tap bergeser halus ke kanan (0.82)
+    // dengan kilau sedikit lebih terang, lalu kembali mulus ke posisi asal (0.32).
+    final centerRatio = 0.32 + (progress * 0.50);
+    final bandCenterX = size.width * centerRatio;
+    final bandWidth = size.width * 0.36;
     final tiltX = size.height * 0.38;
 
-    final topCutX = cutX + tiltX;
-    final bottomCutX = cutX - tiltX;
-
-    final pulse = math.sin(progress * math.pi);
-
-    // 1. POTONGAN WARNA LEBIH GELAP (Diagonal Shadow Cut Facet)
-    // Mencakup bidang kiri-atas hingga garis potong diagonal (topCutX -> bottomCutX)
-    // dan ikut bergeser penuh saat animasi berjalan.
-    final darkFacetPath = Path()
-      ..moveTo(-20, -20)
-      ..lineTo(topCutX, -20)
-      ..lineTo(bottomCutX, size.height + 20)
-      ..lineTo(-20, size.height + 20)
-      ..close();
-
-    final shadowEdgeAlpha = isDeficit
-        ? (isDark ? 0.22 : 0.07) + (pulse * 0.04)
-        : 0.17 + (pulse * 0.07);
-    final shadowBaseAlpha = isDeficit
-        ? (isDark ? 0.10 : 0.03)
-        : 0.07 + (pulse * 0.03);
-
-    final shadowTintColor = isDeficit
-        ? (isDark ? Colors.black : const Color(0xFF9F1239))
-        : const Color(0xFF03406A);
-
-    final darkFacetPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(cutX - size.width * 0.55, size.height * 0.2),
-        Offset(cutX, size.height * 0.75),
-        [
-          shadowTintColor.withValues(alpha: shadowBaseAlpha),
-          shadowTintColor.withValues(alpha: shadowEdgeAlpha),
-        ],
-      );
-
-    canvas.drawPath(darkFacetPath, darkFacetPaint);
-
-    // Pita bayangan kontras tepat di tepi pertemuan potongan diagonal (Shadow Crease)
-    final creaseWidth = size.width * 0.11;
-    final shadowCreasePath = Path()
-      ..moveTo(topCutX - creaseWidth, -20)
-      ..lineTo(topCutX, -20)
-      ..lineTo(bottomCutX, size.height + 20)
-      ..lineTo(bottomCutX - creaseWidth, size.height + 20)
-      ..close();
-
-    final shadowCreasePaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(cutX - creaseWidth, size.height * 0.4),
-        Offset(cutX, size.height * 0.6),
-        [
-          shadowTintColor.withValues(alpha: 0.0),
-          shadowTintColor.withValues(alpha: shadowEdgeAlpha * 0.85),
-        ],
-      );
-
-    canvas.drawPath(shadowCreasePath, shadowCreasePaint);
-
-    // 2. PITA KILAU CAHAYA UTAMA (Shining Light Sheen) tepat menempel di sisi kanan potongan gelap
-    final sheenWidth = size.width * 0.26;
-    final sheenAlpha = (isDeficit
-            ? (isDark ? 0.12 : 0.42) + (pulse * 0.18)
-            : 0.16 + (pulse * 0.20))
-        .clamp(0.0, 0.55);
-
     final sheenPath = Path()
-      ..moveTo(topCutX, -20)
-      ..lineTo(topCutX + sheenWidth, -20)
-      ..lineTo(bottomCutX + sheenWidth, size.height + 20)
-      ..lineTo(bottomCutX, size.height + 20)
+      ..moveTo(bandCenterX - bandWidth / 2 + tiltX, -8)
+      ..lineTo(bandCenterX + bandWidth / 2 + tiltX, -8)
+      ..lineTo(bandCenterX + bandWidth / 2 - tiltX, size.height + 8)
+      ..lineTo(bandCenterX - bandWidth / 2 - tiltX, size.height + 8)
       ..close();
 
-    // Shader diikat ke koordinat lokal cutX (bukan Offset.zero & size yang statis)
+    // Shader terikat langsung pada posisi horizontal pita siluet yang bergerak
+    // sehingga tidak ada bayangan/duplikat statis yang tertinggal di belakangnya.
+    final bandShaderRect = Rect.fromLTRB(
+      bandCenterX - bandWidth / 2 - tiltX,
+      0,
+      bandCenterX + bandWidth / 2 + tiltX,
+      size.height,
+    );
+
     final sheenPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(cutX, size.height * 0.35),
-        Offset(cutX + sheenWidth, size.height * 0.65),
-        [
-          Colors.white.withValues(alpha: sheenAlpha),
-          Colors.white.withValues(alpha: sheenAlpha * 0.45),
-          Colors.white.withValues(alpha: 0.0),
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Colors.white.withValues(alpha: peakAlpha * 0.15),
+          Colors.white.withValues(alpha: peakAlpha),
+          Colors.white.withValues(alpha: peakAlpha * 0.25),
         ],
-        const [0.0, 0.45, 1.0],
-      );
+        stops: const [0.0, 0.52, 1.0],
+      ).createShader(bandShaderRect);
 
     canvas.drawPath(sheenPath, sheenPaint);
-
-    // 3. PITA PANTULAN KEDUA (Secondary Glass Reflection Stripe) yang ikut bergerak bersama potongan
-    final gap = size.width * 0.045;
-    final accentWidth = size.width * 0.075;
-    final accentStartTop = topCutX + sheenWidth + gap;
-    final accentStartBottom = bottomCutX + sheenWidth + gap;
-
-    final accentPath = Path()
-      ..moveTo(accentStartTop, -20)
-      ..lineTo(accentStartTop + accentWidth, -20)
-      ..lineTo(accentStartBottom + accentWidth, size.height + 20)
-      ..lineTo(accentStartBottom, size.height + 20)
-      ..close();
-
-    final accentPaint = Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(cutX + sheenWidth + gap, size.height * 0.4),
-        Offset(cutX + sheenWidth + gap + accentWidth, size.height * 0.6),
-        [
-          Colors.white.withValues(alpha: sheenAlpha * 0.55),
-          Colors.white.withValues(alpha: sheenAlpha * 0.15),
-        ],
-      );
-
-    canvas.drawPath(accentPath, accentPaint);
   }
 
   @override

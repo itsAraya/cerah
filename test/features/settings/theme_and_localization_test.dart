@@ -9,6 +9,7 @@ import 'package:cerah/core/providers/finance_providers.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:cerah/core/theme/app_colors.dart';
 import 'package:cerah/features/home/presentation/widgets/hero_safe_to_spend_card.dart';
+import 'package:cerah/features/home/presentation/widgets/home_header.dart';
 import 'package:cerah/main.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -155,11 +156,13 @@ void main() {
 
     // Default bahasa Indonesia
     expect(find.text('Uang Bebas Pakai'), findsOneWidget);
-    expect(find.text('Amplop Anggaran (Pockets)'), findsOneWidget);
+    expect(find.text('Kantong'), findsOneWidget);
     expect(find.text('Transaksi Terakhir'), findsOneWidget);
+    expect(find.text('Hari 1/14'), findsOneWidget);
+    expect(find.text('Sisa 14 hr'), findsOneWidget);
 
-    // Buka halaman Pengaturan dari HomeHeader
-    await tester.tap(find.byKey(const Key('btn_cycle_settings')));
+    // Buka halaman Pengaturan dengan mengetuk indikator siklus langsung
+    await tester.tap(find.byKey(const Key('cycle_status_indicator')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('appearance_and_language_card')), findsOneWidget);
@@ -185,9 +188,11 @@ void main() {
     // Verifikasi HomeScreen tampil dalam Bahasa Inggris & Dark Mode
     expect(find.text('Safe-to-Spend'), findsOneWidget);
     expect(find.text('Today\'s safe limit: Rp 0 / day'), findsOneWidget);
-    expect(find.text('Budget Envelopes (Pockets)'), findsOneWidget);
+    expect(find.text('Pockets'), findsOneWidget);
     expect(find.text('Recent Transactions'), findsOneWidget);
     expect(find.text('Record'), findsOneWidget);
+    expect(find.text('Day 1/14'), findsOneWidget);
+    expect(find.text('14d left'), findsOneWidget);
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
     expect(scaffold.backgroundColor, equals(AppColors.darkBackgroundCanvas));
@@ -310,5 +315,67 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await db.close();
+  });
+
+  testWidgets(
+      'CycleProgressRing calculates dynamic arc progress accurately for 1/14, 7/14 (0.5), 14/14 (1.0), and 15/30 (0.5)',
+      (tester) async {
+    expect(CycleProgressRing.computeProgress(1, 14), closeTo(1 / 14, 1e-6));
+    expect(CycleProgressRing.computeProgress(7, 14), closeTo(0.5, 1e-6));
+    expect(CycleProgressRing.computeProgress(14, 14), closeTo(1.0, 1e-6));
+    expect(CycleProgressRing.computeProgress(20, 14), closeTo(1.0, 1e-6));
+    expect(CycleProgressRing.computeProgress(15, 30), closeTo(0.5, 1e-6));
+
+    double readRingPainterProgress() {
+      final paintWidget = tester.widget<CustomPaint>(
+        find.byKey(const Key('cycle_progress_ring_paint')),
+      );
+      final painter = paintWidget.painter! as CycleProgressRingPainter;
+      return painter.progress;
+    }
+
+    // 1. Hari ke-1 dari 14 -> 1/14
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: CycleProgressRing(currentDay: 1, cycleDurationDays: 14),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(readRingPainterProgress(), closeTo(1 / 14, 1e-6));
+
+    // 2. Hari ke-7 dari 14 -> 0.5 (setengah lingkaran)
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: CycleProgressRing(currentDay: 7, cycleDurationDays: 14),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(readRingPainterProgress(), closeTo(0.5, 1e-6));
+
+    // 3. Hari ke-14 dari 14 -> 1.0 (lingkaran penuh)
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: CycleProgressRing(currentDay: 14, cycleDurationDays: 14),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(readRingPainterProgress(), closeTo(1.0, 1e-6));
+
+    // 4. Siklus 30 hari, hari ke-15 -> 0.5
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: CycleProgressRing(currentDay: 15, cycleDurationDays: 30),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(readRingPainterProgress(), closeTo(0.5, 1e-6));
   });
 }
