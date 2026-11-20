@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -136,7 +138,14 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     final pocketsAsync = ref.watch(pocketsStreamProvider);
     final engine = ref.watch(recalculationEngineProvider);
 
+    final settingsData = cycleAsync.valueOrNull;
+    if (settingsData != null) {
+      _initFromSettings(settingsData);
+    }
+    final isValid = _parsedDuration != null;
+
     return Scaffold(
+      extendBody: true,
       backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
         title: Text(strings.isEn ? 'Settings' : 'Pengaturan'),
@@ -158,7 +167,6 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
 
           final parsed = _parsedDuration;
           final effectiveDuration = parsed ?? _lastValidDurationDays;
-          final isValid = parsed != null;
           final ratioDescription =
               engine.describeAutoCycleRatio(effectiveDuration);
           final pockets = pocketsAsync.valueOrNull ?? const [];
@@ -167,83 +175,105 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
             cycleDurationDays: effectiveDuration,
           );
 
-          return Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildAppearanceAndLanguageSection(
-                        prefs: prefs,
-                        palette: palette,
-                        strings: strings,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        strings.isEn ? 'Cycle Settings' : 'Pengaturan Siklus',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: palette.textPrimary,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _buildDurationSection(
-                        effectiveDuration: effectiveDuration,
-                        ratioDescription: ratioDescription,
-                        palette: palette,
-                        strings: strings,
-                      ),
-                      const SizedBox(height: 20),
-                      _buildTriggerModeSection(
-                        palette: palette,
-                        strings: strings,
-                      ),
-                      const SizedBox(height: 20),
-                      LiveSimulationPreviewCard(
-                        cycleDurationDays: effectiveDuration,
-                        simulations: simulations,
-                      ),
-                    ],
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAppearanceAndLanguageSection(
+                  prefs: prefs,
+                  palette: palette,
+                  strings: strings,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  strings.isEn ? 'Cycle Settings' : 'Pengaturan Siklus',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: palette.textPrimary,
+                    letterSpacing: -0.2,
                   ),
                 ),
-              ),
-              SafeArea(
-                top: false,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceCard,
-                    border: Border(
-                      top: BorderSide(color: palette.surfaceBorder),
-                    ),
-                  ),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      key: const Key('btn_save_cycle_settings'),
-                      onPressed: (isValid && !_isSaving) ? _handleSave : null,
-                      child: _isSaving
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Text(strings.saveCycleSettingsButton),
-                    ),
-                  ),
+                const SizedBox(height: 8),
+                _buildDurationSection(
+                  effectiveDuration: effectiveDuration,
+                  ratioDescription: ratioDescription,
+                  palette: palette,
+                  strings: strings,
                 ),
-              ),
-            ],
+                const SizedBox(height: 20),
+                _buildTriggerModeSection(
+                  palette: palette,
+                  strings: strings,
+                ),
+                const SizedBox(height: 20),
+                LiveSimulationPreviewCard(
+                  cycleDurationDays: effectiveDuration,
+                  simulations: simulations,
+                ),
+              ],
+            ),
           );
         },
       ),
+      bottomNavigationBar: settingsData == null
+          ? null
+          : ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        palette.backgroundCanvas.withValues(alpha: 0.55),
+                      ],
+                    ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+                      child: Container(
+                        width: double.infinity,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadii.control),
+                          boxShadow: [
+                            if (isValid && !_isSaving)
+                              BoxShadow(
+                                color: palette.primaryAction.withValues(
+                                  alpha: palette.isDark ? 0.34 : 0.28,
+                                ),
+                                blurRadius: 18,
+                                offset: const Offset(0, 8),
+                              ),
+                          ],
+                        ),
+                        child: FilledButton(
+                          key: const Key('btn_save_cycle_settings'),
+                          onPressed:
+                              (isValid && !_isSaving) ? _handleSave : null,
+                          child: _isSaving
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(strings.saveCycleSettingsButton),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
     );
   }
 
@@ -253,6 +283,8 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     required AppStrings strings,
   }) {
     final notifier = ref.read(appPreferencesProvider.notifier);
+    final onPrimary = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+    final unselectedFill = palette.backgroundCanvas;
 
     return Container(
       key: const Key('appearance_and_language_card'),
@@ -297,24 +329,25 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 key: const Key('theme_mode_light'),
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
                 avatar: Icon(
                   Icons.wb_sunny_outlined,
                   size: 15,
                   color: prefs.themeMode == ThemeMode.light
-                      ? Colors.white
-                      : palette.softContainerText,
+                      ? onPrimary
+                      : palette.textSecondary,
                 ),
                 label: Text(strings.themeLightLabel),
                 selected: prefs.themeMode == ThemeMode.light,
                 selectedColor: palette.primaryAction,
-                backgroundColor: palette.softContainer,
+                backgroundColor: unselectedFill,
                 showCheckmark: false,
                 labelStyle: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: prefs.themeMode == ThemeMode.light
-                      ? Colors.white
-                      : palette.softContainerText,
+                      ? onPrimary
+                      : palette.textPrimary,
                 ),
                 onSelected: (_) => notifier.setThemeMode(ThemeMode.light),
               ),
@@ -322,24 +355,25 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 key: const Key('theme_mode_dark'),
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
                 avatar: Icon(
                   Icons.nights_stay_outlined,
                   size: 15,
                   color: prefs.themeMode == ThemeMode.dark
-                      ? Colors.white
-                      : palette.softContainerText,
+                      ? onPrimary
+                      : palette.textSecondary,
                 ),
                 label: Text(strings.themeDarkLabel),
                 selected: prefs.themeMode == ThemeMode.dark,
                 selectedColor: palette.primaryAction,
-                backgroundColor: palette.softContainer,
+                backgroundColor: unselectedFill,
                 showCheckmark: false,
                 labelStyle: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: prefs.themeMode == ThemeMode.dark
-                      ? Colors.white
-                      : palette.softContainerText,
+                      ? onPrimary
+                      : palette.textPrimary,
                 ),
                 onSelected: (_) => notifier.setThemeMode(ThemeMode.dark),
               ),
@@ -347,24 +381,25 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 key: const Key('theme_mode_system'),
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
                 avatar: Icon(
                   Icons.brightness_auto_rounded,
                   size: 15,
                   color: prefs.themeMode == ThemeMode.system
-                      ? Colors.white
-                      : palette.softContainerText,
+                      ? onPrimary
+                      : palette.textSecondary,
                 ),
                 label: Text(strings.themeSystemLabel),
                 selected: prefs.themeMode == ThemeMode.system,
                 selectedColor: palette.primaryAction,
-                backgroundColor: palette.softContainer,
+                backgroundColor: unselectedFill,
                 showCheckmark: false,
                 labelStyle: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: prefs.themeMode == ThemeMode.system
-                      ? Colors.white
-                      : palette.softContainerText,
+                      ? onPrimary
+                      : palette.textPrimary,
                 ),
                 onSelected: (_) => notifier.setThemeMode(ThemeMode.system),
               ),
@@ -402,17 +437,16 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 key: const Key('locale_id'),
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
                 label: Text(strings.langIndonesianLabel),
                 selected: !prefs.isEnglish,
                 selectedColor: palette.primaryAction,
-                backgroundColor: palette.softContainer,
+                backgroundColor: unselectedFill,
                 showCheckmark: false,
                 labelStyle: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: !prefs.isEnglish
-                      ? Colors.white
-                      : palette.softContainerText,
+                  color: !prefs.isEnglish ? onPrimary : palette.textPrimary,
                 ),
                 onSelected: (_) => notifier.setLocale(const Locale('id')),
               ),
@@ -420,17 +454,16 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 key: const Key('locale_en'),
                 visualDensity: VisualDensity.compact,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
                 label: Text(strings.langEnglishLabel),
                 selected: prefs.isEnglish,
                 selectedColor: palette.primaryAction,
-                backgroundColor: palette.softContainer,
+                backgroundColor: unselectedFill,
                 showCheckmark: false,
                 labelStyle: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: prefs.isEnglish
-                      ? Colors.white
-                      : palette.softContainerText,
+                  color: prefs.isEnglish ? onPrimary : palette.textPrimary,
                 ),
                 onSelected: (_) => notifier.setLocale(const Locale('en')),
               ),
@@ -711,9 +744,6 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 decoration: BoxDecoration(
                   color: palette.warningBackground,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: palette.warningIndicator.withValues(alpha: 0.35),
-                  ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -764,6 +794,8 @@ class _DurationPresetChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onPrimary = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadii.control),
@@ -773,10 +805,6 @@ class _DurationPresetChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? palette.primaryAction : palette.backgroundCanvas,
           borderRadius: BorderRadius.circular(AppRadii.control),
-          border: Border.all(
-            color: selected ? palette.primaryAction : palette.surfaceBorder,
-            width: 1.5,
-          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -787,7 +815,7 @@ class _DurationPresetChip extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
-                color: selected ? Colors.white : palette.textPrimary,
+                color: selected ? onPrimary : palette.textPrimary,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -798,7 +826,7 @@ class _DurationPresetChip extends StatelessWidget {
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: selected
-                    ? Colors.white.withValues(alpha: 0.9)
+                    ? onPrimary.withValues(alpha: 0.85)
                     : palette.textSecondary,
               ),
             ),
@@ -835,13 +863,9 @@ class _TriggerModeOptionCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: selected
-              ? palette.softContainer.withValues(alpha: 0.65)
+              ? palette.softContainer
               : palette.backgroundCanvas,
           borderRadius: BorderRadius.circular(AppRadii.control),
-          border: Border.all(
-            color: selected ? palette.primaryAction : palette.surfaceBorder,
-            width: selected ? 1.5 : 1,
-          ),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,

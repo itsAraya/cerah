@@ -450,9 +450,13 @@ class AppStrings {
   String get durationRangeError => isEn
       ? 'Enter a number between 1 and 365 days'
       : 'Masukkan angka antara 1 sampai 365 hari';
-  String activeAutoRatioInfo(int days, String ratioDesc) => isEn
-      ? 'Active auto ratio ($days days): $ratioDesc per income.'
-      : 'Rasio otomatis aktif ($days hari): $ratioDesc per pemasukan.';
+  String activeAutoRatioInfo(int days, String ratioDesc) {
+    if (isEn) {
+      final localizedRatio = ratioDesc.replaceAll('dari target', 'of target');
+      return 'Active auto ratio ($days days): $localizedRatio per income.';
+    }
+    return 'Rasio otomatis aktif ($days hari): $ratioDesc per pemasukan.';
+  }
 
   String get cycleTriggerModeTitle =>
       isEn ? 'Cycle Trigger Mode' : 'Mode Pemicu Siklus';

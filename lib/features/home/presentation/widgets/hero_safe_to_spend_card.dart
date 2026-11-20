@@ -494,32 +494,27 @@ class HeroDiagonalSheenPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
 
-    final baseAlpha = isDeficit ? (isDark ? 0.07 : 0.28) : 0.11;
-    final boostAlpha = math.sin(progress * math.pi) * (isDeficit ? 0.14 : 0.17);
-    final peakAlpha = (baseAlpha + boostAlpha).clamp(0.0, 0.42);
+    final baseAlpha = isDeficit ? (isDark ? 0.06 : 0.24) : 0.10;
+    final boostAlpha = math.sin(progress * math.pi) * (isDeficit ? 0.16 : 0.20);
+    final peakAlpha = (baseAlpha + boostAlpha).clamp(0.0, 0.36);
 
-    // Satu-satunya siluet diagonal pada kartu:
-    // Posisi istirahat di 0.32, saat di-hover/tap bergeser halus ke kanan (0.82)
-    // dengan kilau sedikit lebih terang, lalu kembali mulus ke posisi asal (0.32).
-    final centerRatio = 0.32 + (progress * 0.50);
+    // Satu-satunya lapisan siluet diagonal pada kartu (rotasi sejajar dengan shader
+    // sehingga tidak ada bidang ganda atau artefak statis di belakangnya).
+    // Posisi istirahat di 0.26, saat di-hover/tap meluncur ke kanan (0.82) lalu kembali ke 0.26.
+    final centerRatio = 0.26 + (progress * 0.56);
     final bandCenterX = size.width * centerRatio;
-    final bandWidth = size.width * 0.36;
-    final tiltX = size.height * 0.38;
+    final bandWidth = size.width * 0.44;
+    final diagonalHeight =
+        math.sqrt(size.width * size.width + size.height * size.height) * 1.4;
 
-    final sheenPath = Path()
-      ..moveTo(bandCenterX - bandWidth / 2 + tiltX, -8)
-      ..lineTo(bandCenterX + bandWidth / 2 + tiltX, -8)
-      ..lineTo(bandCenterX + bandWidth / 2 - tiltX, size.height + 8)
-      ..lineTo(bandCenterX - bandWidth / 2 - tiltX, size.height + 8)
-      ..close();
+    canvas.save();
+    canvas.translate(bandCenterX, size.height / 2);
+    canvas.rotate(0.42); // ~24 derajat miring serasi dengan kartu
 
-    // Shader terikat langsung pada posisi horizontal pita siluet yang bergerak
-    // sehingga tidak ada bayangan/duplikat statis yang tertinggal di belakangnya.
-    final bandShaderRect = Rect.fromLTRB(
-      bandCenterX - bandWidth / 2 - tiltX,
-      0,
-      bandCenterX + bandWidth / 2 + tiltX,
-      size.height,
+    final bandRect = Rect.fromCenter(
+      center: Offset.zero,
+      width: bandWidth,
+      height: diagonalHeight,
     );
 
     final sheenPaint = Paint()
@@ -527,14 +522,15 @@ class HeroDiagonalSheenPainter extends CustomPainter {
         begin: Alignment.centerLeft,
         end: Alignment.centerRight,
         colors: [
-          Colors.white.withValues(alpha: peakAlpha * 0.15),
+          Colors.white.withValues(alpha: 0.0),
           Colors.white.withValues(alpha: peakAlpha),
-          Colors.white.withValues(alpha: peakAlpha * 0.25),
+          Colors.white.withValues(alpha: 0.0),
         ],
-        stops: const [0.0, 0.52, 1.0],
-      ).createShader(bandShaderRect);
+        stops: const [0.0, 0.5, 1.0],
+      ).createShader(bandRect);
 
-    canvas.drawPath(sheenPath, sheenPaint);
+    canvas.drawRect(bandRect, sheenPaint);
+    canvas.restore();
   }
 
   @override
