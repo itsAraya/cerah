@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
 
 import '../database/app_database.dart';
 import '../database/database_mappers.dart';
@@ -10,6 +11,7 @@ import '../models/account_model.dart';
 import '../models/category_model.dart';
 import '../models/cycle_settings_model.dart';
 import '../models/pocket_model.dart';
+import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
 
 class FinanceRepository {
@@ -183,12 +185,280 @@ class FinanceRepository {
 
   Future<void> deletePocket(String pocketId) async {
     await db.transaction(() async {
-      // Lepas referensi pocket pada riwayat transaksi sebelum menghapus pocket
+      // Hapus daftar peserta piutang terkait terlebih dahulu sebelum menghapus pocket
       // agar tidak melanggar PRAGMA foreign_keys = ON.
+      await (db.delete(db.receivableParticipants)
+            ..where((rp) => rp.pocketId.equals(pocketId)))
+          .go();
+      // Lepas referensi pocket pada riwayat transaksi sebelum menghapus pocket.
       await (db.update(db.transactions)..where((t) => t.pocketId.equals(pocketId))).write(
         const TransactionsCompanion(pocketId: Value(null)),
       );
       await (db.delete(db.pockets)..where((p) => p.id.equals(pocketId))).go();
+    });
+  }
+
+  // ==========================================
+  // MULTI-PERSON RECEIVABLES & SPLIT BILL
+  // ==========================================
+
+  /// Menyimpan patungan / talangan multi-orang secara atomik di dalam `db.transaction`:
+  /// - Membuat pocket `DEBT_RECEIVABLE` baru atau memperbarui pocket eksisting.
+  /// - Menyimpan seluruh `receivable_participants` untuk pocket tersebut.
+  /// - Menetapkan `pocket.allocated_amount = totalReceivableAmount` (hanya sisa bagian
+  ///   peserta `!isMe`, TIDAK termasuk bagian `isMe`).
+  /// - Jika [recordExpenseNow] aktif dan [totalBillAmount] > 0:
+  ///   mencatat `EXPENSE` sebesar total bayar penuh pada akun `LIQUID` terpilih dan
+  ///   mengurangi saldo akun `LIQUID` tersebut.
+  ///
+  /// Mengembalikan `pocketId` yang dibuat / diperbarui.
+  Future<String> saveSplitBillReceivable({
+    String? existingPocketId,
+    required String title,
+    String icon = 'handshake',
+    required List<ReceivableParticipantModel> participants,
+    required bool recordExpenseNow,
+    String? paymentAccountId,
+    String? expenseCategoryId,
+    required int totalBillAmount,
+    required int timestamp,
+  }) async {
+    const uuid = Uuid();
+    final trimmedTitle = title.trim();
+    if (trimmedTitle.isEmpty) {
+      throw ArgumentError('Judul patungan tidak boleh kosong');
+    }
+    if (participants.isEmpty) {
+      throw ArgumentError('Daftar peserta patungan tidak boleh kosong');
+    }
+
+    return await db.transaction<String>(() async {
+      final pocketId = existingPocketId ?? 'pocket_${uuid.v4()}';
+
+      // Normalisasi peserta dengan pocketId yang valid
+      final normalizedParticipants = participants
+          .map(
+            (p) => p.copyWith(
+              id: p.id.isEmpty ? 'rp_${uuid.v4()}' : p.id,
+              pocketId: pocketId,
+              createdAt: p.createdAt > 0 ? p.createdAt : timestamp,
+            ),
+          )
+          .toList();
+
+      // Hitung total piutang aktif murni dari teman (!isMe)
+      final totalReceivableAmount = normalizedParticipants
+          .where((p) => !p.isMe)
+          .fold<int>(0, (sum, p) => sum + p.remainingAmount);
+
+      final existingPocketRow = existingPocketId == null
+          ? null
+          : await (db.select(db.pockets)
+                ..where((p) => p.id.equals(existingPocketId)))
+              .getSingleOrNull();
+
+      if (existingPocketRow == null) {
+        final newPocket = PocketModel(
+          id: pocketId,
+          name: trimmedTitle,
+          icon: icon,
+          behaviorType: PocketModel.behaviorDebtReceivable,
+          targetAmount: 0,
+          allocatedAmount: totalReceivableAmount,
+          allocationRule: 'AUTO_BY_CYCLE',
+          customSplitValue: 0,
+          isActive: true,
+        );
+        await db.into(db.pockets).insert(newPocket.toCompanion());
+      } else {
+        final updatedPocket = existingPocketRow.toModel().copyWith(
+          name: trimmedTitle,
+          icon: icon,
+          behaviorType: PocketModel.behaviorDebtReceivable,
+          targetAmount: 0,
+          allocatedAmount: totalReceivableAmount,
+          isActive: true,
+        );
+        await (db.update(db.pockets)..where((p) => p.id.equals(pocketId)))
+            .write(updatedPocket.toCompanion());
+        // Ganti daftar peserta lama pada pocket ini dengan susunan split terbaru
+        await (db.delete(db.receivableParticipants)
+              ..where((rp) => rp.pocketId.equals(pocketId)))
+            .go();
+      }
+
+      // Simpan seluruh peserta patungan
+      for (final participant in normalizedParticipants) {
+        await db
+            .into(db.receivableParticipants)
+            .insert(participant.toCompanion());
+      }
+
+      // Jika user memilih mencatat pengeluaran sekarang dari akun LIQUID
+      if (recordExpenseNow && totalBillAmount > 0) {
+        final allAccounts =
+            (await db.select(db.accounts).get()).map((a) => a.toModel()).toList();
+        final liquidAccounts =
+            allAccounts.where((a) => a.type == 'LIQUID').toList();
+        if (liquidAccounts.isEmpty) {
+          throw StateError('Tidak ada akun LIQUID untuk mencatat pengeluaran');
+        }
+
+        final targetAccount = paymentAccountId != null
+            ? liquidAccounts.firstWhere(
+                (a) => a.id == paymentAccountId,
+                orElse: () => throw ArgumentError(
+                  'Akun pembayaran harus bertipe LIQUID ($paymentAccountId)',
+                ),
+              )
+            : liquidAccounts.firstWhere(
+                (a) => a.isDefaultPayment,
+                orElse: () => liquidAccounts.first,
+              );
+
+        final allCategories = (await db.select(db.categories).get())
+            .map((c) => c.toModel())
+            .toList();
+        final expenseCategories =
+            allCategories.where((c) => c.type == 'EXPENSE').toList();
+        final resolvedCategoryId =
+            (expenseCategoryId != null &&
+                    expenseCategories.any((c) => c.id == expenseCategoryId))
+                ? expenseCategoryId
+                : (expenseCategories.isNotEmpty
+                    ? expenseCategories.first.id
+                    : allCategories.first.id);
+
+        // Kurangi saldo akun LIQUID sebesar total bayar penuh
+        await (db.update(db.accounts)
+              ..where((a) => a.id.equals(targetAccount.id)))
+            .write(
+          AccountsCompanion(
+            balance: Value(targetAccount.balance - totalBillAmount),
+          ),
+        );
+
+        // Catat transaksi EXPENSE (pocket.allocated_amount sudah ditetapkan akurat = totalReceivableAmount)
+        final tx = TransactionModel(
+          id: 'tx_${uuid.v4()}',
+          type: 'EXPENSE',
+          amount: totalBillAmount,
+          accountId: targetAccount.id,
+          pocketId: pocketId,
+          categoryId: resolvedCategoryId,
+          merchantOrNote: trimmedTitle,
+          isPrimaryIncome: false,
+          timestamp: timestamp,
+        );
+        await db.into(db.transactions).insert(tx.toCompanion());
+      }
+
+      return pocketId;
+    });
+  }
+
+  /// Mencatat pelunasan penuh atau sebagian untuk satu peserta piutang secara atomik:
+  /// - Menambah `participant.paid_amount` (di-cap hingga `share_amount`).
+  /// - Menambah saldo akun tujuan (`LIQUID`).
+  /// - Mengurangi `pocket.allocated_amount` (clamp ke 0).
+  /// - Mencatat transaksi `INCOME` dengan `isPrimaryIncome = false` (TIDAK pernah
+  ///   me-reset siklus atau memotong pocket kewajiban).
+  Future<int> settleReceivableParticipant({
+    required String participantId,
+    required int paymentAmount,
+    required String destinationAccountId,
+    required int timestamp,
+    String? note,
+  }) async {
+    const uuid = Uuid();
+    if (paymentAmount <= 0) {
+      throw ArgumentError('Nominal pelunasan harus lebih besar dari 0');
+    }
+
+    return await db.transaction<int>(() async {
+      final participantRow = await (db.select(db.receivableParticipants)
+            ..where((rp) => rp.id.equals(participantId)))
+          .getSingleOrNull();
+      if (participantRow == null) {
+        throw StateError('Peserta piutang $participantId tidak ditemukan');
+      }
+      final participant = participantRow.toModel();
+      if (participant.isMe) {
+        throw ArgumentError('Bagian diri sendiri tidak dapat ditandai sebagai pelunasan piutang');
+      }
+
+      final remaining = participant.remainingAmount;
+      if (remaining <= 0) {
+        return 0;
+      }
+      final effectivePayment = min(paymentAmount, remaining);
+
+      final accountRow = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(destinationAccountId)))
+          .getSingleOrNull();
+      if (accountRow == null || accountRow.type != 'LIQUID') {
+        throw ArgumentError(
+          'Akun tujuan pelunasan harus bertipe LIQUID ($destinationAccountId)',
+        );
+      }
+      final destAccount = accountRow.toModel();
+
+      final pocketRow = await (db.select(db.pockets)
+            ..where((p) => p.id.equals(participant.pocketId)))
+          .getSingle();
+      final pocket = pocketRow.toModel();
+
+      final allCategories = (await db.select(db.categories).get())
+          .map((c) => c.toModel())
+          .toList();
+      final incomeCategories =
+          allCategories.where((c) => c.type == 'INCOME').toList();
+      final incomeCategoryId = incomeCategories.isNotEmpty
+          ? incomeCategories.first.id
+          : allCategories.first.id;
+
+      // 1. Update paid_amount pada peserta
+      await (db.update(db.receivableParticipants)
+            ..where((rp) => rp.id.equals(participant.id)))
+          .write(
+        ReceivableParticipantsCompanion(
+          paidAmount: Value(participant.paidAmount + effectivePayment),
+        ),
+      );
+
+      // 2. Tambah saldo akun LIQUID tujuan
+      await (db.update(db.accounts)..where((a) => a.id.equals(destAccount.id)))
+          .write(
+        AccountsCompanion(
+          balance: Value(destAccount.balance + effectivePayment),
+        ),
+      );
+
+      // 3. Kurangi allocated_amount pada pocket piutang (clamp >= 0)
+      await (db.update(db.pockets)..where((p) => p.id.equals(pocket.id))).write(
+        PocketsCompanion(
+          allocatedAmount: Value(max(0, pocket.allocatedAmount - effectivePayment)),
+        ),
+      );
+
+      // 4. Catat transaksi INCOME non-utama (isPrimaryIncome = false, siklus tetap utuh)
+      final tx = TransactionModel(
+        id: 'tx_${uuid.v4()}',
+        type: 'INCOME',
+        amount: effectivePayment,
+        accountId: destAccount.id,
+        pocketId: pocket.id,
+        categoryId: incomeCategoryId,
+        merchantOrNote:
+            (note != null && note.trim().isNotEmpty)
+                ? note.trim()
+                : 'Pelunasan ${participant.name} (${pocket.name})',
+        isPrimaryIncome: false,
+        timestamp: timestamp,
+      );
+      await db.into(db.transactions).insert(tx.toCompanion());
+
+      return effectivePayment;
     });
   }
 
@@ -337,6 +607,44 @@ class FinanceRepository {
     return query.watch().map(
           (rows) => rows.map((r) => r.toModel()).toList(),
         );
+  }
+
+  Stream<List<ReceivableParticipantModel>> watchReceivableParticipants(
+    String pocketId,
+  ) {
+    final query = db.select(db.receivableParticipants)
+      ..where((rp) => rp.pocketId.equals(pocketId))
+      ..orderBy([
+        (rp) => OrderingTerm.asc(rp.isMe),
+        (rp) => OrderingTerm.asc(rp.createdAt),
+      ]);
+    return query.watch().map(
+          (rows) => rows.map((r) => r.toModel()).toList(),
+        );
+  }
+
+  Stream<List<ReceivableParticipantModel>> watchAllReceivableParticipants() {
+    final query = db.select(db.receivableParticipants)
+      ..orderBy([
+        (rp) => OrderingTerm.asc(rp.isMe),
+        (rp) => OrderingTerm.asc(rp.createdAt),
+      ]);
+    return query.watch().map(
+          (rows) => rows.map((r) => r.toModel()).toList(),
+        );
+  }
+
+  Future<List<ReceivableParticipantModel>> getReceivableParticipants(
+    String pocketId,
+  ) async {
+    final query = db.select(db.receivableParticipants)
+      ..where((rp) => rp.pocketId.equals(pocketId))
+      ..orderBy([
+        (rp) => OrderingTerm.asc(rp.isMe),
+        (rp) => OrderingTerm.asc(rp.createdAt),
+      ]);
+    final rows = await query.get();
+    return rows.map((r) => r.toModel()).toList();
   }
 
   // ==========================================

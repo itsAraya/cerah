@@ -10,6 +10,7 @@ import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../split_bill_screen.dart';
 import '../utils/pocket_ui_helpers.dart';
 
 Future<void> showPocketFormBottomSheet(
@@ -479,6 +480,85 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
             // Target & Dana Terkunci / Piutang
             if (isDebtReceivable) ...[
+              // Aksi cepat Patungan / Split Bill (Tiket 3.7)
+              InkWell(
+                key: const Key('btn_open_split_bill_from_form'),
+                onTap: () {
+                  final draftTitle = _nameController.text.trim();
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SplitBillScreen(
+                        existingPocket: widget.pocket,
+                        initialTitle:
+                            draftTitle.isNotEmpty ? draftTitle : null,
+                      ),
+                    ),
+                  );
+                },
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: palette.softContainer.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: palette.primaryAction.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: palette.primaryAction.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.call_split_rounded,
+                          size: 20,
+                          color: palette.primaryAction,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              strings.splitBillActionTitle,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: palette.softContainerText,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              strings.splitBillActionSubtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 14,
+                        color: palette.softContainerText,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
               _SectionLabel(strings.currentReceivableLabel, palette: palette),
               const SizedBox(height: 6),
               TextField(

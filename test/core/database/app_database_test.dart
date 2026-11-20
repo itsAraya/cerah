@@ -102,5 +102,160 @@ void main() {
       expect(retrievedPocket.targetAmount, equals(200000));
       expect(retrievedPocket.allocatedAmount, equals(100000));
     });
+
+    test('Can insert and retrieve ReceivableParticipants with foreign key to Pockets', () async {
+      await db.into(db.pockets).insert(
+            PocketsCompanion.insert(
+              id: 'pocket-futsal',
+              name: 'Lapangan Futsal',
+              icon: 'handshake',
+              behaviorType: 'DEBT_RECEIVABLE',
+              allocatedAmount: const Value(94500),
+            ),
+          );
+
+      await db.into(db.receivableParticipants).insert(
+            ReceivableParticipantsCompanion.insert(
+              id: 'rp-1',
+              pocketId: 'pocket-futsal',
+              name: 'Andi',
+              shareAmount: 10500,
+              paidAmount: const Value(0),
+              isMe: const Value(false),
+              itemSummary: const Value('Lapangan 1 jam'),
+              createdAt: 1700000000000,
+            ),
+          );
+
+      final rows = await db.select(db.receivableParticipants).get();
+      expect(rows.length, equals(1));
+      expect(rows.first.name, equals('Andi'));
+      expect(rows.first.shareAmount, equals(10500));
+      expect(rows.first.paidAmount, equals(0));
+      expect(rows.first.isMe, isFalse);
+      expect(rows.first.itemSummary, equals('Lapangan 1 jam'));
+    });
+
+    test('Safe migration v1 -> v2 preserves existing user data and creates receivable_participants', () async {
+      await db.close();
+      final migratedDb = AppDatabase.forTesting(
+        NativeDatabase.memory(
+          setup: (rawDb) {
+            // Simulasi database SQLite versi 1 sebelum Tiket 3.7
+            rawDb.execute('''
+              CREATE TABLE cycle_settings (
+                id INTEGER NOT NULL PRIMARY KEY,
+                cycle_duration_days INTEGER NOT NULL DEFAULT 14,
+                trigger_mode TEXT NOT NULL DEFAULT 'EVENT_DRIVEN',
+                fixed_day_of_month INTEGER NULL,
+                active_cycle_start INTEGER NOT NULL,
+                active_cycle_end INTEGER NOT NULL
+              );
+            ''');
+            rawDb.execute('''
+              CREATE TABLE accounts (
+                id TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                type TEXT NOT NULL,
+                balance INTEGER NOT NULL DEFAULT 0,
+                is_default_payment INTEGER NOT NULL DEFAULT 0
+              );
+            ''');
+            rawDb.execute('''
+              CREATE TABLE pockets (
+                id TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                icon TEXT NOT NULL,
+                behavior_type TEXT NOT NULL,
+                target_amount INTEGER NOT NULL DEFAULT 0,
+                allocated_amount INTEGER NOT NULL DEFAULT 0,
+                allocation_rule TEXT NOT NULL DEFAULT 'AUTO_BY_CYCLE',
+                custom_split_value INTEGER NOT NULL DEFAULT 0,
+                is_active INTEGER NOT NULL DEFAULT 1
+              );
+            ''');
+            rawDb.execute('''
+              CREATE TABLE categories (
+                id TEXT NOT NULL PRIMARY KEY,
+                name TEXT NOT NULL,
+                type TEXT NOT NULL,
+                icon TEXT NOT NULL
+              );
+            ''');
+            rawDb.execute('''
+              CREATE TABLE transactions (
+                id TEXT NOT NULL PRIMARY KEY,
+                type TEXT NOT NULL,
+                amount INTEGER NOT NULL,
+                account_id TEXT NOT NULL REFERENCES accounts (id),
+                pocket_id TEXT NULL REFERENCES pockets (id),
+                category_id TEXT NOT NULL REFERENCES categories (id),
+                merchant_or_note TEXT NULL,
+                is_primary_income INTEGER NOT NULL DEFAULT 0,
+                timestamp INTEGER NOT NULL
+              );
+            ''');
+
+            // Masukkan data eksisting user di v1
+            rawDb.execute('''
+              INSERT INTO cycle_settings (id, cycle_duration_days, trigger_mode, active_cycle_start, active_cycle_end)
+              VALUES (1, 14, 'EVENT_DRIVEN', 1700000000000, 1701209600000);
+            ''');
+            rawDb.execute('''
+              INSERT INTO accounts (id, name, type, balance, is_default_payment)
+              VALUES ('acc_jago', 'Bank Jago', 'LIQUID', 750000, 1);
+            ''');
+            rawDb.execute('''
+              INSERT INTO pockets (id, name, icon, behavior_type, target_amount, allocated_amount)
+              VALUES ('pocket_existing', 'Talangan Lama', 'handshake', 'DEBT_RECEIVABLE', 0, 50000);
+            ''');
+            rawDb.execute('PRAGMA user_version = 1;');
+          },
+        ),
+      );
+
+      addTearDown(() async => migratedDb.close());
+
+      // Buka database v2 -> onUpgrade(1 -> 2) dieksekusi otomatis
+      final accounts = await migratedDb.select(migratedDb.accounts).get();
+      final pockets = await migratedDb.select(migratedDb.pockets).get();
+      final settings = await migratedDb.select(migratedDb.cycleSettings).getSingle();
+
+      expect(accounts.length, equals(1));
+      expect(accounts.first.balance, equals(750000));
+      expect(pockets.length, equals(1));
+      expect(pockets.first.name, equals('Talangan Lama'));
+      expect(pockets.first.allocatedAmount, equals(50000));
+      expect(settings.cycleDurationDays, equals(14));
+
+      // Tabel baru receivable_participants harus sudah ada dan FK aktif
+      await migratedDb.into(migratedDb.receivableParticipants).insert(
+            ReceivableParticipantsCompanion.insert(
+              id: 'rp_after_migration',
+              pocketId: 'pocket_existing',
+              name: 'Budi',
+              shareAmount: 50000,
+              createdAt: 1700000100000,
+            ),
+          );
+      final participants =
+          await migratedDb.select(migratedDb.receivableParticipants).get();
+      expect(participants.length, equals(1));
+      expect(participants.first.name, equals('Budi'));
+
+      // Verifikasi PRAGMA foreign_keys = ON (pocket_id tidak valid harus gagal)
+      await expectLater(
+        () => migratedDb.into(migratedDb.receivableParticipants).insert(
+              ReceivableParticipantsCompanion.insert(
+                id: 'rp_invalid_fk',
+                pocketId: 'pocket_tidak_ada',
+                name: 'Invalid',
+                shareAmount: 10000,
+                createdAt: 1700000100000,
+              ),
+            ),
+        throwsA(anything),
+      );
+    });
   });
 }

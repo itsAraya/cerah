@@ -691,6 +691,189 @@ class AppStrings {
       isEn ? 'Default Account (Auto)' : 'Akun Default (Otomatis)';
   String get proceedToQuickAddButton =>
       isEn ? 'Proceed to Record Transaction' : 'Lanjut ke Catat Transaksi';
+
+  // ===========================================================================
+  // MULTI-PERSON RECEIVABLE & SMART SPLIT BILL (TIKET 3.7)
+  // ===========================================================================
+  String get splitBillActionTitle =>
+      isEn ? 'Group Split / Split Bill' : 'Patungan / Split Bill';
+  String get splitBillActionSubtitle => isEn
+      ? 'Split equally or scan a ShopeeFood/GoFood receipt and track who has paid.'
+      : 'Bagi rata atau scan struk ShopeeFood/GoFood & pantau siapa yang sudah bayar.';
+  String get splitBillScreenTitle =>
+      isEn ? 'Smart Split Bill' : 'Patungan / Split Bill';
+  String get splitModeEqualTab => isEn ? 'Split Equally' : 'Bagi Rata';
+  String get splitModeReceiptTab =>
+      isEn ? 'From Receipt' : 'Dari Struk / Pesanan';
+  String get splitActivityTitleLabel =>
+      isEn ? 'Activity / Order Name' : 'Nama Kegiatan / Pesanan';
+  String get splitActivityTitleHint =>
+      isEn ? 'e.g., Futsal Court, ShopeeFood Lunch' : 'Misal: Lapangan Futsal, ShopeeFood Siang';
+  String get splitTotalAmountLabel =>
+      isEn ? 'Total Amount Paid' : 'Total Bayar';
+  String get splitIncludeMeTitle =>
+      isEn ? 'I am joining this split' : 'Aku ikut patungan';
+  String get splitIncludeMeSubtitle => isEn
+      ? 'Your own share counts as personal spending, not friend receivables.'
+      : 'Bagianmu dicatat sebagai pengeluaran pribadi, tidak masuk piutang teman.';
+  String get splitMeDefaultName => isEn ? 'Me' : 'Aku';
+  String splitFriendDefaultName(int index) =>
+      isEn ? 'Friend $index' : 'Teman $index';
+  String get splitPeopleCountLabel =>
+      isEn ? 'Number of People' : 'Jumlah Orang';
+  String get splitParticipantsSectionTitle =>
+      isEn ? 'Participants' : 'Daftar Peserta';
+  String get splitAddParticipantHint =>
+      isEn ? 'Add friend name...' : 'Tambah nama teman...';
+  String get splitAddButton => isEn ? 'Add' : 'Tambah';
+  String splitPerPersonSummary(String formattedAmount) => isEn
+      ? '$formattedAmount / person'
+      : '$formattedAmount / orang';
+  String splitPerPersonRangeSummary(String minFormatted, String maxFormatted) =>
+      isEn
+          ? '$minFormatted – $maxFormatted / person'
+          : '$minFormatted – $maxFormatted / orang';
+  String get splitPreviewTitle =>
+      isEn ? 'Live Split Preview' : 'Pratinjau Patungan';
+  String get splitMyShareLabel =>
+      isEn ? 'Your Share (Personal)' : 'Bagianmu (Pengeluaran)';
+  String splitFriendsReceivableLabel(int friendsCount) => isEn
+      ? 'Friend Receivables ($friendsCount ${friendsCount == 1 ? 'person' : 'people'})'
+      : 'Total Piutang Teman ($friendsCount orang)';
+  String get splitGrandTotalLabel =>
+      isEn ? 'Grand Total' : 'Total Akhir';
+  String get splitItemsSubtotalLabel =>
+      isEn ? 'Items Subtotal' : 'Subtotal Pesanan';
+
+  // Tab 2 — From Receipt / Order
+  String get splitScanReceiptCardTitle =>
+      isEn ? 'Scan / Load Order Receipt' : 'Scan / Pilih Struk Pesanan';
+  String get splitScanReceiptCardSubtitle => isEn
+      ? 'Auto-extract items, delivery/service fees, and ShopeeFood/GoFood vouchers on device.'
+      : 'Ekstrak otomatis item, ongkir/biaya layanan, dan voucher ShopeeFood/GoFood di perangkat.';
+  String get splitSimulateShopeeFoodButton =>
+      isEn ? 'Simulate ShopeeFood Receipt' : 'Simulasi Struk ShopeeFood';
+  String get splitPasteReceiptToggle =>
+      isEn ? 'Paste Raw Receipt Text' : 'Tempel Teks Struk';
+  String get splitApplyReceiptTextButton =>
+      isEn ? 'Extract Order Items' : 'Ekstrak Daftar Pesanan';
+  String get splitItemsSectionTitle =>
+      isEn ? 'Order Items' : 'Daftar Item Pesanan';
+  String get splitAddItemButton =>
+      isEn ? 'Add Item' : 'Tambah Item';
+  String get splitEmptyItemsHint => isEn
+      ? 'Scan a receipt, tap Simulate ShopeeFood, or add order items manually.'
+      : 'Scan struk, tekan Simulasi Struk ShopeeFood, atau tambah item secara manual.';
+  String get splitTapParticipantsHint => isEn
+      ? 'Tap names to assign this item (supports sharing):'
+      : 'Ketuk nama peserta untuk menempelkan item (bisa share):';
+  String get splitItemNameLabel =>
+      isEn ? 'Item Name' : 'Nama Item';
+  String get splitItemPriceLabel =>
+      isEn ? 'Line Total Price' : 'Harga Total Baris';
+  String get splitItemQtyLabel => isEn ? 'Qty' : 'Jml';
+  String get splitFeesAndDiscountTitle =>
+      isEn ? 'Fees & Discounts / Vouchers' : 'Biaya Tambahan & Diskon / Voucher';
+  String get splitDeliveryFeeLabel =>
+      isEn ? 'Delivery Fee' : 'Ongkir / Pengiriman';
+  String get splitServiceFeeLabel =>
+      isEn ? 'Service / App Fee' : 'Biaya Layanan';
+  String get splitPackagingFeeLabel =>
+      isEn ? 'Packaging Fee' : 'Biaya Kemasan';
+  String get splitTaxLabel => isEn ? 'Tax / PB1' : 'Pajak / PB1';
+  String get splitDiscountLabel =>
+      isEn ? 'Total Discount / Voucher' : 'Total Diskon / Voucher';
+  String get splitAdjustmentRuleTitle =>
+      isEn ? 'Fee & Discount Split Rule' : 'Aturan Pembagian Ongkir & Diskon';
+  String get splitRuleProportionalAll =>
+      isEn ? 'Full Proportional (Recommended)' : 'Proporsional Penuh (Adil Voucher)';
+  String get splitRuleEqualFees =>
+      isEn ? 'Equal Fees, Proportional Discount' : 'Ongkir Rata, Diskon Proporsional';
+  String splitUnassignedItemsWarning(int count) => isEn
+      ? '$count item(s) have no participant assigned yet.'
+      : '$count item belum dipilih pesertanya.';
+
+  // Payment & Save
+  String get splitRecordExpenseTitle =>
+      isEn ? 'Record expense from account now' : 'Catat pengeluaran sekarang dari rekening';
+  String get splitRecordExpenseSubtitle => isEn
+      ? 'Deducts full bill from your selected liquid account and tracks friends\' shares as receivables.'
+      : 'Memotong total bayar dari rekening terpilih dan mencatat bagian teman sebagai piutang.';
+  String get splitPaymentAccountLabel =>
+      isEn ? 'Paid From (Liquid Account)' : 'Dibayar Dari (Rekening Liquid)';
+  String get splitExpenseCategoryLabel =>
+      isEn ? 'Expense Category' : 'Kategori Pengeluaran';
+  String get saveSplitBillButton =>
+      isEn ? 'Save Split Bill' : 'Simpan Patungan';
+  String get splitTitleRequiredError =>
+      isEn ? 'Activity or order name is required.' : 'Nama kegiatan atau pesanan wajib diisi.';
+  String get splitAmountRequiredError =>
+      isEn ? 'Total bill must be greater than Rp 0.' : 'Total tagihan harus lebih besar dari Rp 0.';
+  String get splitFriendRequiredError => isEn
+      ? 'Add at least 1 friend to track receivables.'
+      : 'Tambahkan minimal 1 teman untuk mencatat piutang.';
+  String get splitUnassignedSubmitError => isEn
+      ? 'Assign at least 1 participant to every item before saving.'
+      : 'Tempelkan minimal 1 peserta pada setiap item sebelum menyimpan.';
+  String splitSavedSnackbar(String title) => isEn
+      ? 'Split bill "$title" saved!'
+      : 'Patungan "$title" berhasil disimpan!';
+  String splitReceiptExtractedSnackbar(int itemCount) => isEn
+      ? 'Extracted $itemCount order items from receipt!'
+      : 'Berhasil mengekstrak $itemCount item pesanan dari struk!';
+
+  // Receivable Detail Sheet & Settlement
+  String get receivableDetailTitle =>
+      isEn ? 'Receivable Details' : 'Rincian Piutang Patungan';
+  String receivablePaidProgress(int settledCount, int totalFriends) => isEn
+      ? '$settledCount/$totalFriends paid'
+      : '$settledCount/$totalFriends lunas';
+  String get receivableAllSettledBadge =>
+      isEn ? 'All Settled' : 'Semua Lunas';
+  String get receivableStatusSettled => isEn ? 'Paid' : 'Lunas';
+  String get receivableStatusPartial => isEn ? 'Partial' : 'Sebagian';
+  String get receivableStatusUnpaid => isEn ? 'Unpaid' : 'Belum';
+  String get receivableMyShareBadge =>
+      isEn ? 'Your Share' : 'Bagianmu';
+  String receivableRemainingLabel(String formatted) =>
+      isEn ? 'Remaining: $formatted' : 'Sisa: $formatted';
+  String receivablePaidLabel(String formatted) =>
+      isEn ? 'Paid: $formatted' : 'Dibayar: $formatted';
+  String get markAsPaidButton =>
+      isEn ? 'Mark Paid' : 'Tandai Lunas';
+  String get payPartialButton =>
+      isEn ? 'Partial' : 'Sebagian';
+  String get copyBillSummaryButton =>
+      isEn ? 'Copy Bill Summary' : 'Salin Rincian Tagihan';
+  String get editSplitBillButton =>
+      isEn ? 'Edit Split' : 'Ubah Split';
+  String get editOrDeletePocketButton =>
+      isEn ? 'Edit / Delete Pocket' : 'Edit / Hapus Pocket';
+  String get billSummaryCopiedSnackbar => isEn
+      ? 'Bill summary copied — ready to paste in WhatsApp!'
+      : 'Rincian tagihan disalin — siap tempel ke WhatsApp!';
+  String settleConfirmTitle(String name) =>
+      isEn ? 'Record Payment from $name' : 'Catat Pelunasan dari $name';
+  String get settleDestinationAccountLabel =>
+      isEn ? 'Receive Into (Liquid Account)' : 'Masuk ke Rekening (Liquid)';
+  String get settleAmountLabel =>
+      isEn ? 'Payment Amount' : 'Nominal Pelunasan';
+  String get confirmSettlementButton =>
+      isEn ? 'Confirm Payment' : 'Konfirmasi Pelunasan';
+  String settlementSavedSnackbar(String name, String amount) => isEn
+      ? 'Recorded $amount payment from $name!'
+      : 'Pelunasan $amount dari $name berhasil dicatat!';
+  String get settleAmountInvalidError => isEn
+      ? 'Enter a valid amount greater than Rp 0.'
+      : 'Masukkan nominal pelunasan yang valid (> Rp 0).';
+
+  // WhatsApp Bill Share Template Labels
+  String waBillHeader(String title) =>
+      isEn ? 'Split Bill: $title' : 'Rincian Patungan: $title';
+  String waBillTotalUnpaid(String formatted) =>
+      isEn ? 'Total remaining: $formatted' : 'Total belum lunas: $formatted';
+  String waBillFooter() =>
+      isEn ? 'Recorded with Cerah' : 'Dicatat via Cerah';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

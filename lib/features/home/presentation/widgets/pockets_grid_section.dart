@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/models/pocket_model.dart';
+import '../../../../core/models/receivable_participant_model.dart';
 import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -10,6 +11,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../pockets/presentation/utils/pocket_ui_helpers.dart';
 import '../../../pockets/presentation/widgets/pocket_form_bottom_sheet.dart';
+import '../../../pockets/presentation/widgets/receivable_detail_sheet.dart';
 
 class PocketsGridSection extends ConsumerWidget {
   const PocketsGridSection({super.key});
@@ -24,6 +26,12 @@ class PocketsGridSection extends ConsumerWidget {
     final strings = AppStrings.of(context);
     final palette = AppPalette.of(context);
     final pocketsAsync = ref.watch(pocketsStreamProvider);
+    final allParticipants =
+        ref.watch(allReceivableParticipantsStreamProvider).value ?? const [];
+    final participantsByPocket = <String, List<ReceivableParticipantModel>>{};
+    for (final rp in allParticipants) {
+      participantsByPocket.putIfAbsent(rp.pocketId, () => []).add(rp);
+    }
     final engine = ref.watch(recalculationEngineProvider);
 
     return Column(
@@ -95,7 +103,15 @@ class PocketsGridSection extends ConsumerWidget {
                   return _buildAddPocketCard(context, palette, strings);
                 }
                 final pocket = activePockets[index];
-                return _buildPocketCard(context, pocket, palette, strings);
+                final pocketParticipants =
+                    participantsByPocket[pocket.id] ?? const [];
+                return _buildPocketCard(
+                  context,
+                  pocket,
+                  palette,
+                  strings,
+                  participants: pocketParticipants,
+                );
               },
             );
           },
@@ -186,8 +202,9 @@ class PocketsGridSection extends ConsumerWidget {
     BuildContext context,
     PocketModel pocket,
     AppPalette palette,
-    AppStrings strings,
-  ) {
+    AppStrings strings, {
+    List<ReceivableParticipantModel> participants = const [],
+  }) {
     final isDebtReceivable =
         pocket.behaviorType == PocketModel.behaviorDebtReceivable;
     final isDebtPayable =
@@ -201,10 +218,22 @@ class PocketsGridSection extends ConsumerWidget {
       palette: palette,
       strings: strings,
     );
+    final receivableFriends =
+        participants.where((p) => !p.isMe).toList();
+    final hasMultiParticipants =
+        isDebtReceivable && participants.isNotEmpty;
+    final settledFriendsCount =
+        receivableFriends.where((p) => p.isSettled).length;
 
     return InkWell(
       key: Key('pocket_card_${pocket.id}'),
-      onTap: () => _openPocketForm(context, pocket: pocket),
+      onTap: () {
+        if (hasMultiParticipants) {
+          showReceivableDetailSheet(context, pocket: pocket);
+        } else {
+          _openPocketForm(context, pocket: pocket);
+        }
+      },
       borderRadius: BorderRadius.circular(AppRadii.card),
       child: Container(
         padding: const EdgeInsets.all(14),
@@ -295,20 +324,51 @@ class PocketsGridSection extends ConsumerWidget {
                   ),
                 ),
                 if (isDebtReceivable) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    strings.activeReceivableStatus(
-                      CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+                  if (receivableFriends.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(100),
+                      child: LinearProgressIndicator(
+                        value: (settledFriendsCount / receivableFriends.length)
+                            .clamp(0.0, 1.0),
+                        minHeight: 5,
+                        backgroundColor: palette.positiveBackground,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          palette.positiveIndicator,
+                        ),
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: palette.textSecondary,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(height: 4),
+                    Text(
+                      strings.receivablePaidProgress(
+                        settledFriendsCount,
+                        receivableFriends.length,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: palette.positiveIndicator,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
+                  ] else ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      strings.activeReceivableStatus(
+                        CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: palette.textSecondary,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ] else if (isDebtPayable) ...[
                   if (hasTarget) ...[
                     const SizedBox(height: 6),

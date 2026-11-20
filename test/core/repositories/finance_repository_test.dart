@@ -1,6 +1,7 @@
 import 'package:cerah/core/database/app_database.dart';
 import 'package:cerah/core/engine/recalculation_engine.dart';
 import 'package:cerah/core/models/pocket_model.dart';
+import 'package:cerah/core/models/receivable_participant_model.dart';
 import 'package:cerah/core/models/transaction_model.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:drift/native.dart';
@@ -442,6 +443,150 @@ void main() {
       budi = pockets.firstWhere((p) => p.id == 'pocket_hutang_budi');
       expect(budi.allocatedAmount, equals(180000));
       expect(budi.targetAmount, equals(180000));
+    });
+
+    test('saveSplitBillReceivable atomik (myShare vs totalReceivable), pelunasan per teman tanpa reset siklus, & deletePocket aman FK', () async {
+      // Saldo awal Rp 500.000 melalui pemasukan utama
+      const tStart = 1700000100000;
+      await repository.recordTransaction(
+        const TransactionModel(
+          id: 'tx_gaji_split',
+          type: 'INCOME',
+          amount: 500000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_gaji',
+          isPrimaryIncome: true,
+          timestamp: tStart,
+        ),
+      );
+
+      // Simpan split bill Lapangan Futsal Rp 105.000 untuk 10 orang (Aku + 9 teman)
+      final participants = [
+        const ReceivableParticipantModel(
+          id: 'rp_me',
+          pocketId: '',
+          name: 'Aku',
+          shareAmount: 10500,
+          isMe: true,
+          createdAt: tStart + 1000,
+        ),
+        for (var i = 1; i <= 9; i++)
+          ReceivableParticipantModel(
+            id: 'rp_friend_$i',
+            pocketId: '',
+            name: 'Teman $i',
+            shareAmount: 10500,
+            isMe: false,
+            createdAt: tStart + 1000 + i,
+          ),
+      ];
+
+      final pocketId = await repository.saveSplitBillReceivable(
+        title: 'Lapangan Futsal',
+        participants: participants,
+        recordExpenseNow: true,
+        paymentAccountId: 'account_bank_jago',
+        expenseCategoryId: 'cat_belanja',
+        totalBillAmount: 105000,
+        timestamp: tStart + 5000,
+      );
+
+      var accounts = await repository.getAccounts();
+      var pockets = await repository.getPockets();
+      var futsalPocket = pockets.firstWhere((p) => p.id == pocketId);
+      final savedParticipants =
+          await repository.getReceivableParticipants(pocketId);
+
+      // Saldo Bank Jago berkurang total bayar 105.000 -> 395.000
+      expect(
+        accounts.firstWhere((a) => a.id == 'account_bank_jago').balance,
+        equals(395000),
+      );
+      // Pocket piutang HANYA berisi bagian teman (9 x 10.500 = 94.500), bukan 105.000!
+      expect(futsalPocket.behaviorType, equals(PocketModel.behaviorDebtReceivable));
+      expect(futsalPocket.allocatedAmount, equals(94500));
+      expect(savedParticipants.length, equals(10));
+
+      // Verifikasi invarian EffectiveMainWithReceivables = 395.000 + 94.500 = 489.500 (500.000 - 10.500 bagianku)
+      expect(
+        engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+        equals(395000),
+      );
+      expect(engine.calculateTotalReceivables(pockets), equals(94500));
+      expect(
+        engine.calculateEffectiveMainWithReceivables(
+          accounts: accounts,
+          pockets: pockets,
+        ),
+        equals(489500),
+      );
+
+      // Pelunasan Teman 1 penuh (Rp 10.500) ke GoPay, 2 hari kemudian -> siklus TIDAK boleh reset
+      final paid1 = await repository.settleReceivableParticipant(
+        participantId: 'rp_friend_1',
+        paymentAmount: 10500,
+        destinationAccountId: 'account_gopay',
+        timestamp: tStart + (2 * 86400000),
+      );
+      expect(paid1, equals(10500));
+
+      // Pelunasan Teman 2 sebagian (Rp 5.000) ke Bank Jago
+      final paid2 = await repository.settleReceivableParticipant(
+        participantId: 'rp_friend_2',
+        paymentAmount: 5000,
+        destinationAccountId: 'account_bank_jago',
+        timestamp: tStart + (3 * 86400000),
+      );
+      expect(paid2, equals(5000));
+
+      accounts = await repository.getAccounts();
+      pockets = await repository.getPockets();
+      futsalPocket = pockets.firstWhere((p) => p.id == pocketId);
+      final cycle = await repository.getCycleSettings();
+      final updatedParticipants =
+          await repository.getReceivableParticipants(pocketId);
+      final txs = await repository.getTransactions();
+
+      expect(cycle.activeCycleStart, equals(tStart), reason: 'Pelunasan teman tidak boleh mereset siklus');
+      expect(
+        accounts.firstWhere((a) => a.id == 'account_gopay').balance,
+        equals(10500),
+      );
+      expect(
+        accounts.firstWhere((a) => a.id == 'account_bank_jago').balance,
+        equals(400000),
+      );
+      expect(futsalPocket.allocatedAmount, equals(94500 - 10500 - 5000)); // 79.000
+      expect(
+        updatedParticipants.firstWhere((p) => p.id == 'rp_friend_1').isSettled,
+        isTrue,
+      );
+      expect(
+        updatedParticipants.firstWhere((p) => p.id == 'rp_friend_2').remainingAmount,
+        equals(5500),
+      );
+      expect(
+        txs.where((t) => t.type == 'INCOME' && t.pocketId == pocketId).every(
+              (t) => !t.isPrimaryIncome,
+            ),
+        isTrue,
+      );
+      // EffectiveMainWithReceivables tetap 489.500 (410.500 liquid + 79.000 sisa piutang)
+      expect(
+        engine.calculateEffectiveMainWithReceivables(
+          accounts: accounts,
+          pockets: pockets,
+        ),
+        equals(489500),
+      );
+
+      // Hapus pocket -> receivable_participants harus ikut terhapus tanpa error FK
+      await repository.deletePocket(pocketId);
+      expect(await repository.getReceivableParticipants(pocketId), isEmpty);
+      expect(
+        (await repository.getPockets()).any((p) => p.id == pocketId),
+        isFalse,
+      );
     });
   });
 }

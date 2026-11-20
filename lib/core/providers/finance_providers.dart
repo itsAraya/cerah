@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/analytics/data/csv_file_exporter.dart';
 import '../../features/analytics/domain/analytics_engine.dart';
 import '../../features/analytics/domain/csv_export_service.dart';
+import '../../features/pockets/domain/split_bill_calculator.dart';
 import '../../features/scanner/data/share_intake_service.dart';
 import '../database/app_database.dart';
 import '../engine/recalculation_engine.dart';
@@ -10,6 +11,7 @@ import '../models/account_model.dart';
 import '../models/category_model.dart';
 import '../models/cycle_settings_model.dart';
 import '../models/pocket_model.dart';
+import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
 import '../repositories/finance_repository.dart';
 
@@ -102,6 +104,10 @@ final csvFileExporterProvider = Provider<CsvFileExporter>((ref) {
   return const CsvFileExporter();
 });
 
+final splitBillCalculatorProvider = Provider<SplitBillCalculator>((ref) {
+  return const SplitBillCalculator();
+});
+
 // ==========================================
 // DATA STREAM PROVIDERS
 // ==========================================
@@ -139,6 +145,18 @@ final recentTransactionsStreamProvider = StreamProvider<List<TransactionModel>>(
 final allTransactionsStreamProvider = StreamProvider<List<TransactionModel>>((ref) {
   final repo = ref.watch(financeRepositoryProvider);
   return repo.watchTransactions(limit: null);
+});
+
+final allReceivableParticipantsStreamProvider =
+    StreamProvider<List<ReceivableParticipantModel>>((ref) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchAllReceivableParticipants();
+});
+
+final receivableParticipantsByPocketProvider = StreamProvider.family<
+    List<ReceivableParticipantModel>, String>((ref, pocketId) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchReceivableParticipants(pocketId);
 });
 
 // ==========================================

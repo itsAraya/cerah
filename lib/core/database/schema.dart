@@ -62,3 +62,17 @@ class Transactions extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+class ReceivableParticipants extends Table {
+  TextColumn get id => text()();
+  TextColumn get pocketId => text().references(Pockets, #id)();
+  TextColumn get name => text()();
+  IntColumn get shareAmount => integer()();
+  IntColumn get paidAmount => integer().withDefault(const Constant(0))();
+  BoolColumn get isMe => boolean().withDefault(const Constant(false))();
+  TextColumn get itemSummary => text().nullable()();
+  IntColumn get createdAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}

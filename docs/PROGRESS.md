@@ -15,11 +15,12 @@
   - [x] Tiket 3.4: Analytics, Growth Projection & AI-Ready CSV Export (`AnalyticsEngine` murni `int` + integer permille, proyeksi horizon `3`/`6`/`12`/`36` bulan, `CsvExportService` RFC 4180 + `CsvFileExporter` lintas platform via `SharePlus`/Downloads/Clipboard, dan `AnalyticsDashboardScreen` dengan grafik `fl_chart`).
   - [x] Tiket 3.5: Pocket Hutangku (`DEBT_PAYABLE`) & Piutang Teman (`DEBT_RECEIVABLE`) tanpa migrasi skema DB (`RecalculationEngine` anti-double-deduction, `calculateTotalReceivables` & `calculateEffectiveMainWithReceivables`, transaksi atomik nalangin/pelunasan teman tanpa reset siklus & bayar hutangku mengurangi `allocated_amount` + `target_amount`, kapsul dana transparan di `HeroSafeToSpendCard`, form CRUD pocket dengan tombol `'Kunci Penuh'` & delta warning akurat, kartu pocket ber-badge `'Hutangku'`/`'Piutang'`, serta pemilih **Tujuan Pemasukan** pelunasan piutang di `QuickAddTransactionSheet`).
   - [x] Tiket 3.6: App Logo & Launcher Icons (`assets/branding/cerah_logo.png` & `assets/branding/cerah_logo_transparent.png` `1024x1024` dengan garis sinar matahari *shining* + `flutter_launcher_icons` Android adaptive icon `#C7E4FF` & logo transparan di `HomeHeader`), indikator siklus interaktif `CycleProgressRing` (busur lingkaran progres dinamis `currentDay / cycleDurationDays` + tipografi 2 tingkat `Hari X/Y | Sisa Z hr`), efek *shining / light sheen* siluet diagonal tunggal interaktif (hover & tap bergeser ke kanan) + `FittedBox` kapsul batas harian pada `HeroSafeToSpendCard`, `BottomActionDock` mengambang tanpa blok footer (`extendBody: true`), mode tema (`ThemeMode.system` / `light` / `dark` dengan palet *Blue Sky Dark* `AppTheme.darkTheme` & `AppPalette.of(context)`), serta lokalisasi dual-bahasa (`id` & `en` via `AppStrings` & `AppPreferencesNotifier` berbasis `shared_preferences`).
+  - [x] Tiket 3.7: Multi-Person Piutang & Smart Split Bill — migrasi aman Drift `v1 -> v2` dengan tabel `receivable_participants` + cascade aman pada `deletePocket`, engine `SplitBillCalculator` 100% `int` murni (Mode Bagi Rata + distribusi modulo `+Rp1` & Mode Per Pesanan ShopeeFood/GoFood/Resto dengan item shared, aturan *Proporsional Penuh* & *Ongkir Rata + Diskon Proporsional* via Largest Remainder `BigInt`), parser `ItemizedReceiptParser` 100% `int` & zero logging + simulasi struk ShopeeFood di Linux Desktop, penyimpanan atomik `saveSplitBillReceivable` (`myShare` vs `totalReceivable`) & pelunasan per teman `settleReceivableParticipant` tanpa reset siklus, `SplitBillScreen` & `ReceivableDetailSheet` bertema Blue Sky ID/EN Light & Dark (chip tanpa border, footer sticky *soft canvas gradient fade*, salin rincian tagihan WhatsApp, 0 overflow `360x800`).
 - [ ] **Phase 4: Android Notification Listener & Backup**
   - [ ] Tiket 4.1: Native Android `NotificationListenerService` + Strict Whitelist Filter + Regex Extractor + Local Action Notification.
   - [ ] Tiket 4.2: Export / Import JSON Backup lokal untuk pindah atau cadangkan data antar perangkat.
 
-## Current Active Schema
+## Current Active Schema (v2)
 - **`cycle_settings`** (Single Row Config, `id = 1`):
   - `id`: `INTEGER PRIMARY KEY` (selalu `1`)
   - `cycle_duration_days`: `INTEGER NOT NULL DEFAULT 14`
@@ -58,6 +59,15 @@
   - `merchant_or_note`: `TEXT NULL`
   - `is_primary_income`: `INTEGER NOT NULL DEFAULT 0` (boolean)
   - `timestamp`: `INTEGER NOT NULL` (Unix timestamp ms)
+- **`receivable_participants`** (ditambahkan di migrasi `v1 -> v2`):
+  - `id`: `TEXT PRIMARY KEY`
+  - `pocket_id`: `TEXT NOT NULL` (FK -> `pockets.id`)
+  - `name`: `TEXT NOT NULL`
+  - `share_amount`: `INTEGER NOT NULL`
+  - `paid_amount`: `INTEGER NOT NULL DEFAULT 0`
+  - `is_me`: `INTEGER NOT NULL DEFAULT 0` (boolean)
+  - `item_summary`: `TEXT NULL`
+  - `created_at`: `INTEGER NOT NULL` (Unix timestamp ms)
 
 ## Completed Files
 - `lib/core/models/account_model.dart`: Model immutable entitas rekening/liabilitas keuangan.
@@ -65,9 +75,10 @@
 - `lib/core/models/category_model.dart`: Model immutable entitas kategori transaksi ('INCOME' | 'EXPENSE').
 - `lib/core/models/cycle_settings_model.dart`: Model konfigurasi siklus pemasukan dinamis (dengan `clearFixedDayOfMonth` pada `copyWith`).
 - `lib/core/models/transaction_model.dart`: Model pencatatan transaksi masuk/keluar/transfer.
+- `lib/core/models/receivable_participant_model.dart`: Model immutable peserta patungan/piutang multi-orang (`shareAmount`, `paidAmount`, `remainingAmount`, `isMe`, `itemSummary`, `isSettled`).
 - `lib/core/engine/recalculation_engine.dart`: Engine murni kalkulasi finansial (`Main_Safe_To_Spend` anti-double-deduction, `calculateTotalLockedPockets`, `calculateTotalReceivables`, `calculateEffectiveMainWithReceivables`, `Daily_Spending_Limit`, potongan anti-overdeduction termasuk `DEBT_PAYABLE` & pengecualian `DEBT_RECEIVABLE`, PayLater accrual, `applyTransaction`/`processTransaction` untuk talangan & pelunasan teman serta pengurangan pokok `DEBT_PAYABLE`, `simulateObligationCuts`, serta `calculateFixedDateCycleBounds` & `calculateCycleBoundsForSettings`).
 - `lib/core/database/schema.dart`: Definisi tabel SQLite/Drift untuk Cerah.
-- `lib/core/database/app_database.dart`: Database class Drift dengan SQLite native & in-memory support.
+- `lib/core/database/app_database.dart`: Database class Drift `schemaVersion = 2` dengan migrasi aman `v1 -> v2` (`onUpgrade` membuat `receivable_participants`) serta SQLite native & in-memory support.
 - `lib/core/database/app_database.g.dart`: Generated code Drift oleh `build_runner`.
 - `lib/core/database/database_mappers.dart`: Mapper dua arah antara model domain dan entitas data Drift/SQLite.
 - `lib/core/database/database_seeder.dart`: Seeder data awal (`Bank Jago`, `GoPay`, `Tunai`, `Shopee PayLater`, 6 kategori standar, dan `cycle_settings` 14 hari; daftar `pockets` sengaja mulai dari kosong).
@@ -83,6 +94,10 @@
 - `lib/core/database/connection/`: Multi-platform Drift SQLite connection (Native IO + Web).
 - `lib/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart`: Modal Bottom Sheet Quick-Add 3 langkah (`EXPENSE` dengan chip kontekstual `Nalangin` / `Bayar Hutang`, `INCOME` khusus akun `LIQUID` + pilihan **Tujuan Pemasukan** untuk pelunasan `DEBT_RECEIVABLE` yang otomatis mematikan switch Pemasukan Utama, dan `TRANSFER` dengan guard akun asal != tujuan serta auto-pilih `Cadangan PayLater` saat pelunasan `LIABILITY`), mendukung parameter opsional prefill hasil OCR.
 - `lib/features/scanner/domain/receipt_ocr_parser.dart`: Pure Dart parser teks OCR struk kasir & bukti transfer (`ReceiptOcrParser` & `ReceiptOcrResult`, ekstraksi nominal murni `int` dengan prioritas evaluasi *exclusion* sebelum Tier 1–3, penanganan desimal `.00`/`,00` & akhiran `,-`/`.-`, ekstraksi nama merchant/penerima, serta deteksi petunjuk akun sesuai `DatabaseSeeder`).
+- `lib/features/scanner/domain/itemized_receipt_parser.dart`: Pure Dart parser struk pesanan makanan/online delivery ShopeeFood/GoFood/GrabFood/resto (`ItemizedReceiptParser`, `ParsedReceiptItem`, `ItemizedReceiptResult`) murni `int` & zero logging untuk ekstraksi item+qty+harga, ongkir/layanan/kemasan/pajak, diskon/voucher `-Rp`, total akhir, serta preset `sampleShopeeFoodReceipt`.
+- `lib/features/pockets/domain/split_bill_calculator.dart`: Pure Dart engine split bill 100% `int` murni (`SplitBillCalculator`: Mode Bagi Rata `calculateEqualSplit` dengan distribusi sisa modulo `+Rp1` & Mode Per Pesanan `calculateItemizedSplit` mendukung shared item, aturan *Proporsional Penuh* & *Ongkir Rata + Diskon Proporsional* via Largest Remainder `BigInt` tanpa `double`).
+- `lib/features/pockets/presentation/split_bill_screen.dart`: Halaman Smart Split Bill bertema Blue Sky ID/EN Light & Dark dengan tab **Bagi Rata** dan **Dari Struk / Pesanan** (OCR Android `TextRecognizer.close()` di `finally` & tombol **Simulasi Struk ShopeeFood** di Desktop), tap-to-assign item ke peserta, pilihan akun `LIQUID`, serta sticky footer *soft canvas gradient fade*.
+- `lib/features/pockets/presentation/widgets/receivable_detail_sheet.dart`: Bottom sheet rincian pocket piutang multi-orang dengan checklist peserta, pelunasan sekali ketuk **Tandai Lunas** & **Bayar Sebagian** (atomik `INCOME` non-utama), tombol **Salin Rincian Tagihan** siap tempel ke WhatsApp (`buildWhatsAppBillSummary`), **Ubah Split**, serta akses **Edit / Hapus Pocket**.
 - `lib/features/scanner/data/share_intake_service.dart`: Service penerima payload Share Intent Android (`SharedPayload` & `ShareIntakeService`) melalui `MethodChannel('com.cerah.app/share_intake')` dengan guard `if (!kIsWeb && Platform.isAndroid)`, ekstraksi teks langsung di RAM atau via `TextRecognizer`, serta penutupan `textRecognizer.close()` dan penghapusan file cache sementara di blok `finally`.
 - `lib/features/scanner/presentation/receipt_scanner_screen.dart`: Halaman Scan Struk & Bukti Transfer bertema *Blue Sky Expressive M3* dengan guard `if (!kIsWeb && Platform.isAndroid)` untuk `ImagePicker` & `TextRecognizer` (`google_mlkit_text_recognition` + `finally { close() }`), mode simulator/tempel teks struk dengan 3 preset contoh di Linux Desktop, serta integrasi prefill ke `QuickAddTransactionSheet`.
 - `lib/features/pockets/presentation/utils/pocket_ui_helpers.dart`: Pemetaan terpusat ikon pocket (termasuk `handshake`), pilihan `behavior_type` (`Hutangku` & `Piutang Teman`), badge warna pembeda (`PocketBehaviorBadgeStyle`), dan label `allocation_rule`.
@@ -118,6 +133,9 @@
 - `test/features/analytics/csv_export_service_test.dart`: Unit test komprehensif `CsvExportService` (penamaan file otomatis, filter periode 1 Minggu / 1 Bulan / 1 Tahun / Semua Data terurut kronologis, `signed_cashflow_idr` numerik tanpa `+`, pemetaan `'Main Pocket'`, dan RFC-4180 escaping pada seluruh kolom teks; 100% lolos).
 - `test/features/analytics/analytics_dashboard_screen_test.dart`: Widget test end-to-end `AnalyticsDashboardScreen` & `CsvExportBottomSheet` (navigasi dari `HomeHeader`, *empty state* & tombol ekspor nonaktif saat 0 transaksi, toggle rentang arus kas & horizon proyeksi 3/6/12/36 bulan, ekspor file & salin clipboard via mock exporter, serta 0 overflow pada layar `360x800`; 100% lolos).
 - `test/features/settings/theme_and_localization_test.dart`: Unit & widget test end-to-end Tiket 3.6 (persistensi `AppPreferencesNotifier` via `SharedPreferences`, animasi *shining* interaktif saat tap & mouse hover di `HeroSafeToSpendCard` tanpa ticker leak, logo aplikasi di `HomeHeader`, perpindahan reaktif `ThemeMode` Light/Dark/System & `Locale` `id`/`en` termasuk state defisit Dark Mode, serta regression test `360x800` 0 overflow untuk kedua bahasa dan tema; 100% lolos).
+- `test/features/pockets/split_bill_calculator_test.dart`: Unit test komprehensif `SplitBillCalculator` (lapangan Rp 105.000/10 orang ikut vs tidak ikut, pembagian tak habis Rp 100.000/3 & /7 orang, ShopeeFood 4 orang + ongkir/layanan/kemasan + voucher besar pada kedua aturan distribusi, shared item nominal ganjil, serta clamp non-negatif; 100% lolos).
+- `test/features/scanner/itemized_receipt_parser_test.dart`: Unit test komprehensif `ItemizedReceiptParser` (struk ShopeeFood lengkap, format multi-line OCR wrap + PB1 + teks kotor, serta teks kosong/noise; 100% lolos).
+- `test/features/pockets/split_bill_and_receivable_test.dart`: Widget test end-to-end Tiket 3.7 (alur Bagi Rata Rp 105.000/10 orang dari form `DEBT_RECEIVABLE` ke Home & `ReceivableDetailSheet`, pelunasan penuh & sebagian per teman, salin rincian tagihan ke clipboard, tombol Edit/Hapus Pocket, alur Split Struk ShopeeFood dengan tombol simulasi & assign peserta, serta regression test `360x800` 0 overflow untuk ID/EN & Light/Dark Mode; 100% lolos).
 
 ## Known Notes & Decisions
 - Pengembangan dilakukan tanpa Android Studio: preview UI native **Linux Desktop** (`flutter run -d linux` dengan bingkai **`DevicePreview`** aktif dan database SQLite lokal asli `cerah.sqlite`) sudah aktif (Fedora Linux toolchain `[✓]`) dan menjadi **target preview default mulai Tiket 2.3**, sedangkan kompilasi `.apk` memakai GitHub Actions.

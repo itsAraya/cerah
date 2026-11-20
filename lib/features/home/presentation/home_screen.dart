@@ -165,6 +165,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           onRefresh: () async {
             ref.invalidate(accountsStreamProvider);
             ref.invalidate(pocketsStreamProvider);
+            ref.invalidate(allReceivableParticipantsStreamProvider);
             ref.invalidate(cycleSettingsStreamProvider);
             ref.invalidate(recentTransactionsStreamProvider);
           },

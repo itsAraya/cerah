@@ -11,6 +11,7 @@ part 'app_database.g.dart';
   Pockets,
   Categories,
   Transactions,
+  ReceivableParticipants,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(conn.openConnection());
@@ -18,10 +19,18 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) async {
+          await m.createAll();
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(receivableParticipants);
+          }
+        },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
         },

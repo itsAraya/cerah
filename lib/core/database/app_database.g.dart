@@ -2245,6 +2245,533 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   }
 }
 
+class $ReceivableParticipantsTable extends ReceivableParticipants
+    with TableInfo<$ReceivableParticipantsTable, ReceivableParticipant> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ReceivableParticipantsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pocketIdMeta = const VerificationMeta(
+    'pocketId',
+  );
+  @override
+  late final GeneratedColumn<String> pocketId = GeneratedColumn<String>(
+    'pocket_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES pockets (id)',
+    ),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _shareAmountMeta = const VerificationMeta(
+    'shareAmount',
+  );
+  @override
+  late final GeneratedColumn<int> shareAmount = GeneratedColumn<int>(
+    'share_amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _paidAmountMeta = const VerificationMeta(
+    'paidAmount',
+  );
+  @override
+  late final GeneratedColumn<int> paidAmount = GeneratedColumn<int>(
+    'paid_amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _isMeMeta = const VerificationMeta('isMe');
+  @override
+  late final GeneratedColumn<bool> isMe = GeneratedColumn<bool>(
+    'is_me',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_me" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _itemSummaryMeta = const VerificationMeta(
+    'itemSummary',
+  );
+  @override
+  late final GeneratedColumn<String> itemSummary = GeneratedColumn<String>(
+    'item_summary',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    pocketId,
+    name,
+    shareAmount,
+    paidAmount,
+    isMe,
+    itemSummary,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'receivable_participants';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ReceivableParticipant> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('pocket_id')) {
+      context.handle(
+        _pocketIdMeta,
+        pocketId.isAcceptableOrUnknown(data['pocket_id']!, _pocketIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pocketIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('share_amount')) {
+      context.handle(
+        _shareAmountMeta,
+        shareAmount.isAcceptableOrUnknown(
+          data['share_amount']!,
+          _shareAmountMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_shareAmountMeta);
+    }
+    if (data.containsKey('paid_amount')) {
+      context.handle(
+        _paidAmountMeta,
+        paidAmount.isAcceptableOrUnknown(data['paid_amount']!, _paidAmountMeta),
+      );
+    }
+    if (data.containsKey('is_me')) {
+      context.handle(
+        _isMeMeta,
+        isMe.isAcceptableOrUnknown(data['is_me']!, _isMeMeta),
+      );
+    }
+    if (data.containsKey('item_summary')) {
+      context.handle(
+        _itemSummaryMeta,
+        itemSummary.isAcceptableOrUnknown(
+          data['item_summary']!,
+          _itemSummaryMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ReceivableParticipant map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ReceivableParticipant(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      pocketId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pocket_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      shareAmount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}share_amount'],
+      )!,
+      paidAmount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}paid_amount'],
+      )!,
+      isMe: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_me'],
+      )!,
+      itemSummary: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_summary'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ReceivableParticipantsTable createAlias(String alias) {
+    return $ReceivableParticipantsTable(attachedDatabase, alias);
+  }
+}
+
+class ReceivableParticipant extends DataClass
+    implements Insertable<ReceivableParticipant> {
+  final String id;
+  final String pocketId;
+  final String name;
+  final int shareAmount;
+  final int paidAmount;
+  final bool isMe;
+  final String? itemSummary;
+  final int createdAt;
+  const ReceivableParticipant({
+    required this.id,
+    required this.pocketId,
+    required this.name,
+    required this.shareAmount,
+    required this.paidAmount,
+    required this.isMe,
+    this.itemSummary,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['pocket_id'] = Variable<String>(pocketId);
+    map['name'] = Variable<String>(name);
+    map['share_amount'] = Variable<int>(shareAmount);
+    map['paid_amount'] = Variable<int>(paidAmount);
+    map['is_me'] = Variable<bool>(isMe);
+    if (!nullToAbsent || itemSummary != null) {
+      map['item_summary'] = Variable<String>(itemSummary);
+    }
+    map['created_at'] = Variable<int>(createdAt);
+    return map;
+  }
+
+  ReceivableParticipantsCompanion toCompanion(bool nullToAbsent) {
+    return ReceivableParticipantsCompanion(
+      id: Value(id),
+      pocketId: Value(pocketId),
+      name: Value(name),
+      shareAmount: Value(shareAmount),
+      paidAmount: Value(paidAmount),
+      isMe: Value(isMe),
+      itemSummary: itemSummary == null && nullToAbsent
+          ? const Value.absent()
+          : Value(itemSummary),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory ReceivableParticipant.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ReceivableParticipant(
+      id: serializer.fromJson<String>(json['id']),
+      pocketId: serializer.fromJson<String>(json['pocketId']),
+      name: serializer.fromJson<String>(json['name']),
+      shareAmount: serializer.fromJson<int>(json['shareAmount']),
+      paidAmount: serializer.fromJson<int>(json['paidAmount']),
+      isMe: serializer.fromJson<bool>(json['isMe']),
+      itemSummary: serializer.fromJson<String?>(json['itemSummary']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'pocketId': serializer.toJson<String>(pocketId),
+      'name': serializer.toJson<String>(name),
+      'shareAmount': serializer.toJson<int>(shareAmount),
+      'paidAmount': serializer.toJson<int>(paidAmount),
+      'isMe': serializer.toJson<bool>(isMe),
+      'itemSummary': serializer.toJson<String?>(itemSummary),
+      'createdAt': serializer.toJson<int>(createdAt),
+    };
+  }
+
+  ReceivableParticipant copyWith({
+    String? id,
+    String? pocketId,
+    String? name,
+    int? shareAmount,
+    int? paidAmount,
+    bool? isMe,
+    Value<String?> itemSummary = const Value.absent(),
+    int? createdAt,
+  }) => ReceivableParticipant(
+    id: id ?? this.id,
+    pocketId: pocketId ?? this.pocketId,
+    name: name ?? this.name,
+    shareAmount: shareAmount ?? this.shareAmount,
+    paidAmount: paidAmount ?? this.paidAmount,
+    isMe: isMe ?? this.isMe,
+    itemSummary: itemSummary.present ? itemSummary.value : this.itemSummary,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  ReceivableParticipant copyWithCompanion(
+    ReceivableParticipantsCompanion data,
+  ) {
+    return ReceivableParticipant(
+      id: data.id.present ? data.id.value : this.id,
+      pocketId: data.pocketId.present ? data.pocketId.value : this.pocketId,
+      name: data.name.present ? data.name.value : this.name,
+      shareAmount: data.shareAmount.present
+          ? data.shareAmount.value
+          : this.shareAmount,
+      paidAmount: data.paidAmount.present
+          ? data.paidAmount.value
+          : this.paidAmount,
+      isMe: data.isMe.present ? data.isMe.value : this.isMe,
+      itemSummary: data.itemSummary.present
+          ? data.itemSummary.value
+          : this.itemSummary,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReceivableParticipant(')
+          ..write('id: $id, ')
+          ..write('pocketId: $pocketId, ')
+          ..write('name: $name, ')
+          ..write('shareAmount: $shareAmount, ')
+          ..write('paidAmount: $paidAmount, ')
+          ..write('isMe: $isMe, ')
+          ..write('itemSummary: $itemSummary, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    pocketId,
+    name,
+    shareAmount,
+    paidAmount,
+    isMe,
+    itemSummary,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ReceivableParticipant &&
+          other.id == this.id &&
+          other.pocketId == this.pocketId &&
+          other.name == this.name &&
+          other.shareAmount == this.shareAmount &&
+          other.paidAmount == this.paidAmount &&
+          other.isMe == this.isMe &&
+          other.itemSummary == this.itemSummary &&
+          other.createdAt == this.createdAt);
+}
+
+class ReceivableParticipantsCompanion
+    extends UpdateCompanion<ReceivableParticipant> {
+  final Value<String> id;
+  final Value<String> pocketId;
+  final Value<String> name;
+  final Value<int> shareAmount;
+  final Value<int> paidAmount;
+  final Value<bool> isMe;
+  final Value<String?> itemSummary;
+  final Value<int> createdAt;
+  final Value<int> rowid;
+  const ReceivableParticipantsCompanion({
+    this.id = const Value.absent(),
+    this.pocketId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.shareAmount = const Value.absent(),
+    this.paidAmount = const Value.absent(),
+    this.isMe = const Value.absent(),
+    this.itemSummary = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ReceivableParticipantsCompanion.insert({
+    required String id,
+    required String pocketId,
+    required String name,
+    required int shareAmount,
+    this.paidAmount = const Value.absent(),
+    this.isMe = const Value.absent(),
+    this.itemSummary = const Value.absent(),
+    required int createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       pocketId = Value(pocketId),
+       name = Value(name),
+       shareAmount = Value(shareAmount),
+       createdAt = Value(createdAt);
+  static Insertable<ReceivableParticipant> custom({
+    Expression<String>? id,
+    Expression<String>? pocketId,
+    Expression<String>? name,
+    Expression<int>? shareAmount,
+    Expression<int>? paidAmount,
+    Expression<bool>? isMe,
+    Expression<String>? itemSummary,
+    Expression<int>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (pocketId != null) 'pocket_id': pocketId,
+      if (name != null) 'name': name,
+      if (shareAmount != null) 'share_amount': shareAmount,
+      if (paidAmount != null) 'paid_amount': paidAmount,
+      if (isMe != null) 'is_me': isMe,
+      if (itemSummary != null) 'item_summary': itemSummary,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ReceivableParticipantsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? pocketId,
+    Value<String>? name,
+    Value<int>? shareAmount,
+    Value<int>? paidAmount,
+    Value<bool>? isMe,
+    Value<String?>? itemSummary,
+    Value<int>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return ReceivableParticipantsCompanion(
+      id: id ?? this.id,
+      pocketId: pocketId ?? this.pocketId,
+      name: name ?? this.name,
+      shareAmount: shareAmount ?? this.shareAmount,
+      paidAmount: paidAmount ?? this.paidAmount,
+      isMe: isMe ?? this.isMe,
+      itemSummary: itemSummary ?? this.itemSummary,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (pocketId.present) {
+      map['pocket_id'] = Variable<String>(pocketId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (shareAmount.present) {
+      map['share_amount'] = Variable<int>(shareAmount.value);
+    }
+    if (paidAmount.present) {
+      map['paid_amount'] = Variable<int>(paidAmount.value);
+    }
+    if (isMe.present) {
+      map['is_me'] = Variable<bool>(isMe.value);
+    }
+    if (itemSummary.present) {
+      map['item_summary'] = Variable<String>(itemSummary.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReceivableParticipantsCompanion(')
+          ..write('id: $id, ')
+          ..write('pocketId: $pocketId, ')
+          ..write('name: $name, ')
+          ..write('shareAmount: $shareAmount, ')
+          ..write('paidAmount: $paidAmount, ')
+          ..write('isMe: $isMe, ')
+          ..write('itemSummary: $itemSummary, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2253,6 +2780,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PocketsTable pockets = $PocketsTable(this);
   late final $CategoriesTable categories = $CategoriesTable(this);
   late final $TransactionsTable transactions = $TransactionsTable(this);
+  late final $ReceivableParticipantsTable receivableParticipants =
+      $ReceivableParticipantsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2263,6 +2792,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     pockets,
     categories,
     transactions,
+    receivableParticipants,
   ];
 }
 
@@ -2845,6 +3375,31 @@ final class $$PocketsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<
+    $ReceivableParticipantsTable,
+    List<ReceivableParticipant>
+  >
+  _receivableParticipantsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.receivableParticipants,
+        aliasName: 'pockets__id__receivable_participants__pocket_id',
+      );
+
+  $$ReceivableParticipantsTableProcessedTableManager
+  get receivableParticipantsRefs {
+    final manager = $$ReceivableParticipantsTableTableManager(
+      $_db,
+      $_db.receivableParticipants,
+    ).filter((f) => f.pocketId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _receivableParticipantsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$PocketsTableFilterComposer
@@ -2923,6 +3478,32 @@ class $$PocketsTableFilterComposer
                 $removeJoinBuilderFromRootComposer,
           ),
     );
+    return f(composer);
+  }
+
+  Expression<bool> receivableParticipantsRefs(
+    Expression<bool> Function($$ReceivableParticipantsTableFilterComposer f) f,
+  ) {
+    final $$ReceivableParticipantsTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.receivableParticipants,
+          getReferencedColumn: (t) => t.pocketId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ReceivableParticipantsTableFilterComposer(
+                $db: $db,
+                $table: $db.receivableParticipants,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
     return f(composer);
   }
 }
@@ -3052,6 +3633,32 @@ class $$PocketsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> receivableParticipantsRefs<T extends Object>(
+    Expression<T> Function($$ReceivableParticipantsTableAnnotationComposer a) f,
+  ) {
+    final $$ReceivableParticipantsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.receivableParticipants,
+          getReferencedColumn: (t) => t.pocketId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ReceivableParticipantsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.receivableParticipants,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
 }
 
 class $$PocketsTableTableManager
@@ -3067,7 +3674,10 @@ class $$PocketsTableTableManager
           $$PocketsTableUpdateCompanionBuilder,
           (Pocket, $$PocketsTableReferences),
           Pocket,
-          PrefetchHooks Function({bool transactionsRefs})
+          PrefetchHooks Function({
+            bool transactionsRefs,
+            bool receivableParticipantsRefs,
+          })
         > {
   $$PocketsTableTableManager(_$AppDatabase db, $PocketsTable table)
     : super(
@@ -3136,36 +3746,61 @@ class $$PocketsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({transactionsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (transactionsRefs) db.transactions],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (transactionsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      Pocket,
-                      $PocketsTable,
-                      Transaction,
-                      $TransactionsTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$PocketsTableReferences
-                          ._transactionsRefsTable(db),
-                      managerFromTypedResult: (p0) => $$PocketsTableReferences(
-                        db,
-                        table,
-                        p0,
-                      ).transactionsRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'pocket_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({transactionsRefs = false, receivableParticipantsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (transactionsRefs) db.transactions,
+                    if (receivableParticipantsRefs) db.receivableParticipants,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (transactionsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Pocket,
+                          $PocketsTable,
+                          Transaction,
+                          $TransactionsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PocketsTableReferences
+                              ._transactionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PocketsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).transactionsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'pocket_id',
+                          typedResults: items,
+                        ),
+                      if (receivableParticipantsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Pocket,
+                          $PocketsTable,
+                          ReceivableParticipant,
+                          $ReceivableParticipantsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PocketsTableReferences
+                              ._receivableParticipantsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PocketsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).receivableParticipantsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'pocket_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -3182,7 +3817,10 @@ typedef $$PocketsTableProcessedTableManager =
       $$PocketsTableUpdateCompanionBuilder,
       (Pocket, $$PocketsTableReferences),
       Pocket,
-      PrefetchHooks Function({bool transactionsRefs})
+      PrefetchHooks Function({
+        bool transactionsRefs,
+        bool receivableParticipantsRefs,
+      })
     >;
 typedef $$CategoriesTableCreateCompanionBuilder = CategoriesCompanion Function({
   required String id,
@@ -4033,6 +4671,408 @@ typedef $$TransactionsTableProcessedTableManager =
       Transaction,
       PrefetchHooks Function({bool accountId, bool pocketId, bool categoryId})
     >;
+typedef $$ReceivableParticipantsTableCreateCompanionBuilder =
+    ReceivableParticipantsCompanion Function({
+      required String id,
+      required String pocketId,
+      required String name,
+      required int shareAmount,
+      Value<int> paidAmount,
+      Value<bool> isMe,
+      Value<String?> itemSummary,
+      required int createdAt,
+      Value<int> rowid,
+    });
+typedef $$ReceivableParticipantsTableUpdateCompanionBuilder =
+    ReceivableParticipantsCompanion Function({
+      Value<String> id,
+      Value<String> pocketId,
+      Value<String> name,
+      Value<int> shareAmount,
+      Value<int> paidAmount,
+      Value<bool> isMe,
+      Value<String?> itemSummary,
+      Value<int> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$ReceivableParticipantsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $ReceivableParticipantsTable,
+          ReceivableParticipant
+        > {
+  $$ReceivableParticipantsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $PocketsTable _pocketIdTable(_$AppDatabase db) =>
+      db.pockets.createAlias('receivable_participants__pocket_id__pockets__id');
+
+  $$PocketsTableProcessedTableManager get pocketId {
+    final $_column = $_itemColumn<String>('pocket_id')!;
+
+    final manager = $$PocketsTableTableManager(
+      $_db,
+      $_db.pockets,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_pocketIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ReceivableParticipantsTableFilterComposer
+    extends Composer<_$AppDatabase, $ReceivableParticipantsTable> {
+  $$ReceivableParticipantsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get shareAmount => $composableBuilder(
+    column: $table.shareAmount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get paidAmount => $composableBuilder(
+    column: $table.paidAmount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isMe => $composableBuilder(
+    column: $table.isMe,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemSummary => $composableBuilder(
+    column: $table.itemSummary,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$PocketsTableFilterComposer get pocketId {
+    final $$PocketsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pocketId,
+      referencedTable: $db.pockets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PocketsTableFilterComposer(
+            $db: $db,
+            $table: $db.pockets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ReceivableParticipantsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ReceivableParticipantsTable> {
+  $$ReceivableParticipantsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get shareAmount => $composableBuilder(
+    column: $table.shareAmount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get paidAmount => $composableBuilder(
+    column: $table.paidAmount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isMe => $composableBuilder(
+    column: $table.isMe,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemSummary => $composableBuilder(
+    column: $table.itemSummary,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$PocketsTableOrderingComposer get pocketId {
+    final $$PocketsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pocketId,
+      referencedTable: $db.pockets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PocketsTableOrderingComposer(
+            $db: $db,
+            $table: $db.pockets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ReceivableParticipantsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ReceivableParticipantsTable> {
+  $$ReceivableParticipantsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<int> get shareAmount => $composableBuilder(
+    column: $table.shareAmount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get paidAmount => $composableBuilder(
+    column: $table.paidAmount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isMe =>
+      $composableBuilder(column: $table.isMe, builder: (column) => column);
+
+  GeneratedColumn<String> get itemSummary => $composableBuilder(
+    column: $table.itemSummary,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$PocketsTableAnnotationComposer get pocketId {
+    final $$PocketsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pocketId,
+      referencedTable: $db.pockets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PocketsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.pockets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ReceivableParticipantsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ReceivableParticipantsTable,
+          ReceivableParticipant,
+          $$ReceivableParticipantsTableFilterComposer,
+          $$ReceivableParticipantsTableOrderingComposer,
+          $$ReceivableParticipantsTableAnnotationComposer,
+          $$ReceivableParticipantsTableCreateCompanionBuilder,
+          $$ReceivableParticipantsTableUpdateCompanionBuilder,
+          (ReceivableParticipant, $$ReceivableParticipantsTableReferences),
+          ReceivableParticipant,
+          PrefetchHooks Function({bool pocketId})
+        > {
+  $$ReceivableParticipantsTableTableManager(
+    _$AppDatabase db,
+    $ReceivableParticipantsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ReceivableParticipantsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$ReceivableParticipantsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ReceivableParticipantsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> pocketId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<int> shareAmount = const Value.absent(),
+                Value<int> paidAmount = const Value.absent(),
+                Value<bool> isMe = const Value.absent(),
+                Value<String?> itemSummary = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReceivableParticipantsCompanion(
+                id: id,
+                pocketId: pocketId,
+                name: name,
+                shareAmount: shareAmount,
+                paidAmount: paidAmount,
+                isMe: isMe,
+                itemSummary: itemSummary,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String pocketId,
+                required String name,
+                required int shareAmount,
+                Value<int> paidAmount = const Value.absent(),
+                Value<bool> isMe = const Value.absent(),
+                Value<String?> itemSummary = const Value.absent(),
+                required int createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ReceivableParticipantsCompanion.insert(
+                id: id,
+                pocketId: pocketId,
+                name: name,
+                shareAmount: shareAmount,
+                paidAmount: paidAmount,
+                isMe: isMe,
+                itemSummary: itemSummary,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $ReceivableParticipantsTable,
+                    ReceivableParticipant
+                  >(table),
+                  $$ReceivableParticipantsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({pocketId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (pocketId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.pocketId,
+                        referencedTable: $$ReceivableParticipantsTableReferences
+                            ._pocketIdTable(db),
+                        referencedColumn:
+                            $$ReceivableParticipantsTableReferences
+                                ._pocketIdTable(db)
+                                .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ReceivableParticipantsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ReceivableParticipantsTable,
+      ReceivableParticipant,
+      $$ReceivableParticipantsTableFilterComposer,
+      $$ReceivableParticipantsTableOrderingComposer,
+      $$ReceivableParticipantsTableAnnotationComposer,
+      $$ReceivableParticipantsTableCreateCompanionBuilder,
+      $$ReceivableParticipantsTableUpdateCompanionBuilder,
+      (ReceivableParticipant, $$ReceivableParticipantsTableReferences),
+      ReceivableParticipant,
+      PrefetchHooks Function({bool pocketId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -4047,4 +5087,9 @@ class $AppDatabaseManager {
       $$CategoriesTableTableManager(_db, _db.categories);
   $$TransactionsTableTableManager get transactions =>
       $$TransactionsTableTableManager(_db, _db.transactions);
+  $$ReceivableParticipantsTableTableManager get receivableParticipants =>
+      $$ReceivableParticipantsTableTableManager(
+        _db,
+        _db.receivableParticipants,
+      );
 }

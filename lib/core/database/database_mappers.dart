@@ -4,6 +4,7 @@ import '../models/account_model.dart';
 import '../models/category_model.dart';
 import '../models/cycle_settings_model.dart';
 import '../models/pocket_model.dart';
+import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
 import 'app_database.dart';
 
@@ -139,6 +140,36 @@ extension CycleSettingsModelMapper on CycleSettingsModel {
       fixedDayOfMonth: Value(fixedDayOfMonth),
       activeCycleStart: Value(activeCycleStart),
       activeCycleEnd: Value(activeCycleEnd),
+    );
+  }
+}
+
+extension ReceivableParticipantMapper on ReceivableParticipant {
+  ReceivableParticipantModel toModel() {
+    return ReceivableParticipantModel(
+      id: id,
+      pocketId: pocketId,
+      name: name,
+      shareAmount: shareAmount,
+      paidAmount: paidAmount,
+      isMe: isMe,
+      itemSummary: itemSummary,
+      createdAt: createdAt,
+    );
+  }
+}
+
+extension ReceivableParticipantModelMapper on ReceivableParticipantModel {
+  ReceivableParticipantsCompanion toCompanion() {
+    return ReceivableParticipantsCompanion(
+      id: Value(id),
+      pocketId: Value(pocketId),
+      name: Value(name),
+      shareAmount: Value(shareAmount),
+      paidAmount: Value(paidAmount),
+      isMe: Value(isMe),
+      itemSummary: Value(itemSummary),
+      createdAt: Value(createdAt),
     );
   }
 }
