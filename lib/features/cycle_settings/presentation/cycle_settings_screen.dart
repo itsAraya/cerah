@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -219,56 +217,41 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
       ),
       bottomNavigationBar: settingsData == null
           ? null
-          : ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        palette.backgroundCanvas.withValues(alpha: 0.55),
+          : ColoredBox(
+              color: Colors.transparent,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
+                  child: Container(
+                    width: double.infinity,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.control),
+                      boxShadow: [
+                        if (isValid && !_isSaving)
+                          BoxShadow(
+                            color: palette.primaryAction.withValues(
+                              alpha: palette.isDark ? 0.34 : 0.28,
+                            ),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
                       ],
                     ),
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-                      child: Container(
-                        width: double.infinity,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(AppRadii.control),
-                          boxShadow: [
-                            if (isValid && !_isSaving)
-                              BoxShadow(
-                                color: palette.primaryAction.withValues(
-                                  alpha: palette.isDark ? 0.34 : 0.28,
-                                ),
-                                blurRadius: 18,
-                                offset: const Offset(0, 8),
+                    child: FilledButton(
+                      key: const Key('btn_save_cycle_settings'),
+                      onPressed: (isValid && !_isSaving) ? _handleSave : null,
+                      child: _isSaving
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
                               ),
-                          ],
-                        ),
-                        child: FilledButton(
-                          key: const Key('btn_save_cycle_settings'),
-                          onPressed:
-                              (isValid && !_isSaving) ? _handleSave : null,
-                          child: _isSaving
-                              ? const SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : Text(strings.saveCycleSettingsButton),
-                        ),
-                      ),
+                            )
+                          : Text(strings.saveCycleSettingsButton),
                     ),
                   ),
                 ),

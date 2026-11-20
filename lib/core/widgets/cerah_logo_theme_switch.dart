@@ -148,10 +148,11 @@ class CerahLogoPainter extends CustomPainter {
     final h = size.height;
 
     // =========================================================================
-    // 1. LAPISAN BELAKANG: MATAHARI (0.0..0.5) <-> BULAN SABIT (0.5..1.0)
+    // 1. LAPISAN BELAKANG: MATAHARI (0.0..0.5) <-> BULAN BULAT BERKAWAH (0.5..1.0)
     // =========================================================================
-    final emergedCenter = Offset(w * 0.28, h * 0.36);
-    final tuckedCenter = Offset(w * 0.52, h * 0.62);
+    // Posisi sedikit direndahkan agar menempel serasi di balik lekukan kiri-atas awan
+    final emergedCenter = Offset(w * 0.29, h * 0.43);
+    final tuckedCenter = Offset(w * 0.52, h * 0.64);
 
     if (progress < 0.55) {
       final sunT = (progress / 0.5).clamp(0.0, 1.0);
@@ -165,12 +166,12 @@ class CerahLogoPainter extends CustomPainter {
       if (rayOpacity > 0.01) {
         final rayPaint = Paint()
           ..color = const Color(0xFFFBBF24).withValues(alpha: rayOpacity)
-          ..strokeWidth = math.max(1.3, w * 0.048 * sunScale)
+          ..strokeWidth = math.max(1.25, w * 0.044 * sunScale)
           ..strokeCap = StrokeCap.round;
 
         const rayAngles = [150.0, 180.0, 210.0, 240.0, 270.0, 300.0];
-        final innerR = sunRadius * 1.24;
-        final outerR = sunRadius * 1.62;
+        final innerR = sunRadius * 1.18;
+        final outerR = sunRadius * 1.48;
         for (final deg in rayAngles) {
           final rad = deg * math.pi / 180.0;
           final p1 = Offset(
@@ -201,31 +202,99 @@ class CerahLogoPainter extends CustomPainter {
       final easedMoonT = Curves.easeInOutCubic.transform(moonT);
       final moonCenter = Offset.lerp(tuckedCenter, emergedCenter, easedMoonT)!;
       final moonScale = 0.38 + (0.62 * easedMoonT);
-      final moonRadius = w * 0.175 * moonScale;
+      final moonRadius = w * 0.18 * moonScale;
 
       canvas.save();
-      canvas.translate(moonCenter.dx, moonCenter.dy);
-      canvas.rotate(-0.35 + (0.25 * easedMoonT));
 
-      final outerCircle = Path()
-        ..addOval(Rect.fromCircle(center: Offset.zero, radius: moonRadius));
-      final cutoutCircle = Path()
-        ..addOval(
-          Rect.fromCircle(
-            center: Offset(moonRadius * 0.42, -moonRadius * 0.24),
-            radius: moonRadius * 0.84,
-          ),
+      // Pendaran cahaya bulan lembut di belakang bola bulan
+      if (moonT > 0.1) {
+        canvas.drawCircle(
+          moonCenter,
+          moonRadius * 1.24,
+          Paint()
+            ..color = const Color(0xFFBAE6FD)
+                .withValues(alpha: 0.22 * easedMoonT),
         );
-      final crescentPath = Path.combine(
+      }
+
+      // Clip seluruh detail bulan (shading + kawah) di dalam bentuk bulan bulat penuh
+      final moonClip = Path()
+        ..addOval(Rect.fromCircle(center: moonCenter, radius: moonRadius));
+      canvas.clipPath(moonClip);
+
+      // Dasar bulan bulat penuh warna perak-putih lembut seperti gambar referensi
+      final moonRect = Rect.fromCircle(center: moonCenter, radius: moonRadius);
+      final moonBasePaint = Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.35, -0.35),
+          radius: 1.15,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFE2E8F0),
+            Color(0xFFCBD5E1),
+          ],
+          stops: [0.0, 0.62, 1.0],
+        ).createShader(moonRect);
+      canvas.drawCircle(moonCenter, moonRadius, moonBasePaint);
+
+      // Lengkungan bayangan tipis di sisi kanan-bawah bulan
+      final shadowArc = Path.combine(
         PathOperation.difference,
-        outerCircle,
-        cutoutCircle,
+        moonClip,
+        Path()
+          ..addOval(
+            Rect.fromCircle(
+              center: Offset(
+                moonCenter.dx - moonRadius * 0.22,
+                moonCenter.dy - moonRadius * 0.20,
+              ),
+              radius: moonRadius * 0.96,
+            ),
+          ),
+      );
+      canvas.drawPath(
+        shadowArc,
+        Paint()..color = const Color(0xFF94A3B8).withValues(alpha: 0.45),
       );
 
-      final moonPaint = Paint()
-        ..color = const Color(0xFFFDE68A)
-        ..style = PaintingStyle.fill;
-      canvas.drawPath(crescentPath, moonPaint);
+      // Detail lubang/kawah bulan yang terlihat jelas di bagian kiri-atas bulan
+      final craterRimPaint = Paint()..color = const Color(0xFF94A3B8);
+      final craterFillPaint = Paint()..color = const Color(0xFFCBD5E1);
+      final craterDarkPaint = Paint()
+        ..color = const Color(0xFF94A3B8).withValues(alpha: 0.65);
+
+      void drawCrater(double dx, double dy, double rx, double ry, {bool dark = false}) {
+        final cCenter = Offset(
+          moonCenter.dx + moonRadius * dx,
+          moonCenter.dy + moonRadius * dy,
+        );
+        final craterRect = Rect.fromCenter(
+          center: cCenter,
+          width: moonRadius * rx * 2,
+          height: moonRadius * ry * 2,
+        );
+        canvas.drawOval(craterRect, dark ? craterDarkPaint : craterRimPaint);
+        final innerRect = Rect.fromCenter(
+          center: Offset(cCenter.dx, cCenter.dy + moonRadius * ry * 0.18),
+          width: moonRadius * rx * 1.82,
+          height: moonRadius * ry * 1.65,
+        );
+        canvas.drawOval(innerRect, craterFillPaint);
+      }
+
+      // Kawah utama atas (seperti referensi gambar)
+      drawCrater(-0.22, -0.52, 0.26, 0.17);
+      // Kawah kecil kanan atas
+      drawCrater(0.46, -0.44, 0.14, 0.12, dark: true);
+      // Kawah sedang kiri-tengah
+      drawCrater(-0.48, -0.06, 0.16, 0.15);
+      // Kawah kecil tengah-atas
+      drawCrater(0.08, -0.14, 0.11, 0.11);
+      // Kawah mikro kiri-bawah
+      drawCrater(-0.24, 0.30, 0.13, 0.12, dark: true);
+      // Kawah mikro kanan-tengah
+      drawCrater(0.42, 0.08, 0.10, 0.10);
+
       canvas.restore();
     }
 
