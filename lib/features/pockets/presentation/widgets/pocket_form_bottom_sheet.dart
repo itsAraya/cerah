@@ -410,13 +410,16 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               runSpacing: 8,
               children: PocketUiHelpers.iconOptions.map((option) {
                 final isSelected = _selectedIcon == option.key;
+                final onPrimary =
+                    palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                 return ChoiceChip(
                   key: Key('pocket_icon_${option.key}'),
+                  side: BorderSide.none,
                   avatar: Icon(
                     option.icon,
                     size: 16,
                     color: isSelected
-                        ? Colors.white
+                        ? onPrimary
                         : palette.softContainerText,
                   ),
                   label: Text(
@@ -427,7 +430,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   backgroundColor: palette.softContainer,
                   labelStyle: TextStyle(
                     color: isSelected
-                        ? Colors.white
+                        ? onPrimary
                         : palette.softContainerText,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -448,8 +451,11 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               runSpacing: 8,
               children: PocketUiHelpers.behaviorOptions.map((option) {
                 final isSelected = _behaviorType == option.value;
+                final onPrimary =
+                    palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                 return ChoiceChip(
                   key: Key('pocket_behavior_${option.value}'),
+                  side: BorderSide.none,
                   label: Text(
                     strings.pocketBehaviorLabel(option.value, option.label),
                   ),
@@ -458,7 +464,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   backgroundColor: palette.softContainer,
                   labelStyle: TextStyle(
                     color: isSelected
-                        ? Colors.white
+                        ? onPrimary
                         : palette.softContainerText,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -562,6 +568,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   alignment: Alignment.centerRight,
                   child: ActionChip(
                     key: const Key('btn_lock_full_debt'),
+                    side: BorderSide.none,
                     avatar: Icon(
                       Icons.lock_rounded,
                       size: 15,
@@ -569,9 +576,6 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                     ),
                     label: Text(strings.lockFullAction),
                     backgroundColor: palette.softContainer,
-                    side: BorderSide(
-                      color: palette.primaryAction.withValues(alpha: 0.3),
-                    ),
                     labelStyle: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -632,8 +636,11 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 runSpacing: 8,
                 children: PocketUiHelpers.allocationRuleOptions.map((option) {
                   final isSelected = _allocationRule == option.value;
+                  final onPrimary =
+                      palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                   return ChoiceChip(
                     key: Key('pocket_rule_${option.value}'),
+                    side: BorderSide.none,
                     label: Text(
                       strings.pocketRuleLabel(option.value, option.label),
                     ),
@@ -642,7 +649,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                     backgroundColor: palette.softContainer,
                     labelStyle: TextStyle(
                       color: isSelected
-                          ? Colors.white
+                          ? onPrimary
                           : palette.softContainerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,

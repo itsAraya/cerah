@@ -8,6 +8,8 @@ import 'package:cerah/core/preferences/app_preferences_provider.dart';
 import 'package:cerah/core/providers/finance_providers.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:cerah/core/theme/app_colors.dart';
+import 'package:cerah/core/theme/app_theme.dart';
+import 'package:cerah/core/widgets/cerah_logo_theme_switch.dart';
 import 'package:cerah/features/home/presentation/widgets/hero_safe_to_spend_card.dart';
 import 'package:cerah/features/home/presentation/widgets/home_header.dart';
 import 'package:cerah/main.dart';
@@ -59,6 +61,17 @@ void main() {
     final reloadedLightId = await AppPreferencesNotifier.loadFromPrefs(prefs);
     expect(reloadedLightId.themeMode, equals(ThemeMode.light));
     expect(reloadedLightId.locale, equals(const Locale('id')));
+
+    // Uji toggleLightDark tidak pernah masuk ke ThemeMode.system
+    await notifier.setThemeMode(ThemeMode.system);
+    await notifier.toggleLightDark(isCurrentlyDark: false);
+    expect(notifier.state.themeMode, equals(ThemeMode.dark));
+    await notifier.toggleLightDark(isCurrentlyDark: true);
+    expect(notifier.state.themeMode, equals(ThemeMode.light));
+
+    // Verifikasi global chipTheme.side == BorderSide.none pada Light & Dark Theme
+    expect(AppTheme.lightTheme.chipTheme.side, equals(BorderSide.none));
+    expect(AppTheme.darkTheme.chipTheme.side, equals(BorderSide.none));
   });
 
   testWidgets(
@@ -82,8 +95,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1. Verifikasi logo aplikasi tampil di HomeHeader
-    expect(find.byKey(const Key('home_header_app_logo')), findsOneWidget);
+    // 1. Verifikasi logo interaktif vektor tampil di HomeHeader
+    expect(find.byKey(const Key('btn_logo_theme_toggle')), findsOneWidget);
 
     // 2. Verifikasi posisi awal shining layer = 0.0
     double readSheenProgress() {
@@ -377,5 +390,95 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(readRingPainterProgress(), closeTo(0.5, 1e-6));
+  });
+
+  testWidgets(
+      'CerahLogoThemeSwitch toggles Light <-> Dark with 2-phase sun-moon animation, switches directly from System mode, keeps all 3 Settings options, and disposes cleanly',
+      (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // Default ThemeMode.system dengan platformBrightness = light
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    final prefsNotifier = AppPreferencesNotifier(
+      initialState: const AppPreferencesState(
+        themeMode: ThemeMode.system,
+        locale: Locale('id'),
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          recalculationEngineProvider.overrideWithValue(engine),
+          financeRepositoryProvider.overrideWithValue(repo),
+          currentTimeProvider.overrideWithValue(fixedNow),
+          appPreferencesProvider.overrideWith((ref) => prefsNotifier),
+        ],
+        child: const CerahApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    double readLogoProgress() {
+      final paintWidget = tester.widget<CustomPaint>(
+        find.byKey(const Key('cerah_logo_vector_paint')),
+      );
+      final painter = paintWidget.painter! as CerahLogoPainter;
+      return painter.progress;
+    }
+
+    // Awal: ThemeMode.system + OS light -> progress = 0.0 (matahari)
+    expect(prefsNotifier.state.themeMode, equals(ThemeMode.system));
+    expect(readLogoProgress(), equals(0.0));
+
+    // Tap 1 (dari System/Light) -> langsung ke ThemeMode.dark & animasi ke bulan (1.0)
+    await tester.tap(find.byKey(const Key('btn_logo_theme_toggle')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(prefsNotifier.state.themeMode, equals(ThemeMode.dark));
+    expect(readLogoProgress(), greaterThan(0.1));
+    expect(readLogoProgress(), lessThan(1.0));
+    await tester.pumpAndSettle();
+    expect(readLogoProgress(), equals(1.0));
+
+    // Tap 2 (dari Dark) -> langsung ke ThemeMode.light & animasi kembali ke matahari (0.0)
+    await tester.tap(find.byKey(const Key('btn_logo_theme_toggle')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(prefsNotifier.state.themeMode, equals(ThemeMode.light));
+    expect(readLogoProgress(), greaterThan(0.0));
+    expect(readLogoProgress(), lessThan(0.9));
+    await tester.pumpAndSettle();
+    expect(readLogoProgress(), equals(0.0));
+
+    // Uji System + OS dark -> tap logo langsung ke ThemeMode.light
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await prefsNotifier.setThemeMode(ThemeMode.system);
+    await tester.pumpAndSettle();
+    expect(readLogoProgress(), equals(1.0));
+
+    await tester.tap(find.byKey(const Key('btn_logo_theme_toggle')));
+    await tester.pumpAndSettle();
+    expect(prefsNotifier.state.themeMode, equals(ThemeMode.light));
+    expect(readLogoProgress(), equals(0.0));
+
+    // Pastikan di halaman Settings ketiga opsi tema tetap tersedia (Light, Dark, System)
+    await tester.tap(find.byKey(const Key('btn_cycle_settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('theme_mode_light')), findsOneWidget);
+    expect(find.byKey(const Key('theme_mode_dark')), findsOneWidget);
+    expect(find.byKey(const Key('theme_mode_system')), findsOneWidget);
+
+    // Unmount widget tree -> pastikan AnimationController dispose bersih tanpa ticker leak
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    await db.close();
   });
 }

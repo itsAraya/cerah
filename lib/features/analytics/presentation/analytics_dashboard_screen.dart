@@ -414,17 +414,21 @@ class _AnalyticsDashboardScreenState
               for (final months in const [3, 6, 12])
                 ChoiceChip(
                   key: Key('cashflow_range_$months'),
+                  side: BorderSide.none,
                   label: Text(strings.horizonShortLabel(months)),
                   selected: _selectedCashflowMonths == months,
                   selectedColor: palette.primaryAction,
                   backgroundColor: palette.softContainer,
-                  checkmarkColor: Colors.white,
+                  checkmarkColor:
+                      palette.isDark ? const Color(0xFF081E2E) : Colors.white,
                   visualDensity: VisualDensity.compact,
                   labelStyle: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: _selectedCashflowMonths == months
-                        ? Colors.white
+                        ? (palette.isDark
+                            ? const Color(0xFF081E2E)
+                            : Colors.white)
                         : palette.softContainerText,
                   ),
                   onSelected: (_) {
@@ -641,17 +645,21 @@ class _AnalyticsDashboardScreenState
               for (final horizon in AnalyticsEngine.defaultHorizons)
                 ChoiceChip(
                   key: Key('projection_horizon_$horizon'),
+                  side: BorderSide.none,
                   label: Text(strings.horizonShortLabel(horizon)),
                   selected: _selectedProjectionHorizon == horizon,
                   selectedColor: palette.primaryAction,
                   backgroundColor: palette.softContainer,
-                  checkmarkColor: Colors.white,
+                  checkmarkColor:
+                      palette.isDark ? const Color(0xFF081E2E) : Colors.white,
                   visualDensity: VisualDensity.compact,
                   labelStyle: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: _selectedProjectionHorizon == horizon
-                        ? Colors.white
+                        ? (palette.isDark
+                            ? const Color(0xFF081E2E)
+                            : Colors.white)
                         : palette.softContainerText,
                   ),
                   onSelected: (_) {

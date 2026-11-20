@@ -142,6 +142,7 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: palette.softContainer,
+        side: BorderSide.none,
         labelStyle: TextStyle(
           color: palette.softContainerText,
           fontSize: 12,

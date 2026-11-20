@@ -744,8 +744,11 @@ class _QuickAddTransactionSheetState
                 runSpacing: 8,
                 children: filteredCategories.map((cat) {
                   final isSelected = _selectedCategoryId == cat.id;
+                  final onPrimary =
+                      palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                   return ChoiceChip(
                     key: Key('chip_category_${cat.id}'),
+                    side: BorderSide.none,
                     label: Text(
                       strings.categoryDisplayName(cat.id, cat.name),
                     ),
@@ -754,7 +757,7 @@ class _QuickAddTransactionSheetState
                     backgroundColor: palette.softContainer,
                     labelStyle: TextStyle(
                       color: isSelected
-                          ? Colors.white
+                          ? onPrimary
                           : palette.softContainerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -784,8 +787,11 @@ class _QuickAddTransactionSheetState
               children: visibleSourceAccounts.map((acc) {
                 final isSelected = _selectedAccountId == acc.id;
                 final isLiability = acc.type == 'LIABILITY';
+                final onPrimary =
+                    palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                 return ChoiceChip(
                   key: Key('chip_account_${acc.id}'),
+                  side: BorderSide.none,
                   label: Text(
                     isLiability ? '${acc.name} (PayLater)' : acc.name,
                   ),
@@ -798,7 +804,7 @@ class _QuickAddTransactionSheetState
                       : palette.softContainer,
                   labelStyle: TextStyle(
                     color: isSelected
-                        ? Colors.white
+                        ? (isLiability ? Colors.white : onPrimary)
                         : (isLiability
                             ? palette.warningText
                             : palette.softContainerText),
@@ -886,6 +892,8 @@ class _QuickAddTransactionSheetState
                 children: destinationAccounts.map((acc) {
                   final isSelected = _selectedDestinationAccountId == acc.id;
                   final isLiability = acc.type == 'LIABILITY';
+                  final onPrimary =
+                      palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                   final label = isLiability && acc.balance > 0
                       ? strings.liabilityDebtLabel(
                           acc.name,
@@ -894,6 +902,7 @@ class _QuickAddTransactionSheetState
                       : acc.name;
                   return ChoiceChip(
                     key: Key('chip_dest_account_${acc.id}'),
+                    side: BorderSide.none,
                     label: Text(
                       label,
                       style: const TextStyle(
@@ -909,7 +918,7 @@ class _QuickAddTransactionSheetState
                         : palette.softContainer,
                     labelStyle: TextStyle(
                       color: isSelected
-                          ? Colors.white
+                          ? (isLiability ? Colors.white : onPrimary)
                           : (isLiability
                               ? palette.warningText
                               : palette.softContainerText),
@@ -944,13 +953,16 @@ class _QuickAddTransactionSheetState
                 children: [
                   ChoiceChip(
                     key: const Key('chip_income_pocket_main'),
+                    side: BorderSide.none,
                     label: Text(strings.mainPocketRegularChip),
                     selected: _selectedPocketId == null,
                     selectedColor: palette.primaryAction,
                     backgroundColor: palette.softContainer,
                     labelStyle: TextStyle(
                       color: _selectedPocketId == null
-                          ? Colors.white
+                          ? (palette.isDark
+                              ? const Color(0xFF081E2E)
+                              : Colors.white)
                           : palette.softContainerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -965,6 +977,7 @@ class _QuickAddTransactionSheetState
                     final isSelected = _selectedPocketId == pocket.id;
                     return ChoiceChip(
                       key: Key('chip_income_pocket_${pocket.id}'),
+                      side: BorderSide.none,
                       label: Text(
                         strings.repaymentChipLabel(
                           pocket.name,
@@ -1008,13 +1021,16 @@ class _QuickAddTransactionSheetState
                 children: [
                   ChoiceChip(
                     key: const Key('chip_pocket_main'),
+                    side: BorderSide.none,
                     label: const Text('Main Pocket'),
                     selected: _selectedPocketId == null,
                     selectedColor: palette.primaryAction,
                     backgroundColor: palette.softContainer,
                     labelStyle: TextStyle(
                       color: _selectedPocketId == null
-                          ? Colors.white
+                          ? (palette.isDark
+                              ? const Color(0xFF081E2E)
+                              : Colors.white)
                           : palette.softContainerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -1027,6 +1043,7 @@ class _QuickAddTransactionSheetState
                     final isSelected = _selectedPocketId == pocket.id;
                     return ChoiceChip(
                       key: Key('chip_pocket_${pocket.id}'),
+                      side: BorderSide.none,
                       label: Text(
                         _buildPocketChipLabel(pocket, strings),
                         style: const TextStyle(
@@ -1038,7 +1055,9 @@ class _QuickAddTransactionSheetState
                       backgroundColor: palette.softContainer,
                       labelStyle: TextStyle(
                         color: isSelected
-                            ? Colors.white
+                            ? (palette.isDark
+                                ? const Color(0xFF081E2E)
+                                : Colors.white)
                             : palette.softContainerText,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,

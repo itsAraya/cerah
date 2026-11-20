@@ -179,16 +179,20 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                 for (final period in CsvExportPeriod.values)
                   ChoiceChip(
                     key: _chipKeyForPeriod(period),
+                    side: BorderSide.none,
                     label: Text(_periodLabel(period, strings)),
                     selected: _selectedPeriod == period,
                     selectedColor: palette.primaryAction,
                     backgroundColor: palette.softContainer,
-                    checkmarkColor: Colors.white,
+                    checkmarkColor:
+                        palette.isDark ? const Color(0xFF081E2E) : Colors.white,
                     labelStyle: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                       color: _selectedPeriod == period
-                          ? Colors.white
+                          ? (palette.isDark
+                              ? const Color(0xFF081E2E)
+                              : Colors.white)
                           : palette.softContainerText,
                     ),
                     onSelected: (_) {

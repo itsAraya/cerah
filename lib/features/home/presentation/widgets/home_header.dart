@@ -8,6 +8,7 @@ import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/cerah_logo_theme_switch.dart';
 import '../../../analytics/presentation/analytics_dashboard_screen.dart';
 import '../../../cycle_settings/presentation/cycle_settings_screen.dart';
 
@@ -37,26 +38,31 @@ class HomeHeader extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Image.asset(
-                    'assets/branding/cerah_logo_transparent.png',
-                    key: const Key('home_header_app_logo'),
-                    width: 34,
-                    height: 34,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Icon(
-                      Icons.wb_sunny_rounded,
-                      color: palette.primaryAction,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      CerahLogoThemeSwitch(
+                        key: const Key('btn_logo_theme_toggle'),
+                        size: 38,
+                        tooltip: strings.isEn
+                            ? 'Toggle Light / Dark Theme'
+                            : 'Ganti Tema Terang / Gelap',
+                        onToggle: () {
+                          final isCurrentlyDark =
+                              Theme.of(context).brightness == Brightness.dark;
+                          ref
+                              .read(appPreferencesProvider.notifier)
+                              .toggleLightDark(
+                                isCurrentlyDark: isCurrentlyDark,
+                              );
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
                           strings.appName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -67,17 +73,18 @@ class HomeHeader extends ConsumerWidget {
                             letterSpacing: -0.5,
                           ),
                         ),
-                        Text(
-                          strings.appTagline,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.textSecondary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    strings.appTagline,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.textSecondary,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],

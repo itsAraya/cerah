@@ -111,6 +111,12 @@ class AppPreferencesNotifier extends StateNotifier<AppPreferencesState> {
     }
   }
 
+  /// Toggle langsung antara Gelap <-> Terang berdasarkan brightness aktual layar,
+  /// tanpa pernah berputar ke ThemeMode.system (opsi System tetap tersedia di Settings).
+  Future<void> toggleLightDark({required bool isCurrentlyDark}) async {
+    await setThemeMode(isCurrentlyDark ? ThemeMode.light : ThemeMode.dark);
+  }
+
   Future<void> setLocale(Locale locale) async {
     final normalized = parseLocale(locale.languageCode);
     if (state.locale.languageCode == normalized.languageCode) return;

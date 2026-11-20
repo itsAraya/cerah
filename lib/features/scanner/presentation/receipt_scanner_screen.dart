@@ -420,6 +420,7 @@ Metode Pembayaran: Saldo GoPay
             children: [
               ActionChip(
                 key: const Key('btn_sample_minimarket'),
+                side: BorderSide.none,
                 avatar: Icon(
                   Icons.receipt_long_rounded,
                   size: 16,
@@ -430,6 +431,7 @@ Metode Pembayaran: Saldo GoPay
               ),
               ActionChip(
                 key: const Key('btn_sample_transfer_jago'),
+                side: BorderSide.none,
                 avatar: Icon(
                   Icons.account_balance_rounded,
                   size: 16,
@@ -440,6 +442,7 @@ Metode Pembayaran: Saldo GoPay
               ),
               ActionChip(
                 key: const Key('btn_sample_gopay'),
+                side: BorderSide.none,
                 avatar: Icon(
                   Icons.account_balance_wallet_rounded,
                   size: 16,
