@@ -119,6 +119,7 @@ void main() {
     expect(find.text('Rp 250.000'), findsOneWidget);
 
     // Pilih preset 30 Hari -> 100%: Kakak Rp 200.000, Servis Rp 300.000, Total Rp 500.000
+    await tester.ensureVisible(find.byKey(const Key('preset_30_days')));
     await tester.tap(find.byKey(const Key('preset_30_days')));
     await tester.pumpAndSettle();
     expect(find.text('Rp 200.000'), findsOneWidget);
@@ -183,6 +184,7 @@ void main() {
     await tester.tap(find.byKey(const Key('btn_cycle_settings')));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.byKey(const Key('preset_30_days')));
     await tester.tap(find.byKey(const Key('preset_30_days')));
     await tester.pumpAndSettle();
 

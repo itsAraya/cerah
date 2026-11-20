@@ -481,4 +481,68 @@ void main() {
 
     await db.close();
   });
+
+  testWidgets(
+      'CerahLogoThemeSwitch luminous halo ring responds to mouse hover bloom and preserves cloudBottomFactor without pumpAndSettle timeout',
+      (tester) async {
+    expect(CerahLogoThemeSwitch.cloudBottomFactor, equals(0.87));
+
+    var isDark = false;
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (context, setState) {
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            home: Scaffold(
+              body: Center(
+                child: CerahLogoThemeSwitch(
+                  key: const Key('test_luminous_logo'),
+                  size: 44,
+                  onToggle: () => setState(() => isDark = !isDark),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    CerahLogoPainter readPainter() {
+      final paintWidget = tester.widget<CustomPaint>(
+        find.byKey(const Key('cerah_logo_vector_paint')),
+      );
+      return paintWidget.painter! as CerahLogoPainter;
+    }
+
+    expect(readPainter().progress, equals(0.0));
+    expect(readPainter().hoverProgress, equals(0.0));
+
+    // Simulasikan hover di Desktop -> hoverProgress bloom ke 1.0 tanpa timeout pumpAndSettle
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+
+    await gesture.moveTo(tester.getCenter(find.byKey(const Key('test_luminous_logo'))));
+    await tester.pumpAndSettle();
+    expect(readPainter().hoverProgress, equals(1.0));
+
+    // Toggle ke Dark Mode (Bulan dengan halo biru-es) -> settle bersih tanpa timeout
+    await tester.tap(find.byKey(const Key('test_luminous_logo')));
+    await tester.pumpAndSettle();
+    expect(readPainter().progress, equals(1.0));
+    expect(readPainter().isDarkSurface, isTrue);
+
+    // Keluar hover -> hoverProgress kembali 0.0
+    await gesture.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    expect(readPainter().hoverProgress, equals(0.0));
+
+    // Unmount bersih tanpa ticker leak
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }

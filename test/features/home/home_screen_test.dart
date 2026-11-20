@@ -90,7 +90,7 @@ void main() {
     // Tap Scan Struk menavigasi ke ReceiptScannerScreen
     await tester.tap(find.byKey(const Key('btn_scan_qris')));
     await tester.pumpAndSettle();
-    expect(find.text('Scan Struk & Bukti Transfer'), findsOneWidget);
+    expect(find.text('Pindai Struk'), findsOneWidget);
 
     await db.close();
   });

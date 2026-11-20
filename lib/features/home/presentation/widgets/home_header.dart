@@ -11,6 +11,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/cerah_logo_theme_switch.dart';
 import '../../../analytics/presentation/analytics_dashboard_screen.dart';
 import '../../../cycle_settings/presentation/cycle_settings_screen.dart';
+import '../../../qris/presentation/my_qris_sheet.dart';
 
 class HomeHeader extends ConsumerWidget {
   const HomeHeader({super.key});
@@ -76,6 +77,22 @@ class HomeHeader extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 8),
+            IconButton(
+              key: const Key('btn_my_qris'),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => showMyQrisSheet(context),
+              tooltip: strings.myQrisTooltip,
+              style: IconButton.styleFrom(
+                backgroundColor: palette.surfaceCard,
+                foregroundColor: palette.textPrimary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  side: BorderSide(color: palette.surfaceBorder),
+                ),
+              ),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 20),
+            ),
+            const SizedBox(width: 6),
             IconButton(
               key: const Key('btn_analytics_dashboard'),
               visualDensity: VisualDensity.compact,

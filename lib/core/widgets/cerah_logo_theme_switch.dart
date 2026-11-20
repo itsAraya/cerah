@@ -23,8 +23,9 @@ class CerahLogoThemeSwitch extends StatefulWidget {
 }
 
 class _CerahLogoThemeSwitchState extends State<CerahLogoThemeSwitch>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _controller;
+  late final AnimationController _hoverController;
   bool _hasInitializedBrightness = false;
   bool _lastIsDark = false;
   bool? _pendingToggleTargetIsDark;
@@ -35,6 +36,10 @@ class _CerahLogoThemeSwitchState extends State<CerahLogoThemeSwitch>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 550),
+    );
+    _hoverController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
     );
   }
 
@@ -79,6 +84,7 @@ class _CerahLogoThemeSwitchState extends State<CerahLogoThemeSwitch>
   @override
   void dispose() {
     _controller.dispose();
+    _hoverController.dispose();
     super.dispose();
   }
 
@@ -101,6 +107,8 @@ class _CerahLogoThemeSwitchState extends State<CerahLogoThemeSwitch>
 
     final logoWidget = MouseRegion(
       cursor: SystemMouseCursors.click,
+      onEnter: (_) => _hoverController.forward(),
+      onExit: (_) => _hoverController.reverse(),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _handleTap,
@@ -108,13 +116,16 @@ class _CerahLogoThemeSwitchState extends State<CerahLogoThemeSwitch>
           width: widget.size,
           height: widget.size,
           child: AnimatedBuilder(
-            animation: _controller,
+            animation: Listenable.merge([_controller, _hoverController]),
             builder: (context, _) {
               return CustomPaint(
                 key: const Key('cerah_logo_vector_paint'),
                 size: Size.square(widget.size),
                 painter: CerahLogoPainter(
                   progress: _controller.value,
+                  hoverProgress: Curves.easeOutCubic.transform(
+                    _hoverController.value,
+                  ),
                   isDarkSurface: isDark,
                 ),
               );
@@ -198,12 +209,16 @@ class _RenderCloudBaselineBox extends RenderProxyBox {
 }
 
 class CerahLogoPainter extends CustomPainter {
-  /// 0.0 = Mode Terang (Matahari muncul penuh), 1.0 = Mode Gelap (Bulan sabit muncul penuh).
+  /// 0.0 = Mode Terang (Matahari muncul penuh), 1.0 = Mode Gelap (Bulan muncul penuh).
   final double progress;
+
+  /// 0.0..1.0 efek hover bloom halus (one-shot di Desktop, tanpa repeat loop).
+  final double hoverProgress;
   final bool isDarkSurface;
 
   const CerahLogoPainter({
     required this.progress,
+    this.hoverProgress = 0.0,
     required this.isDarkSurface,
   });
 
@@ -215,11 +230,12 @@ class CerahLogoPainter extends CustomPainter {
     final h = size.height;
 
     // =========================================================================
-    // 1. LAPISAN BELAKANG: MATAHARI (0.0..0.5) <-> BULAN BULAT BERKAWAH (0.5..1.0)
+    // 0. LAPISAN PALING BELAKANG: LUMINOUS HALO RING + BENDA LANGIT
+    //    (Matahari 0.0..0.5 <-> Bulan Bulat Berkawah 0.5..1.0)
     // =========================================================================
-    // Posisi sedikit direndahkan agar menempel serasi di balik lekukan kiri-atas awan
     final emergedCenter = Offset(w * 0.29, h * 0.43);
     final tuckedCenter = Offset(w * 0.52, h * 0.64);
+    final hoverBoost = hoverProgress.clamp(0.0, 1.0);
 
     if (progress < 0.55) {
       final sunT = (progress / 0.5).clamp(0.0, 1.0);
@@ -227,7 +243,54 @@ class CerahLogoPainter extends CustomPainter {
       final sunCenter = Offset.lerp(emergedCenter, tuckedCenter, easedSunT)!;
       final sunScale = 1.0 - (0.62 * easedSunT);
       final sunRadius = w * 0.165 * sunScale;
+      final haloOpacity = (1.0 - easedSunT).clamp(0.0, 1.0);
       final rayOpacity = (1.0 - sunT * 1.4).clamp(0.0, 1.0);
+
+      // Lapisan 0A + 0B: Outer Soft Glow & Concentric Halo Ring Matahari (Emas-Amber)
+      if (haloOpacity > 0.01) {
+        final glowRadius = sunRadius * (2.25 + 0.18 * hoverBoost);
+        final glowRect = Rect.fromCircle(center: sunCenter, radius: glowRadius);
+        final intensity = (1.0 + 0.22 * hoverBoost) * haloOpacity;
+
+        final outerGlowPaint = Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xFFF59E0B)
+                  .withValues(alpha: (0.42 * intensity).clamp(0.0, 1.0)),
+              const Color(0xFFFBBF24)
+                  .withValues(alpha: (0.24 * intensity).clamp(0.0, 1.0)),
+              const Color(0xFFFBBF24).withValues(alpha: 0.0),
+            ],
+            stops: const [0.22, 0.58, 1.0],
+          ).createShader(glowRect);
+        canvas.drawCircle(sunCenter, glowRadius, outerGlowPaint);
+
+        // Cincin cahaya konsentris dalam (tegas & hangat di atas #F4F9FD)
+        final innerRingPaint = Paint()
+          ..color = const Color(0xFFF59E0B)
+              .withValues(alpha: (0.44 * intensity).clamp(0.0, 1.0))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(1.0, w * 0.032 * sunScale)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6);
+        canvas.drawCircle(
+          sunCenter,
+          sunRadius * (1.42 + 0.08 * hoverBoost),
+          innerRingPaint,
+        );
+
+        // Cincin cahaya konsentris luar (pendar halus meluas)
+        final outerRingPaint = Paint()
+          ..color = const Color(0xFFFBBF24)
+              .withValues(alpha: (0.30 * intensity).clamp(0.0, 1.0))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(0.85, w * 0.024 * sunScale)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.4);
+        canvas.drawCircle(
+          sunCenter,
+          sunRadius * (1.80 + 0.12 * hoverBoost),
+          outerRingPaint,
+        );
+      }
 
       // Garis sinar matahari di belakang awan
       if (rayOpacity > 0.01) {
@@ -270,26 +333,64 @@ class CerahLogoPainter extends CustomPainter {
       final moonCenter = Offset.lerp(tuckedCenter, emergedCenter, easedMoonT)!;
       final moonScale = 0.38 + (0.62 * easedMoonT);
       final moonRadius = w * 0.18 * moonScale;
+      final haloOpacity = easedMoonT.clamp(0.0, 1.0);
 
-      canvas.save();
+      // Lapisan 0A + 0B: Outer Soft Glow & Concentric Halo Ring Bulan (Biru-Es + Inti Hangat)
+      if (haloOpacity > 0.01) {
+        final glowRadius = moonRadius * (2.20 + 0.20 * hoverBoost);
+        final glowRect = Rect.fromCircle(center: moonCenter, radius: glowRadius);
+        final intensity = (1.0 + 0.25 * hoverBoost) * haloOpacity;
 
-      // Pendaran cahaya bulan lembut di belakang bola bulan
-      if (moonT > 0.1) {
+        final moonGlowPaint = Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xFFFDE68A)
+                  .withValues(alpha: (0.28 * intensity).clamp(0.0, 1.0)),
+              const Color(0xFF7DD3FC)
+                  .withValues(alpha: (0.34 * intensity).clamp(0.0, 1.0)),
+              const Color(0xFFBAE6FD)
+                  .withValues(alpha: (0.14 * intensity).clamp(0.0, 1.0)),
+              const Color(0xFF7DD3FC).withValues(alpha: 0.0),
+            ],
+            stops: const [0.18, 0.46, 0.74, 1.0],
+          ).createShader(glowRect);
+        canvas.drawCircle(moonCenter, glowRadius, moonGlowPaint);
+
+        // Cincin cahaya bulan dalam (perak biru-es elegan)
+        final moonInnerRingPaint = Paint()
+          ..color = const Color(0xFFBAE6FD)
+              .withValues(alpha: (0.46 * intensity).clamp(0.0, 1.0))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(1.0, w * 0.030 * moonScale)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.7);
         canvas.drawCircle(
           moonCenter,
-          moonRadius * 1.24,
-          Paint()
-            ..color = const Color(0xFFBAE6FD)
-                .withValues(alpha: 0.22 * easedMoonT),
+          moonRadius * (1.36 + 0.08 * hoverBoost),
+          moonInnerRingPaint,
+        );
+
+        // Cincin cahaya bulan luar (halo biru langit lembut)
+        final moonOuterRingPaint = Paint()
+          ..color = const Color(0xFF7DD3FC)
+              .withValues(alpha: (0.30 * intensity).clamp(0.0, 1.0))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(0.85, w * 0.022 * moonScale)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6);
+        canvas.drawCircle(
+          moonCenter,
+          moonRadius * (1.72 + 0.12 * hoverBoost),
+          moonOuterRingPaint,
         );
       }
+
+      canvas.save();
 
       // Clip seluruh detail bulan (shading + kawah) di dalam bentuk bulan bulat penuh
       final moonClip = Path()
         ..addOval(Rect.fromCircle(center: moonCenter, radius: moonRadius));
       canvas.clipPath(moonClip);
 
-      // Dasar bulan bulat penuh warna perak-putih lembut seperti gambar referensi
+      // Dasar bulan bulat penuh warna perak-putih lembut
       final moonRect = Rect.fromCircle(center: moonCenter, radius: moonRadius);
       final moonBasePaint = Paint()
         ..shader = const RadialGradient(
@@ -324,13 +425,19 @@ class CerahLogoPainter extends CustomPainter {
         Paint()..color = const Color(0xFF94A3B8).withValues(alpha: 0.45),
       );
 
-      // Detail lubang/kawah bulan yang terlihat jelas di bagian kiri-atas bulan
+      // Detail kawah bulan
       final craterRimPaint = Paint()..color = const Color(0xFF94A3B8);
       final craterFillPaint = Paint()..color = const Color(0xFFCBD5E1);
       final craterDarkPaint = Paint()
         ..color = const Color(0xFF94A3B8).withValues(alpha: 0.65);
 
-      void drawCrater(double dx, double dy, double rx, double ry, {bool dark = false}) {
+      void drawCrater(
+        double dx,
+        double dy,
+        double rx,
+        double ry, {
+        bool dark = false,
+      }) {
         final cCenter = Offset(
           moonCenter.dx + moonRadius * dx,
           moonCenter.dy + moonRadius * dy,
@@ -349,17 +456,11 @@ class CerahLogoPainter extends CustomPainter {
         canvas.drawOval(innerRect, craterFillPaint);
       }
 
-      // Kawah utama atas (seperti referensi gambar)
       drawCrater(-0.22, -0.52, 0.26, 0.17);
-      // Kawah kecil kanan atas
       drawCrater(0.46, -0.44, 0.14, 0.12, dark: true);
-      // Kawah sedang kiri-tengah
       drawCrater(-0.48, -0.06, 0.16, 0.15);
-      // Kawah kecil tengah-atas
       drawCrater(0.08, -0.14, 0.11, 0.11);
-      // Kawah mikro kiri-bawah
       drawCrater(-0.24, 0.30, 0.13, 0.12, dark: true);
-      // Kawah mikro kanan-tengah
       drawCrater(0.42, 0.08, 0.10, 0.10);
 
       canvas.restore();
@@ -390,7 +491,6 @@ class CerahLogoPainter extends CustomPainter {
         ),
       );
 
-    // Clip datar pada alas bawah awan agar flat bottom rapi
     final flatBottomMask = Path()
       ..addRect(Rect.fromLTRB(0, 0, w, cloudBottom));
     final cloudPath = Path.combine(
@@ -399,7 +499,6 @@ class CerahLogoPainter extends CustomPainter {
       flatBottomMask,
     );
 
-    // Bayangan tipis lembut di bawah awan agar tegas di Light & Dark Mode
     canvas.drawPath(
       cloudPath.shift(Offset(0, h * 0.028)),
       Paint()
@@ -408,7 +507,6 @@ class CerahLogoPainter extends CustomPainter {
             : const Color(0xFFBAE6FD).withValues(alpha: 0.65),
     );
 
-    // Tubuh awan putih bersih
     canvas.drawPath(
       cloudPath,
       Paint()
@@ -416,7 +514,6 @@ class CerahLogoPainter extends CustomPainter {
         ..style = PaintingStyle.fill,
     );
 
-    // Outline hairline halus di Light Mode agar awan tidak menyatu pudar dengan #F4F9FD
     if (!isDarkSurface) {
       canvas.drawPath(
         cloudPath,
@@ -466,6 +563,7 @@ class CerahLogoPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CerahLogoPainter oldDelegate) {
     return oldDelegate.progress != progress ||
+        oldDelegate.hoverProgress != hoverProgress ||
         oldDelegate.isDarkSurface != isDarkSurface;
   }
 }

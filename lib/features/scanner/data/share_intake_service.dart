@@ -2,9 +2,9 @@ import 'dart:io' show File, Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import '../domain/receipt_ocr_parser.dart';
+import 'receipt_ocr_service.dart';
 
 /// Callback ekstraksi teks dari path file gambar untuk mendukung dependency injection
 /// pada unit test & widget test tanpa bergantung pada plugin native ML Kit di Desktop/VM test.
@@ -169,8 +169,14 @@ class ShareIntakeService {
     if (payload.isImage) {
       final imagePath = payload.imagePath!.trim();
       try {
-        final rawText = await _extractTextFromImageFile(imagePath);
-        return ReceiptOcrParser.parse(rawText);
+        if (customImageTextExtractor != null) {
+          final rawText = await customImageTextExtractor!(imagePath);
+          return ReceiptOcrParser.parse(rawText);
+        }
+        if (!kIsWeb && Platform.isAndroid) {
+          return await ReceiptOcrService.recognizeAndParseImageFile(imagePath);
+        }
+        return const ReceiptOcrResult();
       } finally {
         _deleteTemporarySharedFile(imagePath);
       }
@@ -179,27 +185,6 @@ class ShareIntakeService {
     throw const ShareIntakeException(
       'Format data yang dibagikan tidak didukung.',
     );
-  }
-
-  Future<String> _extractTextFromImageFile(String imagePath) async {
-    if (customImageTextExtractor != null) {
-      return customImageTextExtractor!(imagePath);
-    }
-
-    if (!kIsWeb && Platform.isAndroid) {
-      final inputImage = InputImage.fromFilePath(imagePath);
-      final textRecognizer = TextRecognizer(
-        script: TextRecognitionScript.latin,
-      );
-      try {
-        final recognized = await textRecognizer.processImage(inputImage);
-        return recognized.text;
-      } finally {
-        await textRecognizer.close();
-      }
-    }
-
-    return '';
   }
 
   void _deleteTemporarySharedFile(String imagePath) {

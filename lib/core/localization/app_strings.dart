@@ -639,7 +639,7 @@ class AppStrings {
   // RECEIPT SCANNER SCREEN
   // ===========================================================================
   String get scannerScreenTitle =>
-      isEn ? 'Scan Receipt & Transfer Proof' : 'Scan Struk & Bukti Transfer';
+      isEn ? 'Scan Receipt' : 'Pindai Struk';
   String get privacyBannerTitle =>
       isEn ? '100% On-Device & Privacy Protected' : '100% On-Device & Privasi Terjaga';
   String get privacyBannerSubtitle => isEn
@@ -690,7 +690,23 @@ class AppStrings {
   String get defaultAutoAccountLabel =>
       isEn ? 'Default Account (Auto)' : 'Akun Default (Otomatis)';
   String get proceedToQuickAddButton =>
-      isEn ? 'Proceed to Record Transaction' : 'Lanjut ke Catat Transaksi';
+      isEn ? 'Proceed to Record Transaction' : 'Lanjut Catat Transaksi';
+  String get ocrOtherAmountsLabel =>
+      isEn ? 'Other detected amounts (tap to use):' : 'Nominal lain terdeteksi (ketuk untuk pilih):';
+  String get ocrTransactionTypeLabel =>
+      isEn ? 'Transaction Type' : 'Jenis Transaksi';
+  String get ocrPaymentAccountLabel =>
+      isEn ? 'Payment Account' : 'Akun Pembayaran';
+  String ocrDetectedPaymentBadge(String source) =>
+      isEn ? 'Detected: $source' : 'Terdeteksi: $source';
+  String get ocrEditAmountHint => isEn ? '0' : '0';
+  String get ocrEditMerchantHint =>
+      isEn ? 'Store name or recipient' : 'Nama toko atau penerima';
+  String get sampleAlfamartLabel => isEn ? 'Alfamart Thermal' : 'Struk Alfamart';
+  String get sampleMechinLabel =>
+      isEn ? 'Petshop Discount' : 'Struk Petshop (Diskon)';
+  String get sampleShopeePayLabel =>
+      isEn ? 'ShopeePay Transfer' : 'Transfer ShopeePay';
 
   // ===========================================================================
   // MULTI-PERSON RECEIVABLE & SMART SPLIT BILL (TIKET 3.7)
@@ -984,6 +1000,44 @@ class AppStrings {
   String get whitelistSavedSnackbar => isEn
       ? 'Whitelist updated.'
       : 'Daftar whitelist diperbarui.';
+
+  // ===========================================================================
+  // MY QRIS (QRIS SAYA)
+  // ===========================================================================
+  String get myQrisTitle => isEn ? 'My QRIS' : 'QRIS Saya';
+  String get myQrisTooltip => isEn ? 'Show My QRIS' : 'Tampilkan QRIS Saya';
+  String get myQrisSettingsSubtitle => isEn
+      ? 'Show, share, download, or replace your QRIS image offline'
+      : 'Tampilkan, bagikan, simpan, atau ganti gambar QRIS secara offline';
+  String get showMyQrisButton => isEn ? 'Show My QRIS' : 'Tampilkan QRIS Saya';
+  String get shareQrisButton => isEn ? 'Share QRIS' : 'Bagikan QRIS';
+  String get downloadQrisButton => isEn ? 'Download' : 'Simpan';
+  String get changeQrisButton => isEn ? 'Change QRIS' : 'Ganti QRIS';
+  String get restoreDefaultQrisButton =>
+      isEn ? 'Restore Default' : 'Kembalikan ke Bawaan';
+  String get qrisScanHelperText => isEn
+      ? 'Ask your friend to scan this QRIS directly or tap Share to send via WhatsApp.'
+      : 'Minta teman memindai QRIS ini langsung atau ketuk Bagikan untuk kirim ke WhatsApp.';
+  String qrisBillHeader(String title, String? formattedAmount) {
+    final prefix = isEn ? 'Bill' : 'Tagihan';
+    if (formattedAmount != null && formattedAmount.isNotEmpty) {
+      return '$prefix: $title • $formattedAmount';
+    }
+    return '$prefix: $title';
+  }
+
+  String qrisDownloadedSnackbar(String destination) => isEn
+      ? 'QRIS saved to $destination'
+      : 'QRIS berhasil disimpan ke $destination';
+  String get qrisUpdatedSnackbar =>
+      isEn ? 'Custom QRIS updated!' : 'Gambar QRIS berhasil diganti!';
+  String get qrisRestoredSnackbar => isEn
+      ? 'Restored default QRIS image.'
+      : 'QRIS dikembalikan ke gambar bawaan.';
+  String qrisActionFailedSnackbar(Object error) =>
+      isEn ? 'Action failed: $error' : 'Gagal memproses QRIS: $error';
+  String get qrisCustomBadge => isEn ? 'Custom Image' : 'Gambar Kustom';
+  String get qrisDefaultBadge => isEn ? 'Default QRIS' : 'QRIS Bawaan';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

@@ -12,6 +12,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/cerah_snackbar.dart';
+import '../../../qris/presentation/my_qris_sheet.dart';
 import '../split_bill_screen.dart';
 import '../utils/pocket_ui_helpers.dart';
 import 'pocket_form_bottom_sheet.dart';
@@ -489,20 +490,76 @@ class ReceivableDetailSheet extends ConsumerWidget {
                     top: false,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 50,
-                        child: FilledButton.icon(
-                          key: const Key('btn_copy_split_summary'),
-                          onPressed: () => _copyBillSummary(
-                            context,
-                            currentPocket: currentPocket,
-                            participants: participants,
-                            strings: strings,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 50,
+                              child: FilledButton.tonalIcon(
+                                key: const Key(
+                                  'btn_show_my_qris_from_receivable',
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: palette.softContainer,
+                                  foregroundColor: palette.softContainerText,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 12,
+                                  ),
+                                ),
+                                onPressed: () {
+                                  final summaryText = buildWhatsAppBillSummary(
+                                    pocket: currentPocket,
+                                    participants: participants,
+                                    strings: strings,
+                                  );
+                                  showMyQrisSheet(
+                                    context,
+                                    billTitle: currentPocket.name,
+                                    billAmount: currentPocket.allocatedAmount,
+                                    shareCaption: summaryText,
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.qr_code_2_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  strings.showMyQrisButton,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
                           ),
-                          icon: const Icon(Icons.copy_rounded, size: 18),
-                          label: Text(strings.copyBillSummaryButton),
-                        ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SizedBox(
+                              height: 50,
+                              child: FilledButton.icon(
+                                key: const Key('btn_copy_split_summary'),
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 12,
+                                  ),
+                                ),
+                                onPressed: () => _copyBillSummary(
+                                  context,
+                                  currentPocket: currentPocket,
+                                  participants: participants,
+                                  strings: strings,
+                                ),
+                                icon: const Icon(Icons.copy_rounded, size: 18),
+                                label: Text(
+                                  strings.copyBillSummaryButton,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

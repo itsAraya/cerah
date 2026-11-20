@@ -3,3 +3,7 @@
 -keep class com.google.android.gms.** { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
+
+# ONNX Runtime Android rules for R8 / ProGuard (PaddleOCR offline)
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**

@@ -1,3 +1,8 @@
+import 'dart:io';
+import 'dart:ui' show Rect;
+
+import 'package:cerah/features/scanner/data/ocr_engine.dart';
+import 'package:cerah/features/scanner/data/receipt_ocr_service.dart';
 import 'package:cerah/features/scanner/domain/receipt_ocr_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -196,5 +201,339 @@ TERIMA KASIH SEMOGA LEKAS SEMBUH
         expect(fadedResult.merchantOrNote, equals('Apotek Sehat Sentosa'));
       },
     );
+
+    test(
+      '8. Kasus Nyata #1 — Bukti Transfer ShopeePay: memilih Rp100.000, penerima ILHAM ADITYA PRATAMA (bukan Transfer From), payment hint ShopeePay',
+      () {
+        const shopeePayText = '''
+Successful
+Transfer From ARYA *******
+Transfer To ILHAM ADITYA PRATAMA
+Bank Mandiri: 1140032530217
+Source of Fund ShopeePay Balance
+Total Amount To Pay Rp100.000
+Admin Fee Rp2.500 Free
+Order SN 2611209988776655
+Completed Time 20-11-2026 14:30
+''';
+
+        final result = ReceiptOcrParser.parse(shopeePayText);
+
+        expect(result.amount, equals(100000));
+        expect(result.merchantOrNote, isNotNull);
+        expect(
+          result.merchantOrNote!.toUpperCase(),
+          contains('ILHAM ADITYA PRATAMA'),
+        );
+        expect(
+          result.merchantOrNote!.toLowerCase(),
+          isNot(contains('transfer from')),
+        );
+        expect(result.detectedPaymentSource, equals('ShopeePay'));
+      },
+    );
+
+    test(
+      '9. Kasus Nyata #2 — Struk Thermal Alfamart: memilih Total Belanja 11,400 (bukan Total Item 12,200), merchant ALFAMART TIYASAN SLEMAN (bukan Disc.), hint ShopeePay',
+      () {
+        const alfamartText = '''
+ALFAMART TIYASAN SLEMAN
+PT SUMBER ALFARIA TRIJAYA TBK
+JL. TIYASAN NO 12 SLEMAN
+--------------------------------
+AQUA 600ML           1    4,000
+ROTI COKLAT          1    8,200
+Disc.                     -800
+--------------------------------
+Total Item 2             12,200
+Total Disc.                 800
+Total Belanja            11,400
+CPM QRIS Shopeepay       11,400
+Kembalian                     0
+DPP: 10,991 PPN: 1,299
+''';
+
+        final result = ReceiptOcrParser.parse(alfamartText);
+
+        expect(result.amount, equals(11400));
+        expect(result.merchantOrNote, isNotNull);
+        expect(
+          result.merchantOrNote!.toUpperCase(),
+          equals('ALFAMART TIYASAN SLEMAN'),
+        );
+        expect(result.merchantOrNote!.toLowerCase(), isNot(contains('disc')));
+        expect(result.detectedPaymentSource, equals('ShopeePay'));
+      },
+    );
+
+    test(
+      '10. Kasus Nyata #3 — Struk Thermal Mechin Petshop (Diskon Member): memilih Grand Total Rp 29.450 (WAJIB bukan Subtotal 31.000), merchant MECHIN PETSHOP 4, hint Kartu Debit',
+      () {
+        const mechinText = '''
+MECHIN PETSHOP 4
+JL. KALIURANG KM 7 SLEMAN
+TELP 081234567890
+SALE TIME 20/11/2026 13:15
+CASHIER: DINA
+--------------------------------
+CAT CHOIZE KITTEN TUNA 1KG 31.000
+Subtotal 31.000
+Disc% Member -1.550
+Grand Total Rp 29.450
+Kartu Debit Rp 29.450
+''';
+
+        final result = ReceiptOcrParser.parse(mechinText);
+
+        expect(result.amount, equals(29450));
+        expect(result.merchantOrNote, isNotNull);
+        expect(
+          result.merchantOrNote!.toUpperCase(),
+          equals('MECHIN PETSHOP 4'),
+        );
+        expect(result.detectedPaymentSource, equals('Kartu Debit'));
+        // Menyimpan kandidat alternatif termasuk 29.450 & 31.000 untuk 1-tap picker
+        expect(result.candidateAmounts, containsAll([29450, 31000]));
+        expect(result.candidateAmounts.first, equals(29450));
+      },
+    );
+
+    test(
+      '11. Spatial Row-Aware Reconstruction menggabungkan kolom kiri & kanan 2-kolom berdasarkan boundingBox ke 1 baris visual utuh',
+      () {
+        // Simulasi output ML Kit yang memecah kolom kiri & kolom kanan ke blok terpisah
+        const scrambledBoxes = [
+          // Blok kolom kiri
+          OcrTextLineBox(
+            text: 'Transfer To',
+            left: 20,
+            top: 100,
+            right: 160,
+            bottom: 124,
+          ),
+          OcrTextLineBox(
+            text: 'Source of Fund',
+            left: 20,
+            top: 150,
+            right: 180,
+            bottom: 174,
+          ),
+          OcrTextLineBox(
+            text: 'Total Amount To Pay',
+            left: 20,
+            top: 200,
+            right: 210,
+            bottom: 224,
+          ),
+          OcrTextLineBox(
+            text: 'Admin Fee',
+            left: 20,
+            top: 250,
+            right: 140,
+            bottom: 274,
+          ),
+          // Blok kolom kanan (sedikit bergeser vertikal dalam toleransi 0.6 * 24 = 14.4px)
+          OcrTextLineBox(
+            text: 'ILHAM ADITYA PRATAMA',
+            left: 260,
+            top: 104,
+            right: 520,
+            bottom: 128,
+          ),
+          OcrTextLineBox(
+            text: 'ShopeePay Balance',
+            left: 280,
+            top: 148,
+            right: 520,
+            bottom: 172,
+          ),
+          OcrTextLineBox(
+            text: 'Rp100.000',
+            left: 360,
+            top: 203,
+            right: 520,
+            bottom: 227,
+          ),
+          OcrTextLineBox(
+            text: 'Rp2.500 Free',
+            left: 340,
+            top: 251,
+            right: 520,
+            bottom: 275,
+          ),
+        ];
+
+        final reconstructed =
+            ReceiptOcrService.reconstructVisualRows(scrambledBoxes);
+        expect(
+          reconstructed,
+          equals(
+            'Transfer To ILHAM ADITYA PRATAMA\n'
+            'Source of Fund ShopeePay Balance\n'
+            'Total Amount To Pay Rp100.000\n'
+            'Admin Fee Rp2.500 Free',
+          ),
+        );
+
+        final parsed = ReceiptOcrParser.parse(reconstructed);
+        expect(parsed.amount, equals(100000));
+        expect(
+          parsed.merchantOrNote!.toUpperCase(),
+          equals('ILHAM ADITYA PRATAMA'),
+        );
+        expect(parsed.detectedPaymentSource, equals('ShopeePay'));
+      },
+    );
+
+    test(
+      '12. FallbackOcrEngine otomatis beralih ke mesin cadangan saat primary tidak tersedia atau gagal inferensi',
+      () async {
+        final fallbackLines = [
+          const OcrTextLine(
+            text: 'ALFAMART TIYASAN SLEMAN',
+            boundingBox: Rect.fromLTRB(10, 10, 260, 34),
+          ),
+          const OcrTextLine(
+            text: 'Total Belanja',
+            boundingBox: Rect.fromLTRB(10, 80, 140, 104),
+          ),
+          const OcrTextLine(
+            text: '11,400',
+            boundingBox: Rect.fromLTRB(200, 82, 260, 106),
+          ),
+        ];
+
+        // Kasus A: Primary tidak tersedia (misal file .onnx belum dibundel)
+        final unavailableFallback = FallbackOcrEngine(
+          primary: _StubOcrEngine(available: false, lines: const []),
+          fallback: _StubOcrEngine(available: true, lines: fallbackLines),
+        );
+        final resA = await unavailableFallback.recognizeLines('/tmp/dummy.jpg');
+        expect(resA.length, equals(3));
+
+        // Kasus B: Primary tersedia tetapi melempar exception saat inferensi
+        final throwingFallback = FallbackOcrEngine(
+          primary: _StubOcrEngine(
+            available: true,
+            shouldThrow: true,
+            lines: const [],
+          ),
+          fallback: _StubOcrEngine(available: true, lines: fallbackLines),
+        );
+        final resB = await throwingFallback.recognizeLines('/tmp/dummy.jpg');
+        expect(resB.length, equals(3));
+
+        // Kasus C: PaddleOnnxOcrEngine pada non-Android mengembalikan false & empty list
+        final desktopPaddle = PaddleOnnxOcrEngine(debugIsAndroidOverride: false);
+        expect(await desktopPaddle.isAvailable(), isFalse);
+        expect(await desktopPaddle.recognizeLines('/tmp/dummy.jpg'), isEmpty);
+      },
+    );
+
+    test(
+      '13. Strategi Dual-Pass menjalankan Pass 2 jika skor Pass 1 < 4, memilih skor tertinggi, dan WAJIB menghapus file cache temporer di finally',
+      () async {
+        final tempDir =
+            Directory.systemTemp.createTempSync('cerah_dual_pass_');
+        addTearDown(() {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+
+        final originalFile = File('${tempDir.path}/orig.png')
+          ..writeAsBytesSync([1, 2, 3]);
+        final prepFile = File('${tempDir.path}/cerah_ocr_prep_1.png')
+          ..writeAsBytesSync([4, 5, 6]);
+
+        final visitedPaths = <String>[];
+        final dualPassEngine = _PathAwareStubOcrEngine((path) async {
+          visitedPaths.add(path);
+          if (path == prepFile.path) {
+            // Pass 1 hanya terbaca merchant (skor = 1 < 4) -> wajib memicu Pass 2
+            return const [
+              OcrTextLine(
+                text: 'ALFAMART TIYASAN SLEMAN',
+                boundingBox: Rect.fromLTRB(10, 10, 260, 34),
+              ),
+            ];
+          }
+          // Pass 2 (gambar asli) terbaca lengkap (amount + merchant + paymentSource = skor 4)
+          return const [
+            OcrTextLine(
+              text: 'ALFAMART TIYASAN SLEMAN',
+              boundingBox: Rect.fromLTRB(10, 10, 260, 34),
+            ),
+            OcrTextLine(
+              text: 'Total Belanja',
+              boundingBox: Rect.fromLTRB(10, 80, 140, 104),
+            ),
+            OcrTextLine(
+              text: '11,400',
+              boundingBox: Rect.fromLTRB(200, 82, 260, 106),
+            ),
+            OcrTextLine(
+              text: 'CPM QRIS Shopeepay 11,400',
+              boundingBox: Rect.fromLTRB(10, 120, 260, 144),
+            ),
+          ];
+        });
+
+        final best = await ReceiptOcrService.recognizeAndParseImageFile(
+          originalFile.path,
+          engine: dualPassEngine,
+          customPreprocessor: (_) async => prepFile,
+        );
+
+        expect(visitedPaths, equals([prepFile.path, originalFile.path]));
+        expect(best.amount, equals(11400));
+        expect(best.merchantOrNote!.toUpperCase(), equals('ALFAMART TIYASAN SLEMAN'));
+        expect(best.detectedPaymentSource, equals('ShopeePay'));
+        // File temporer hasil pre-processing wajib sudah dihapus di blok finally
+        expect(prepFile.existsSync(), isFalse);
+      },
+    );
   });
+}
+
+class _StubOcrEngine implements OcrEngine {
+  final bool available;
+  final bool shouldThrow;
+  final List<OcrTextLine> lines;
+
+  const _StubOcrEngine({
+    required this.available,
+    required this.lines,
+    this.shouldThrow = false,
+  });
+
+  @override
+  String get engineName => 'StubOcr';
+
+  @override
+  Future<bool> isAvailable() async => available;
+
+  @override
+  Future<List<OcrTextLine>> recognizeLines(String imagePath) async {
+    if (shouldThrow) {
+      throw StateError('Simulated inference crash');
+    }
+    return lines;
+  }
+}
+
+class _PathAwareStubOcrEngine implements OcrEngine {
+  final Future<List<OcrTextLine>> Function(String imagePath) handler;
+
+  const _PathAwareStubOcrEngine(this.handler);
+
+  @override
+  String get engineName => 'PathAwareStub';
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<List<OcrTextLine>> recognizeLines(String imagePath) =>
+      handler(imagePath);
 }

@@ -2,12 +2,15 @@ package com.example.cerah
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,11 +19,15 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val SHARE_CHANNEL = "com.cerah.app/share_intake"
         private const val NOTIFICATION_CHANNEL = "com.cerah.app/notification_listener"
+        private const val MEDIA_STORE_CHANNEL = "com.cerah.app/media_store"
+        private const val PADDLE_OCR_CHANNEL = "com.cerah.app/paddle_ocr"
         private const val SHARED_FILE_PREFIX = "shared_receipt_"
         private const val ORPHAN_FILE_MAX_AGE_MS = 5 * 60 * 1000L // 5 menit
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 4101
@@ -28,6 +35,10 @@ class MainActivity : FlutterActivity() {
 
     private var shareChannel: MethodChannel? = null
     private var notificationChannel: MethodChannel? = null
+    private var mediaStoreChannel: MethodChannel? = null
+    private var paddleOcrChannel: MethodChannel? = null
+    private var paddleOcrRunner: PaddleOnnxOcrRunner? = null
+    private var ocrExecutor: ExecutorService? = null
 
     private var pendingSharedPayload: Map<String, String>? = null
     private var pendingDetectedTransaction: Map<String, Any?>? = null
@@ -92,6 +103,63 @@ class MainActivity : FlutterActivity() {
             }
         }
         notificationChannel = nChannel
+
+        val mChannel = MethodChannel(messenger, MEDIA_STORE_CHANNEL)
+        mChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "saveImageToGallery" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val fileName = call.argument<String>("fileName") ?: "Cerah_QRIS.png"
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.error("INVALID_ARGS", "Data gambar kosong.", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val savedLocation = saveImageToGallery(bytes, fileName)
+                        result.success(savedLocation)
+                    } catch (_: Exception) {
+                        result.error("SAVE_FAILED", "Gagal menyimpan gambar ke Galeri.", null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+        mediaStoreChannel = mChannel
+
+        val runner = paddleOcrRunner ?: PaddleOnnxOcrRunner(applicationContext).also {
+            paddleOcrRunner = it
+        }
+        val executor = ocrExecutor ?: Executors.newSingleThreadExecutor().also {
+            ocrExecutor = it
+        }
+
+        val pChannel = MethodChannel(messenger, PADDLE_OCR_CHANNEL)
+        pChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isAvailable" -> {
+                    result.success(runner.isAvailable())
+                }
+                "recognizeLines" -> {
+                    val imagePath = call.argument<String>("imagePath")
+                    if (imagePath.isNullOrBlank()) {
+                        result.success(emptyList<Map<String, Any>>())
+                        return@setMethodCallHandler
+                    }
+                    executor.execute {
+                        try {
+                            val lines = runner.recognizeLines(imagePath)
+                            runOnUiThread { result.success(lines) }
+                        } catch (_: Exception) {
+                            runOnUiThread {
+                                result.error("OCR_FAILED", "Gagal menjalankan inferensi OCR lokal.", null)
+                            }
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+        paddleOcrChannel = pChannel
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -120,8 +188,70 @@ class MainActivity : FlutterActivity() {
         shareChannel = null
         notificationChannel?.setMethodCallHandler(null)
         notificationChannel = null
+        mediaStoreChannel?.setMethodCallHandler(null)
+        mediaStoreChannel = null
+        paddleOcrChannel?.setMethodCallHandler(null)
+        paddleOcrChannel = null
+        ocrExecutor?.shutdownNow()
+        ocrExecutor = null
+        paddleOcrRunner?.close()
+        paddleOcrRunner = null
         pendingPostNotificationResult = null
         super.onDestroy()
+    }
+
+    private fun saveImageToGallery(bytes: ByteArray, rawFileName: String): String {
+        val safeName = rawFileName
+            .replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+            .let { if (it.endsWith(".png", ignoreCase = true)) it else "$it.png" }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relativePath = "${Environment.DIRECTORY_PICTURES}/Cerah"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, relativePath)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+
+            val resolver = contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("MediaStore insert returned null")
+
+            try {
+                resolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(bytes)
+                    stream.flush()
+                } ?: throw IllegalStateException("Cannot open MediaStore output stream")
+
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, doneValues, null, null)
+                return "$relativePath/$safeName"
+            } catch (e: Exception) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Exception) {
+                    // Abaikan error cleanup tanpa logging
+                }
+                throw e
+            }
+        }
+
+        val picturesDir = File(
+            getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: filesDir,
+            "Cerah",
+        )
+        if (!picturesDir.exists()) {
+            picturesDir.mkdirs()
+        }
+        val outFile = File(picturesDir, safeName)
+        FileOutputStream(outFile).use { stream ->
+            stream.write(bytes)
+            stream.flush()
+        }
+        return outFile.absolutePath
     }
 
     private fun handleIncomingIntent(incomingIntent: Intent?, isWarmStart: Boolean) {

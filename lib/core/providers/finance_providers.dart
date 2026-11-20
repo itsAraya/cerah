@@ -5,6 +5,7 @@ import '../../features/analytics/domain/analytics_engine.dart';
 import '../../features/analytics/domain/csv_export_service.dart';
 import '../../features/notifications/data/notification_listener_service.dart';
 import '../../features/pockets/domain/split_bill_calculator.dart';
+import '../../features/qris/data/my_qris_service.dart';
 import '../../features/scanner/data/share_intake_service.dart';
 import '../database/app_database.dart';
 import '../engine/recalculation_engine.dart';
@@ -114,6 +115,10 @@ final csvFileExporterProvider = Provider<CsvFileExporter>((ref) {
 
 final splitBillCalculatorProvider = Provider<SplitBillCalculator>((ref) {
   return const SplitBillCalculator();
+});
+
+final myQrisServiceProvider = Provider<MyQrisService>((ref) {
+  return MyQrisService();
 });
 
 // ==========================================

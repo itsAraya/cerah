@@ -10,6 +10,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/cerah_snackbar.dart';
 import '../../notifications/presentation/notification_settings_screen.dart';
+import '../../qris/presentation/my_qris_sheet.dart';
 import 'widgets/live_simulation_preview_card.dart';
 
 class CycleSettingsScreen extends ConsumerStatefulWidget {
@@ -178,6 +179,11 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 ),
                 const SizedBox(height: 12),
                 _buildNotificationSettingsEntryCard(
+                  palette: palette,
+                  strings: strings,
+                ),
+                const SizedBox(height: 12),
+                _buildMyQrisEntryCard(
                   palette: palette,
                   strings: strings,
                 ),
@@ -508,6 +514,73 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                     const SizedBox(height: 2),
                     Text(
                       strings.notificationSettingsEntrySubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: palette.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMyQrisEntryCard({
+    required AppPalette palette,
+    required AppStrings strings,
+  }) {
+    return Material(
+      color: palette.surfaceCard,
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: InkWell(
+        key: const Key('btn_settings_my_qris'),
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        onTap: () => showMyQrisSheet(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            border: Border.all(color: palette.surfaceBorder),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.softContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.qr_code_2_rounded,
+                  color: palette.softContainerText,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.myQrisTitle,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.myQrisSettingsSubtitle,
                       style: TextStyle(
                         fontSize: 12,
                         color: palette.textSecondary,

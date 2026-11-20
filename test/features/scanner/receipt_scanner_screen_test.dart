@@ -52,8 +52,8 @@ void main() {
       await tester.tap(find.byKey(const Key('btn_scan_qris')));
       await tester.pumpAndSettle();
 
-      // Berada di ReceiptScannerScreen
-      expect(find.text('Scan Struk & Bukti Transfer'), findsOneWidget);
+      // Berada di ReceiptScannerScreen dengan judul AppBar ringkas
+      expect(find.text('Pindai Struk'), findsOneWidget);
 
       // Pilih preset Struk Minimarket (Tunai)
       final sampleMinimarketBtn = find.byKey(const Key('btn_sample_minimarket'));
@@ -61,10 +61,22 @@ void main() {
       await tester.tap(sampleMinimarketBtn);
       await tester.pumpAndSettle();
 
-      // Hasil ekstraksi tampil: Rp 38.500, Indomaret Point Sudirman, Akun Tunai
-      expect(find.text('Rp 38.500'), findsOneWidget);
-      expect(find.text('Indomaret Point Sudirman'), findsOneWidget);
-      expect(find.text('Tunai'), findsWidgets);
+      // Hasil ekstraksi tampil pada form editable: 38.500, Indomaret Point Sudirman, Akun Tunai
+      final editAmountField = tester.widget<TextFormField>(
+        find.byKey(const Key('ocr_edit_amount_field')),
+      );
+      expect(editAmountField.controller?.text, equals('38.500'));
+      final editMerchantField = tester.widget<TextFormField>(
+        find.byKey(const Key('ocr_edit_merchant_field')),
+      );
+      expect(
+        editMerchantField.controller?.text,
+        equals('Indomaret Point Sudirman'),
+      );
+      final ocrTunaiChip = tester.widget<ChoiceChip>(
+        find.byKey(const Key('ocr_account_account_tunai')),
+      );
+      expect(ocrTunaiChip.selected, isTrue);
 
       // Ketuk Lanjut ke Catat Transaksi
       final proceedBtn = find.byKey(const Key('btn_proceed_to_quick_add'));
@@ -135,8 +147,14 @@ void main() {
       await tester.tap(parseBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Rp 145.000'), findsOneWidget);
-      expect(find.text('Toko Buku Gramedia'), findsOneWidget);
+      final editAmountField = tester.widget<TextFormField>(
+        find.byKey(const Key('ocr_edit_amount_field')),
+      );
+      expect(editAmountField.controller?.text, equals('145.000'));
+      final editMerchantField = tester.widget<TextFormField>(
+        find.byKey(const Key('ocr_edit_merchant_field')),
+      );
+      expect(editMerchantField.controller?.text, equals('Toko Buku Gramedia'));
 
       final proceedBtn = find.byKey(const Key('btn_proceed_to_quick_add'));
       await tester.ensureVisible(proceedBtn);
@@ -185,7 +203,10 @@ void main() {
       await tester.tap(parseBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Apotek Sehat Sentosa'), findsOneWidget);
+      final editMerchantField = tester.widget<TextFormField>(
+        find.byKey(const Key('ocr_edit_merchant_field')),
+      );
+      expect(editMerchantField.controller?.text, equals('Apotek Sehat Sentosa'));
       expect(
         find.textContaining('Nominal belum terbaca'),
         findsOneWidget,
@@ -312,6 +333,87 @@ void main() {
         find.byKey(const Key('chip_account_account_bank_jago')),
       );
       expect(jagoChip.selected, isTrue);
+
+      await db.close();
+    },
+  );
+
+  testWidgets(
+    '6. Kartu Hasil Ekstraksi 100% Editable: pilih kandidat alternatif, ubah nominal, merchant & akun -> nilai editan terbaru teroper ke QuickAddTransactionSheet',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      const engine = RecalculationEngine();
+      final repo = FinanceRepository(db: db, engine: engine);
+      await repo.initialize(currentTimestamp: fixedNow);
+
+      await tester.pumpWidget(
+        buildTestApp(
+          db: db,
+          engine: engine,
+          repo: repo,
+          home: const ReceiptScannerScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Pilih preset Mechin Petshop (Grand Total 29.450, Subtotal 31.000, Kartu Debit)
+      final mechinBtn = find.byKey(const Key('btn_sample_mechin'));
+      await tester.ensureVisible(mechinBtn);
+      await tester.tap(mechinBtn);
+      await tester.pumpAndSettle();
+
+      // Verifikasi awal: 29.450 (bukan 31.000), badge Terdeteksi: Kartu Debit, quick-pick chip 31.000 tampil
+      final amountInput = find.byKey(const Key('ocr_edit_amount_field'));
+      final merchantInput = find.byKey(const Key('ocr_edit_merchant_field'));
+      expect(
+        tester.widget<TextFormField>(amountInput).controller?.text,
+        equals('29.450'),
+      );
+      expect(
+        find.byKey(const Key('ocr_detected_payment_badge')),
+        findsOneWidget,
+      );
+      expect(find.text('Terdeteksi: Kartu Debit'), findsOneWidget);
+      expect(find.byKey(const Key('ocr_candidate_31000')), findsOneWidget);
+
+      // 1-tap quick-pick ke 31.000 lalu koreksi manual menjadi 32.500
+      await tester.ensureVisible(find.byKey(const Key('ocr_candidate_31000')));
+      await tester.tap(find.byKey(const Key('ocr_candidate_31000')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextFormField>(amountInput).controller?.text,
+        equals('31.000'),
+      );
+
+      await tester.enterText(amountInput, '32500');
+      await tester.enterText(merchantInput, 'Mechin Petshop Sleman');
+
+      // Ubah akun menjadi GoPay
+      final gopayAccountChip = find.byKey(const Key('ocr_account_account_gopay'));
+      await tester.ensureVisible(gopayAccountChip);
+      await tester.tap(gopayAccountChip);
+      await tester.pumpAndSettle();
+
+      // Lanjut ke QuickAddTransactionSheet -> nilai editan terbaru harus teroper akurat
+      final proceedBtn = find.byKey(const Key('btn_proceed_to_quick_add'));
+      await tester.ensureVisible(proceedBtn);
+      await tester.tap(proceedBtn);
+      await tester.pumpAndSettle();
+
+      final quickAmount = tester.widget<TextField>(
+        find.byKey(const Key('quick_add_amount_field')),
+      );
+      expect(quickAmount.controller?.text, equals('32.500'));
+
+      final quickNote = tester.widget<TextField>(
+        find.byKey(const Key('quick_add_note_field')),
+      );
+      expect(quickNote.controller?.text, equals('Mechin Petshop Sleman'));
+
+      final quickGopayChip = tester.widget<ChoiceChip>(
+        find.byKey(const Key('chip_account_account_gopay')),
+      );
+      expect(quickGopayChip.selected, isTrue);
 
       await db.close();
     },

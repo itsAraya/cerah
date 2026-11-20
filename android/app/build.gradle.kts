@@ -51,3 +51,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Microsoft ONNX Runtime Android resmi untuk inferensi offline PaddleOCR (kompatibel AGP 9.3.1 & JDK 21)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+}

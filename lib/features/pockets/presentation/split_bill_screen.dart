@@ -20,6 +20,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/cerah_snackbar.dart';
+import '../../qris/presentation/my_qris_sheet.dart';
 import '../../scanner/domain/itemized_receipt_parser.dart';
 import '../domain/split_bill_calculator.dart';
 
@@ -674,6 +675,36 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
       backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
         title: Text(strings.splitBillScreenTitle),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: IconButton(
+              key: const Key('btn_split_bill_my_qris'),
+              visualDensity: VisualDensity.compact,
+              tooltip: strings.showMyQrisButton,
+              style: IconButton.styleFrom(
+                backgroundColor: palette.surfaceCard,
+                foregroundColor: palette.textPrimary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  side: BorderSide(color: palette.surfaceBorder),
+                ),
+              ),
+              onPressed: () {
+                final billTitle = _titleController.text.trim();
+                final billAmount = splitResult.totalReceivableAmount > 0
+                    ? splitResult.totalReceivableAmount
+                    : splitResult.grandTotal;
+                showMyQrisSheet(
+                  context,
+                  billTitle: billTitle.isNotEmpty ? billTitle : null,
+                  billAmount: billAmount > 0 ? billAmount : null,
+                );
+              },
+              icon: const Icon(Icons.qr_code_2_rounded, size: 20),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         bottom: false,

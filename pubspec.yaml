@@ -50,6 +50,7 @@ dependencies:
   fl_chart: ^1.0.0
   share_plus: ^11.0.0
   shared_preferences: ^2.5.3
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:
@@ -99,6 +100,7 @@ flutter:
   assets:
     - assets/branding/cerah_logo.png
     - assets/branding/cerah_logo_transparent.png
+    - assets/qris/my_qris.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:
