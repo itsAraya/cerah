@@ -6,6 +6,7 @@ import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../notifications/data/notification_listener_service.dart';
 import '../../scanner/data/share_intake_service.dart';
 import '../../transactions/presentation/widgets/quick_add_transaction_sheet.dart';
 import 'widgets/bottom_action_dock.dart';
@@ -23,37 +24,73 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   late final ShareIntakeService _shareIntakeService;
+  late final NotificationListenerService _notificationListenerService;
   bool _isProcessingSharedIntake = false;
-  bool _isShareSheetOpen = false;
+  bool _isIntakeSheetOpen = false;
 
   @override
   void initState() {
     super.initState();
     _shareIntakeService = ref.read(shareIntakeServiceProvider);
+    _notificationListenerService = ref.read(notificationListenerServiceProvider);
+
     _shareIntakeService.listenForSharedPayloads(_handleIncomingSharedPayload);
+    _notificationListenerService
+        .listenForDetectedTransactions(_handleDetectedTransactionTap);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkInitialSharedPayload();
+      _checkInitialExternalIntakes();
     });
   }
 
   @override
   void dispose() {
     _shareIntakeService.clearListener();
+    _notificationListenerService.clearListener();
     super.dispose();
   }
 
-  Future<void> _checkInitialSharedPayload() async {
+  /// Menjalankan pengecekan Cold Start Share Intake dan Notification Tap secara
+  /// berurutan agar tidak pernah saling balapan membuka dua modal sekaligus.
+  Future<void> _checkInitialExternalIntakes() async {
     if (!mounted) return;
     final initialPayload = await _shareIntakeService.getInitialSharedPayload();
-    if (!mounted || initialPayload == null) return;
-    await _handleIncomingSharedPayload(initialPayload);
+    if (!mounted) return;
+    if (initialPayload != null) {
+      await _handleIncomingSharedPayload(initialPayload);
+      if (!mounted) return;
+    }
+
+    final initialDetectedTx =
+        await _notificationListenerService.getInitialDetectedTransaction();
+    if (!mounted || initialDetectedTx == null) return;
+    await _handleDetectedTransactionTap(initialDetectedTx);
+  }
+
+  Future<void> _handleDetectedTransactionTap(
+    DetectedTransactionPayload payload,
+  ) async {
+    if (!mounted) return;
+    if (_isProcessingSharedIntake || _isIntakeSheetOpen) return;
+
+    _isIntakeSheetOpen = true;
+    try {
+      await showQuickAddTransactionSheet(
+        context,
+        initialAmount: payload.amount,
+        initialMerchantOrNote: payload.merchantOrNote,
+        initialAccountId: payload.accountId,
+        initialType: payload.type,
+      );
+    } finally {
+      _isIntakeSheetOpen = false;
+    }
   }
 
   Future<void> _handleIncomingSharedPayload(SharedPayload payload) async {
     if (!mounted) return;
-    // Cegah pemrosesan ganda atau tumpukan bottom sheet saat proses share masih berjalan
-    if (_isProcessingSharedIntake || _isShareSheetOpen) return;
+    // Cegah pemrosesan ganda atau tumpukan bottom sheet saat proses intake masih berjalan
+    if (_isProcessingSharedIntake || _isIntakeSheetOpen) return;
 
     setState(() => _isProcessingSharedIntake = true);
 
@@ -71,7 +108,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
 
       if (!mounted) return;
-      _isShareSheetOpen = true;
+      _isIntakeSheetOpen = true;
       try {
         await showQuickAddTransactionSheet(
           context,
@@ -81,7 +118,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           initialType: 'EXPENSE',
         );
       } finally {
-        _isShareSheetOpen = false;
+        _isIntakeSheetOpen = false;
       }
     } on ShareIntakeException catch (e) {
       if (!mounted) return;

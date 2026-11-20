@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Izin notifikasi lokal Android 13+ (tanpa overlay / SYSTEM_ALERT_WINDOW) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:label="cerah"
         android:name="${applicationName}"
@@ -46,6 +49,17 @@
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="ocr" />
+
+        <!-- Privacy-First NotificationListenerService (100% RAM, tanpa overlay) -->
+        <service
+            android:name=".CerahNotificationListener"
+            android:label="Cerah Deteksi Transaksi"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

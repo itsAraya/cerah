@@ -8,6 +8,7 @@ import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../notifications/presentation/notification_settings_screen.dart';
 import 'widgets/live_simulation_preview_card.dart';
 
 class CycleSettingsScreen extends ConsumerStatefulWidget {
@@ -184,6 +185,11 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                   strings: strings,
                 ),
                 const SizedBox(height: 12),
+                _buildNotificationSettingsEntryCard(
+                  palette: palette,
+                  strings: strings,
+                ),
+                const SizedBox(height: 16),
                 Text(
                   strings.isEn ? 'Cycle Settings' : 'Pengaturan Siklus',
                   style: TextStyle(
@@ -453,6 +459,79 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildNotificationSettingsEntryCard({
+    required AppPalette palette,
+    required AppStrings strings,
+  }) {
+    return Material(
+      color: palette.surfaceCard,
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: InkWell(
+        key: const Key('btn_notification_settings'),
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const NotificationSettingsScreen(),
+            ),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            border: Border.all(color: palette.surfaceBorder),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.softContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.notifications_active_outlined,
+                  color: palette.softContainerText,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.notificationSettingsTitle,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.notificationSettingsEntrySubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: palette.textSecondary,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

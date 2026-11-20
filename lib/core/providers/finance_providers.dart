@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/analytics/data/csv_file_exporter.dart';
 import '../../features/analytics/domain/analytics_engine.dart';
 import '../../features/analytics/domain/csv_export_service.dart';
+import '../../features/notifications/data/notification_listener_service.dart';
 import '../../features/pockets/domain/split_bill_calculator.dart';
 import '../../features/scanner/data/share_intake_service.dart';
 import '../database/app_database.dart';
@@ -88,6 +89,13 @@ final financeRepositoryProvider = Provider<FinanceRepository>((ref) {
 
 final shareIntakeServiceProvider = Provider<ShareIntakeService>((ref) {
   final service = ShareIntakeService();
+  ref.onDispose(service.clearListener);
+  return service;
+});
+
+final notificationListenerServiceProvider =
+    Provider<NotificationListenerService>((ref) {
+  final service = NotificationListenerService();
   ref.onDispose(service.clearListener);
   return service;
 });

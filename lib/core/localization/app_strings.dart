@@ -874,6 +874,116 @@ class AppStrings {
       isEn ? 'Total remaining: $formatted' : 'Total belum lunas: $formatted';
   String waBillFooter() =>
       isEn ? 'Recorded with Cerah' : 'Dicatat via Cerah';
+
+  // ===========================================================================
+  // NOTIFICATION LISTENER SETTINGS & SIMULATOR (TIKET 4.1)
+  // ===========================================================================
+  String get notificationSettingsTitle => isEn
+      ? 'Bank Notification Detection'
+      : 'Deteksi Notifikasi Bank';
+  String get notificationSettingsEntrySubtitle => isEn
+      ? '100% local in RAM, zero raw text or OTP stored'
+      : '100% lokal di RAM, nol penyimpanan teks mentah & OTP';
+
+  String get notificationPrivacyBannerTitle => isEn
+      ? 'Privacy-First Guarantee (100% RAM)'
+      : 'Jaminan Privasi Mutlak (100% RAM)';
+  String get notificationPrivacyBannerBody => isEn
+      ? 'Cerah only inspects notifications from your whitelisted finance apps in temporary RAM. OTPs, verification codes, and promos are blocked immediately and raw text is never saved or logged.'
+      : 'Cerah hanya membaca notifikasi dari aplikasi keuangan di whitelist pada memori RAM sementara. Pesan OTP, kode verifikasi, dan promo langsung ditolak dan teks mentah tidak pernah disimpan ataupun dicatat di log.';
+
+  String get desktopNotificationStatusTitle => isEn
+      ? 'Android-Only Background Listener'
+      : 'Layanan Latar Khusus Android';
+  String get desktopNotificationStatusBody => isEn
+      ? 'Automatic notification detection service is only active on Android devices.'
+      : 'Layanan deteksi notifikasi otomatis hanya aktif di perangkat Android.';
+  String get desktopNotificationStatusHint => isEn
+      ? 'Use the simulator below on Linux Desktop to test how Cerah extracts bank notifications and blocks OTPs.'
+      : 'Gunakan simulator di bawah ini pada Linux Desktop untuk menguji ekstraksi notifikasi bank dan pemblokiran OTP.';
+
+  String get simulatorSectionTitle => isEn
+      ? 'Bank Notification Simulator'
+      : 'Simulasi Notifikasi Bank';
+  String get simulatorSectionSubtitle => isEn
+      ? 'Tap any sample notification to test local RAM parsing and Quick-Add prefill.'
+      : 'Ketuk contoh notifikasi untuk menguji ekstraksi RAM lokal dan prefill Quick-Add.';
+  String get simPresetJagoLabel =>
+      isEn ? 'Bank Jago QRIS — Tahu Walik' : 'QRIS Bank Jago — Tahu Walik';
+  String get simPresetJagoDesc => isEn
+      ? 'Expense Rp15.000 • Maps to Bank Jago'
+      : 'Pengeluaran Rp15.000 • Terpetakan ke Bank Jago';
+  String get simPresetGopayLabel =>
+      isEn ? 'GoPay — Kopi Susu' : 'GoPay — Kopi Susu';
+  String get simPresetGopayDesc => isEn
+      ? 'Expense Rp22.000 • Maps to GoPay'
+      : 'Pengeluaran Rp22.000 • Terpetakan ke GoPay';
+  String get simPresetSpaylaterLabel =>
+      isEn ? 'SPayLater — Shopping' : 'SPayLater — Belanja';
+  String get simPresetSpaylaterDesc => isEn
+      ? 'Expense Rp120.000 • Maps to Shopee PayLater'
+      : 'Pengeluaran Rp120.000 • Terpetakan ke Shopee PayLater';
+  String get simPresetOtpBcaLabel =>
+      isEn ? 'BCA OTP (Must Reject)' : 'OTP BCA (Ditolak Otomatis)';
+  String get simPresetOtpBcaDesc => isEn
+      ? 'Verification code 482910 • Blocked by OTP Guard'
+      : 'Kode verifikasi 482910 • Diblokir oleh OTP Guard';
+  String get simBlockedBadge => isEn ? 'BLOCKED' : 'DIBLOKIR';
+  String get simTestBadge => isEn ? 'SIMULATE' : 'SIMULASI';
+  String get simOtpRejectedFeedback => isEn
+      ? 'Blocked automatically: OTP / verification code notifications are never parsed or opened.'
+      : 'Ditolak otomatis: Notifikasi OTP / kode verifikasi tidak pernah diproses atau dibuka.';
+  String get simUnrecognizedFeedback => isEn
+      ? 'Notification did not match a valid transaction.'
+      : 'Notifikasi tidak cocok dengan pola transaksi yang valid.';
+
+  String get androidPermissionsSectionTitle => isEn
+      ? 'Android System Permissions'
+      : 'Izin Sistem Android';
+  String get notificationAccessTitle =>
+      isEn ? 'Notification Access' : 'Akses Notifikasi';
+  String get notificationAccessGrantedDesc => isEn
+      ? 'Active — Cerah can detect whitelisted bank alerts.'
+      : 'Aktif — Cerah dapat mendeteksi notifikasi aplikasi keuangan.';
+  String get notificationAccessMissingDesc => isEn
+      ? 'Required so Cerah can detect incoming bank notifications.'
+      : 'Diperlukan agar Cerah dapat mendeteksi notifikasi transaksi masuk.';
+  String get openNotificationAccessButton =>
+      isEn ? 'Open Access Settings' : 'Buka Pengaturan Akses';
+
+  String get postNotificationTitle =>
+      isEn ? 'Local Action Notification (Android 13+)' : 'Notifikasi Lokal (Android 13+)';
+  String get postNotificationGrantedDesc => isEn
+      ? 'Allowed — Cerah can show tap-to-record alerts without overlay.'
+      : 'Diizinkan — Cerah dapat menampilkan notifikasi ketuk-untuk-catat tanpa overlay.';
+  String get postNotificationMissingDesc => isEn
+      ? 'Allow local notifications so detected transactions appear cleanly.'
+      : 'Izinkan notifikasi lokal agar transaksi terdeteksi bisa diketuk langsung.';
+  String get grantPostNotificationButton =>
+      isEn ? 'Allow Notifications' : 'Izinkan Notifikasi';
+
+  String get batteryOptimizationTitle =>
+      isEn ? 'Battery Optimization Exemption' : 'Pengecualian Penghemat Baterai';
+  String get batteryOptimizationDesc => isEn
+      ? 'Optional — Keeps the listener alive when the OS restricts background apps.'
+      : 'Opsional — Membantu listener tetap aktif agar tidak dimatikan sistem.';
+  String get openBatterySettingsButton =>
+      isEn ? 'Battery Settings' : 'Pengaturan Baterai';
+
+  String get whitelistSectionTitle =>
+      isEn ? 'Whitelisted Finance Apps' : 'Whitelist Aplikasi Keuangan';
+  String get whitelistSectionSubtitle => isEn
+      ? 'Notifications from apps outside this list are ignored immediately without reading their text.'
+      : 'Notifikasi di luar daftar ini langsung diabaikan pada baris pertama tanpa membaca isinya.';
+  String get statusActiveBadge => isEn ? 'ACTIVE' : 'AKTIF';
+  String get statusInactiveBadge => isEn ? 'INACTIVE' : 'BELUM AKTIF';
+  String get mappedDefaultAccountLabel =>
+      isEn ? 'Default Account' : 'Akun Default';
+  String mappedAccountLabel(String accountName) =>
+      isEn ? 'Account: $accountName' : 'Akun: $accountName';
+  String get whitelistSavedSnackbar => isEn
+      ? 'Whitelist updated.'
+      : 'Daftar whitelist diperbarui.';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

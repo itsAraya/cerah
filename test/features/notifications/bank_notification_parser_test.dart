@@ -1,0 +1,206 @@
+import 'package:cerah/features/notifications/domain/bank_notification_parser.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('BankNotificationParser — Whitelist & Security Guards', () {
+    test('Menolak packageName di luar whitelist atau whitelist kosong', () {
+      final nonWhitelisted = BankNotificationParser.parse(
+        packageName: 'com.whatsapp',
+        title: 'Budi',
+        body: 'Transfer ke Tahu Walik Rp15.000 berhasil',
+      );
+      expect(nonWhitelisted, isNull);
+
+      final emptyWhitelist = BankNotificationParser.parse(
+        packageName: 'com.jago.digitalBanking',
+        title: 'Pembayaran QRIS',
+        body: 'Pembayaran QRIS Rp15.000 di Tahu Walik berhasil.',
+        whitelistedPackages: const <String>{},
+      );
+      expect(emptyWhitelist, isNull);
+    });
+
+    test('Menolak keras pesan OTP, kode verifikasi, PIN, password, dan promo',
+        () {
+      const rejectedSamples = [
+        (
+          'com.bca',
+          'Kode Verifikasi BCA',
+          'Jangan berikan kode OTP 482910 kepada siapa pun. Transaksi Rp150.000.',
+        ),
+        (
+          'com.jago.digitalBanking',
+          'Verification Code',
+          'Your verification code is 991822 for payment Rp50.000.',
+        ),
+        (
+          'com.gojek.app',
+          'Keamanan Akun',
+          'Masukkan PIN transaksi kamu untuk membayar Rp25.000.',
+        ),
+        (
+          'id.dana',
+          'Kode Rahasia DANA',
+          'Kode rahasia login Rp0 jangan berikan ke siapapun.',
+        ),
+        (
+          'com.shopee.id',
+          'Reset Password',
+          'Password baru diminta untuk tagihan Rp100.000.',
+        ),
+        (
+          'com.gojek.app',
+          'Promo GoPay Hari Ini!',
+          'Dapatkan promo cashback hingga Rp50.000 di kopi favoritmu!',
+        ),
+        (
+          'id.dana',
+          'Voucher Belanja',
+          'Klaim voucher diskon Rp25.000 sebelum kehabisan.',
+        ),
+      ];
+
+      for (final (pkg, title, body) in rejectedSamples) {
+        final result = BankNotificationParser.parse(
+          packageName: pkg,
+          title: title,
+          body: body,
+        );
+        expect(
+          result,
+          isNull,
+          reason: 'Seharusnya menolak "$title | $body"',
+        );
+      }
+    });
+  });
+
+  group('BankNotificationParser — Ekstraksi Bank, E-Wallet & Presisi int', () {
+    test('Bank Jago QRIS -> account_bank_jago, EXPENSE, 15000, Tahu Walik', () {
+      final result = BankNotificationParser.parse(
+        packageName: 'com.jago.digitalBanking',
+        title: 'Pembayaran QRIS Berhasil',
+        body: 'Pembayaran QRIS Rp15.000 di Tahu Walik berhasil.',
+      );
+
+      expect(result, isNotNull);
+      expect(result!.amount, equals(15000));
+      expect(result.merchantOrNote, equals('Tahu Walik'));
+      expect(result.suggestedAccountId, equals('account_bank_jago'));
+      expect(result.type, equals('EXPENSE'));
+    });
+
+    test('GoPay -> account_gopay, EXPENSE, 22000, Kopi Susu (tidak terblokir kata PIN)', () {
+      final result = BankNotificationParser.parse(
+        packageName: 'com.gojek.app',
+        title: 'GoPay',
+        body: 'Kamu berhasil bayar Rp22.000 ke Kopi Susu Topping Boba dengan GoPay.',
+      );
+
+      expect(result, isNotNull);
+      expect(result!.amount, equals(22000));
+      expect(result.merchantOrNote, equals('Kopi Susu Topping Boba'));
+      expect(result.suggestedAccountId, equals('account_gopay'));
+      expect(result.type, equals('EXPENSE'));
+    });
+
+    test('DANA -> fallback suggestedAccountId null, EXPENSE, merchant bersih', () {
+      final result = BankNotificationParser.parse(
+        packageName: 'id.dana',
+        title: 'Pembayaran DANA',
+        body: 'Pembayaran sebesar Rp 35.000,- di Warung Mbak Yanti telah berhasil.',
+      );
+
+      expect(result, isNotNull);
+      expect(result!.amount, equals(35000));
+      expect(result.merchantOrNote, equals('Warung Mbak Yanti'));
+      expect(result.suggestedAccountId, isNull);
+      expect(result.type, equals('EXPENSE'));
+    });
+
+    test('Shopee SPayLater vs Shopee biasa memetakan account_shopee_paylater secara kondisional',
+        () {
+      final spaylater = BankNotificationParser.parse(
+        packageName: 'com.shopee.id',
+        title: 'SPayLater',
+        body: 'Pembelian Rp120.000 di Toko Elektronik menggunakan SPayLater berhasil.',
+      );
+      expect(spaylater, isNotNull);
+      expect(spaylater!.amount, equals(120000));
+      expect(spaylater.merchantOrNote, equals('Toko Elektronik'));
+      expect(spaylater.suggestedAccountId, equals('account_shopee_paylater'));
+      expect(spaylater.type, equals('EXPENSE'));
+
+      final nonPaylater = BankNotificationParser.parse(
+        packageName: 'com.shopee.id',
+        title: 'ShopeePay',
+        body: 'Pembayaran Rp45.000 di Toko Buku berhasil.',
+      );
+      expect(nonPaylater, isNotNull);
+      expect(nonPaylater!.suggestedAccountId, isNull);
+    });
+
+    test('Deteksi INCOME untuk transfer masuk, top up berhasil, dan kredit', () {
+      final transferMasuk = BankNotificationParser.parse(
+        packageName: 'com.jago.digitalBanking',
+        title: 'Uang Masuk',
+        body: 'Transfer masuk Rp2.500.000,00 dari PT Cerah Nusantara berhasil diterima.',
+      );
+
+      expect(transferMasuk, isNotNull);
+      expect(transferMasuk!.type, equals('INCOME'));
+      expect(transferMasuk.amount, equals(2500000));
+      expect(transferMasuk.merchantOrNote, equals('PT Cerah Nusantara'));
+      expect(transferMasuk.suggestedAccountId, equals('account_bank_jago'));
+
+      final topUp = BankNotificationParser.parse(
+        packageName: 'com.gojek.app',
+        title: 'Top Up GoPay',
+        body: 'Top up berhasil sebesar IDR 150,000.00 dari Bank BCA.',
+      );
+      expect(topUp, isNotNull);
+      expect(topUp!.type, equals('INCOME'));
+      expect(topUp.amount, equals(150000));
+      expect(topUp.merchantOrNote, equals('Bank BCA'));
+      expect(topUp.suggestedAccountId, equals('account_gopay'));
+    });
+
+    test('Format nominal desimal ,00 / .00 / ,-, batas 12 digit, dan skip sisa saldo',
+        () {
+      expect(BankNotificationParser.extractAmount('Total Rp15.000'), equals(15000));
+      expect(BankNotificationParser.extractAmount('Total Rp 15.000'), equals(15000));
+      expect(
+        BankNotificationParser.extractAmount('Nominal Rp15.000,00 berhasil'),
+        equals(15000),
+      );
+      expect(
+        BankNotificationParser.extractAmount('Amount IDR 25,000.00'),
+        equals(25000),
+      );
+      expect(
+        BankNotificationParser.extractAmount('Bayar Rp35.000,- di Kantin'),
+        equals(35000),
+      );
+
+      // Mengabaikan nominal sisa saldo dan memilih nominal transaksi
+      final withBalance = BankNotificationParser.parse(
+        packageName: 'com.bca',
+        title: 'myBCA Debit',
+        body: 'Debit Rp75.000 di Warteg Bahari. Sisa saldo Rp1.500.000.',
+      );
+      expect(withBalance, isNotNull);
+      expect(withBalance!.amount, equals(75000));
+      expect(withBalance.merchantOrNote, equals('Warteg Bahari'));
+
+      // Batas aman maksimal 12 digit
+      expect(
+        BankNotificationParser.extractAmount('Rp 999.999.999.999'),
+        equals(999999999999),
+      );
+      expect(
+        BankNotificationParser.extractAmount('Rp 1.000.000.000.000'),
+        isNull,
+      );
+    });
+  });
+}

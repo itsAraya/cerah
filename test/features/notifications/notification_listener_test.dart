@@ -1,0 +1,464 @@
+import 'package:cerah/core/database/app_database.dart';
+import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/localization/app_strings.dart';
+import 'package:cerah/core/preferences/app_preferences_provider.dart';
+import 'package:cerah/core/providers/finance_providers.dart';
+import 'package:cerah/core/repositories/finance_repository.dart';
+import 'package:cerah/core/theme/app_theme.dart';
+import 'package:cerah/features/cycle_settings/presentation/cycle_settings_screen.dart';
+import 'package:cerah/features/home/presentation/home_screen.dart';
+import 'package:cerah/features/notifications/data/notification_listener_service.dart';
+import 'package:cerah/features/notifications/presentation/notification_settings_screen.dart';
+import 'package:cerah/features/scanner/data/share_intake_service.dart';
+import 'package:cerah/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const fixedNow = 1700000000000;
+  const notifChannel = MethodChannel(NotificationListenerService.channelName);
+  const shareChannel = MethodChannel(ShareIntakeService.channelName);
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(notifChannel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(shareChannel, null);
+  });
+
+  Future<(AppDatabase, FinanceRepository)> createSeededRepo() async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+    return (db, repo);
+  }
+
+  Future<AppPreferencesNotifier> createPreferencesNotifier({
+    ThemeMode themeMode = ThemeMode.light,
+    Locale locale = const Locale('id'),
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final notifier = AppPreferencesNotifier(
+      initialState: AppPreferencesState(themeMode: themeMode, locale: locale),
+      prefs: prefs,
+    );
+    return notifier;
+  }
+
+  Future<void> sendNotificationPlatformTap(
+    Map<String, dynamic> arguments,
+  ) async {
+    final byteData = const StandardMethodCodec().encodeMethodCall(
+      MethodCall('onDetectedTransactionTapped', arguments),
+    );
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+      NotificationListenerService.channelName,
+      byteData,
+      (_) {},
+    );
+  }
+
+  group('NotificationListenerService & HomeScreen Integration', () {
+    test('Non-Android guard mengembalikan fallback aman tanpa memanggil MethodChannel',
+        () async {
+      var invoked = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(notifChannel, (_) async {
+        invoked = true;
+        return null;
+      });
+
+      final desktopService =
+          NotificationListenerService(debugIsAndroidOverride: false);
+
+      expect(await desktopService.isNotificationAccessGranted(), isFalse);
+      expect(await desktopService.isPostNotificationGranted(), isFalse);
+      expect(await desktopService.getInitialDetectedTransaction(), isNull);
+      expect(
+        await desktopService.getWhitelistedPackages(),
+        isNotEmpty,
+      );
+      expect(invoked, isFalse);
+    });
+
+    testWidgets(
+      'HomeScreen Cold Start & Warm Start dari ketukan notifikasi membuka QuickAddTransactionSheet tanpa duplikasi dan berurutan dengan ShareIntakeService',
+      (tester) async {
+        final (db, repo) = await createSeededRepo();
+
+        var getInitialNotifCalls = 0;
+        final coldStartCallOrder = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(shareChannel, (call) async {
+          if (call.method == 'getInitialSharedPayload') {
+            coldStartCallOrder.add('share');
+            return null;
+          }
+          return null;
+        });
+
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(notifChannel, (call) async {
+          if (call.method == 'getInitialDetectedTransaction') {
+            coldStartCallOrder.add('notif');
+            getInitialNotifCalls++;
+            return {
+              'amount': 15000,
+              'merchantOrNote': 'Tahu Walik',
+              'accountId': 'account_bank_jago',
+              'type': 'EXPENSE',
+            };
+          }
+          return null;
+        });
+
+        final shareService = ShareIntakeService(debugIsAndroidOverride: true);
+        final notifService =
+            NotificationListenerService(debugIsAndroidOverride: true);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              financeRepositoryProvider.overrideWithValue(repo),
+              shareIntakeServiceProvider.overrideWithValue(shareService),
+              notificationListenerServiceProvider
+                  .overrideWithValue(notifService),
+              currentTimeProvider.overrideWithValue(fixedNow),
+              transactionClockProvider.overrideWithValue(() => fixedNow),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              localizationsDelegates: AppStrings.localizationsDelegates,
+              supportedLocales: AppStrings.supportedLocales,
+              home: const HomeScreen(),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        // Cold Start membuka QuickAddTransactionSheet ter-prefill secara berurutan
+        expect(coldStartCallOrder, equals(['share', 'notif']));
+        expect(getInitialNotifCalls, equals(1));
+        expect(find.byType(QuickAddTransactionSheet), findsOneWidget);
+        expect(find.text('15.000'), findsOneWidget);
+        expect(find.text('Tahu Walik'), findsOneWidget);
+
+        // Warm Start masuk saat sheet masih terbuka -> tidak menumpuk sheet kedua
+        await sendNotificationPlatformTap({
+          'amount': 22000,
+          'merchantOrNote': 'Kopi Susu',
+          'accountId': 'account_gopay',
+          'type': 'EXPENSE',
+        });
+        await tester.pumpAndSettle();
+        expect(find.byType(QuickAddTransactionSheet), findsOneWidget);
+
+        // Tutup sheet pertama, lalu kirim Warm Start baru -> sheet terbuka dengan payload baru
+        Navigator.of(tester.element(find.byType(QuickAddTransactionSheet)))
+            .pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(QuickAddTransactionSheet), findsNothing);
+
+        await sendNotificationPlatformTap({
+          'amount': 120000,
+          'merchantOrNote': 'Toko Elektronik',
+          'accountId': 'account_shopee_paylater',
+          'type': 'EXPENSE',
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.byType(QuickAddTransactionSheet), findsOneWidget);
+        expect(find.text('120.000'), findsOneWidget);
+        expect(find.text('Toko Elektronik'), findsOneWidget);
+
+        await db.close();
+      },
+    );
+  });
+
+  group('NotificationSettingsScreen — Desktop Simulator, Android Mock & 360dp',
+      () {
+    testWidgets(
+      'Navigasi dari CycleSettingsScreen -> NotificationSettingsScreen (Desktop Fallback) & Simulator Bank + Penolakan OTP',
+      (tester) async {
+        final (db, repo) = await createSeededRepo();
+
+        final desktopNotifService =
+            NotificationListenerService(debugIsAndroidOverride: false);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              financeRepositoryProvider.overrideWithValue(repo),
+              notificationListenerServiceProvider
+                  .overrideWithValue(desktopNotifService),
+              currentTimeProvider.overrideWithValue(fixedNow),
+              transactionClockProvider.overrideWithValue(() => fixedNow),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              locale: const Locale('id'),
+              localizationsDelegates: AppStrings.localizationsDelegates,
+              supportedLocales: AppStrings.supportedLocales,
+              home: const CycleSettingsScreen(),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('btn_notification_settings')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(NotificationSettingsScreen), findsOneWidget);
+        expect(
+          find.text(
+              'Layanan deteksi notifikasi otomatis hanya aktif di perangkat Android.'),
+          findsOneWidget,
+        );
+
+        // 1. Uji OTP BCA -> ditolak keras, sheet tidak terbuka
+        await tester.ensureVisible(find.byKey(const Key('sim_preset_otp_bca')));
+        await tester.tap(find.byKey(const Key('sim_preset_otp_bca')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(QuickAddTransactionSheet), findsNothing);
+        expect(find.byKey(const Key('sim_rejected_banner')), findsOneWidget);
+
+        // 2. Uji GoPay -> membuka QuickAddTransactionSheet ter-prefill lalu tutup
+        await tester.ensureVisible(find.byKey(const Key('sim_preset_gopay')));
+        await tester.tap(find.byKey(const Key('sim_preset_gopay')));
+        await tester.pumpAndSettle();
+        expect(find.byType(QuickAddTransactionSheet), findsOneWidget);
+        expect(find.text('22.000'), findsOneWidget);
+        expect(find.text('Kopi Susu'), findsOneWidget);
+        Navigator.of(tester.element(find.byType(QuickAddTransactionSheet)))
+            .pop();
+        await tester.pumpAndSettle();
+
+        // 3. Uji SPayLater -> membuka QuickAddTransactionSheet ter-prefill lalu tutup
+        await tester
+            .ensureVisible(find.byKey(const Key('sim_preset_spaylater')));
+        await tester.tap(find.byKey(const Key('sim_preset_spaylater')));
+        await tester.pumpAndSettle();
+        expect(find.byType(QuickAddTransactionSheet), findsOneWidget);
+        expect(find.text('120.000'), findsOneWidget);
+        expect(find.text('Toko Elektronik'), findsOneWidget);
+        Navigator.of(tester.element(find.byType(QuickAddTransactionSheet)))
+            .pop();
+        await tester.pumpAndSettle();
+
+        // 4. Uji QRIS Bank Jago -> membuka QuickAddTransactionSheet ter-prefill & simpan
+        await tester
+            .ensureVisible(find.byKey(const Key('sim_preset_jago_qris')));
+        await tester.tap(find.byKey(const Key('sim_preset_jago_qris')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(QuickAddTransactionSheet), findsOneWidget);
+        expect(find.text('15.000'), findsOneWidget);
+        expect(find.text('Tahu Walik'), findsOneWidget);
+
+        // Simpan transaksi agar terbukti terhubung penuh ke database lokal
+        final submitBtn = find.byKey(const Key('btn_submit_transaction'));
+        await tester.ensureVisible(submitBtn);
+        await tester.tap(submitBtn);
+        await tester.pumpAndSettle();
+        expect(find.byType(QuickAddTransactionSheet), findsNothing);
+
+        final txs = await repo.getTransactions();
+        expect(txs.length, equals(1));
+        expect(txs.first.amount, equals(15000));
+        expect(txs.first.merchantOrNote, equals('Tahu Walik'));
+        expect(txs.first.accountId, equals('account_bank_jago'));
+
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      'Mode Android via mock MethodChannel menampilkan status izin, tombol OS settings, dan Switch Whitelist',
+      (tester) async {
+        final (db, repo) = await createSeededRepo();
+
+        final invokedMethods = <String>[];
+        var savedWhitelist = <String>[
+          'com.jago.digitalBanking',
+          'com.gojek.app',
+          'id.dana',
+          'com.shopee.id',
+          'com.bca',
+        ];
+
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(notifChannel, (call) async {
+          invokedMethods.add(call.method);
+          switch (call.method) {
+            case 'isNotificationAccessGranted':
+              return true;
+            case 'isPostNotificationGranted':
+              return false;
+            case 'requestPostNotificationPermission':
+              return true;
+            case 'openNotificationAccessSettings':
+            case 'openBatteryOptimizationSettings':
+              return true;
+            case 'getWhitelistedPackages':
+              return savedWhitelist;
+            case 'setWhitelistedPackages':
+              final args = call.arguments as Map<Object?, Object?>;
+              savedWhitelist = (args['packages'] as List<Object?>)
+                  .map((e) => e.toString())
+                  .toList();
+              return true;
+            default:
+              return null;
+          }
+        });
+
+        final androidNotifService =
+            NotificationListenerService(debugIsAndroidOverride: true);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              financeRepositoryProvider.overrideWithValue(repo),
+              notificationListenerServiceProvider
+                  .overrideWithValue(androidNotifService),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              localizationsDelegates: AppStrings.localizationsDelegates,
+              supportedLocales: AppStrings.supportedLocales,
+              home: const NotificationSettingsScreen(),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('android_notif_permissions_card')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('android_whitelist_card')), findsOneWidget);
+
+        // Tekan tombol pengaturan akses, izin notifikasi 13+, dan baterai
+        await tester.tap(find.byKey(const Key('btn_open_notif_access_settings')));
+        await tester.tap(find.byKey(const Key('btn_request_post_notifications')));
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_open_battery_settings')),
+        );
+        await tester.tap(find.byKey(const Key('btn_open_battery_settings')));
+        await tester.pumpAndSettle();
+
+        expect(invokedMethods, contains('openNotificationAccessSettings'));
+        expect(invokedMethods, contains('requestPostNotificationPermission'));
+        expect(invokedMethods, contains('openBatteryOptimizationSettings'));
+
+        // Toggle salah satu switch whitelist -> sinkron ke MethodChannel
+        await tester.ensureVisible(
+          find.byKey(const Key('switch_whitelist_id.dana')),
+        );
+        await tester.tap(find.byKey(const Key('switch_whitelist_id.dana')));
+        await tester.pumpAndSettle();
+
+        expect(invokedMethods, contains('setWhitelistedPackages'));
+        expect(savedWhitelist, isNot(contains('id.dana')));
+        expect(savedWhitelist, contains('com.jago.digitalBanking'));
+
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      'Regression 360x800: 0 overflow pada NotificationSettingsScreen (Desktop & Android, ID/EN & Light/Dark Mode)',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(notifChannel, (call) async {
+          switch (call.method) {
+            case 'isNotificationAccessGranted':
+              return false;
+            case 'isPostNotificationGranted':
+              return false;
+            case 'getWhitelistedPackages':
+              return const [
+                'com.jago.digitalBanking',
+                'com.gojek.app',
+                'id.dana',
+                'com.shopee.id',
+                'com.bca',
+              ];
+            default:
+              return null;
+          }
+        });
+
+        final (db, repo) = await createSeededRepo();
+
+        for (final isAndroidMode in [false, true]) {
+          for (final locale in [const Locale('id'), const Locale('en')]) {
+            for (final isDark in [false, true]) {
+              final notifier = await createPreferencesNotifier(
+                themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                locale: locale,
+              );
+              final service = NotificationListenerService(
+                debugIsAndroidOverride: isAndroidMode,
+              );
+
+              await tester.pumpWidget(
+                ProviderScope(
+                  overrides: [
+                    appDatabaseProvider.overrideWithValue(db),
+                    financeRepositoryProvider.overrideWithValue(repo),
+                    notificationListenerServiceProvider
+                        .overrideWithValue(service),
+                    appPreferencesProvider.overrideWith((_) => notifier),
+                  ],
+                  child: MaterialApp(
+                    theme: AppTheme.lightTheme,
+                    darkTheme: AppTheme.darkTheme,
+                    themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                    locale: locale,
+                    localizationsDelegates: AppStrings.localizationsDelegates,
+                    supportedLocales: AppStrings.supportedLocales,
+                    home: const NotificationSettingsScreen(),
+                  ),
+                ),
+              );
+
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+            }
+          }
+        }
+
+        await db.close();
+      },
+    );
+  });
+}
