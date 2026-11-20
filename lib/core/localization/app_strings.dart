@@ -52,8 +52,6 @@ class AppStrings {
   // HOME HEADER
   // ===========================================================================
   String get appName => 'Cerah';
-  String get appTagline =>
-      isEn ? 'Phantom-balance free' : 'Bebas phantom balance';
   String get analyticsTooltip =>
       isEn ? 'Analytics & Projections' : 'Analitik & Proyeksi';
   String get cycleSettingsTooltip =>

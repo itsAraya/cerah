@@ -38,53 +38,37 @@ class HomeHeader extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      CerahLogoThemeSwitch(
-                        key: const Key('btn_logo_theme_toggle'),
-                        size: 38,
-                        tooltip: strings.isEn
-                            ? 'Toggle Light / Dark Theme'
-                            : 'Ganti Tema Terang / Gelap',
-                        onToggle: () {
-                          final isCurrentlyDark =
-                              Theme.of(context).brightness == Brightness.dark;
-                          ref
-                              .read(appPreferencesProvider.notifier)
-                              .toggleLightDark(
-                                isCurrentlyDark: isCurrentlyDark,
-                              );
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          strings.appName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            color: palette.textPrimary,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                      ),
-                    ],
+                  CerahLogoThemeSwitch(
+                    key: const Key('btn_logo_theme_toggle'),
+                    size: 38,
+                    tooltip: strings.isEn
+                        ? 'Toggle Light / Dark Theme'
+                        : 'Ganti Tema Terang / Gelap',
+                    onToggle: () {
+                      final isCurrentlyDark =
+                          Theme.of(context).brightness == Brightness.dark;
+                      ref
+                          .read(appPreferencesProvider.notifier)
+                          .toggleLightDark(
+                            isCurrentlyDark: isCurrentlyDark,
+                          );
+                    },
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    strings.appTagline,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: palette.textSecondary,
-                      fontWeight: FontWeight.w500,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      strings.appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: palette.textPrimary,
+                        letterSpacing: -0.5,
+                      ),
                     ),
                   ),
                 ],
