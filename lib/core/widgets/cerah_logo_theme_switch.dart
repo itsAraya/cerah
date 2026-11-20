@@ -256,34 +256,34 @@ class CerahLogoPainter extends CustomPainter {
           ..shader = RadialGradient(
             colors: [
               const Color(0xFFF59E0B)
-                  .withValues(alpha: (0.42 * intensity).clamp(0.0, 1.0)),
-              const Color(0xFFFBBF24)
                   .withValues(alpha: (0.24 * intensity).clamp(0.0, 1.0)),
+              const Color(0xFFFBBF24)
+                  .withValues(alpha: (0.12 * intensity).clamp(0.0, 1.0)),
               const Color(0xFFFBBF24).withValues(alpha: 0.0),
             ],
             stops: const [0.22, 0.58, 1.0],
           ).createShader(glowRect);
         canvas.drawCircle(sunCenter, glowRadius, outerGlowPaint);
 
-        // Cincin cahaya konsentris dalam (tegas & hangat di atas #F4F9FD)
+        // Cincin cahaya konsentris dalam (lembut & hangat di atas #F4F9FD)
         final innerRingPaint = Paint()
           ..color = const Color(0xFFF59E0B)
-              .withValues(alpha: (0.44 * intensity).clamp(0.0, 1.0))
+              .withValues(alpha: (0.24 * intensity).clamp(0.0, 1.0))
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(1.0, w * 0.032 * sunScale)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6);
+          ..strokeWidth = math.max(1.0, w * 0.030 * sunScale)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.7);
         canvas.drawCircle(
           sunCenter,
           sunRadius * (1.42 + 0.08 * hoverBoost),
           innerRingPaint,
         );
 
-        // Cincin cahaya konsentris luar (pendar halus meluas)
+        // Cincin cahaya konsentris luar (pendar tipis meluas)
         final outerRingPaint = Paint()
           ..color = const Color(0xFFFBBF24)
-              .withValues(alpha: (0.30 * intensity).clamp(0.0, 1.0))
+              .withValues(alpha: (0.15 * intensity).clamp(0.0, 1.0))
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(0.85, w * 0.024 * sunScale)
+          ..strokeWidth = math.max(0.85, w * 0.022 * sunScale)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.4);
         canvas.drawCircle(
           sunCenter,
