@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../core/localization/app_strings.dart';
 import '../../../../core/models/pocket_model.dart';
+import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -14,11 +16,12 @@ Future<void> showPocketFormBottomSheet(
   BuildContext context, {
   PocketModel? pocket,
 }) {
+  final palette = AppPalette.of(context);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppColors.surfaceCard,
+    backgroundColor: palette.surfaceCard,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
     ),
@@ -105,7 +108,8 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
   }
 
   int _computeProjectedSafeToSpend(int currentSafeToSpend) {
-    final newAllocated = CurrencyFormatter.parseRupiah(_allocatedController.text);
+    final newAllocated =
+        CurrencyFormatter.parseRupiah(_allocatedController.text);
     final oldPocket = widget.pocket;
     final oldLocked = (oldPocket != null &&
             oldPocket.isActive &&
@@ -130,37 +134,40 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
   }
 
   Future<void> _handleSave() async {
+    final strings = AppStrings.of(context);
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      setState(() => _errorMessage = 'Nama pocket wajib diisi.');
+      setState(() => _errorMessage = strings.pocketNameRequiredError);
       return;
     }
 
-    final isReceivable =
-        _behaviorType == PocketModel.behaviorDebtReceivable;
+    final isReceivable = _behaviorType == PocketModel.behaviorDebtReceivable;
     final targetAmount = isReceivable
         ? 0
         : CurrencyFormatter.parseRupiah(_targetController.text);
-    final allocatedAmount = CurrencyFormatter.parseRupiah(_allocatedController.text);
+    final allocatedAmount =
+        CurrencyFormatter.parseRupiah(_allocatedController.text);
     final effectiveAllocationRule =
         isReceivable ? 'AUTO_BY_CYCLE' : _allocationRule;
 
     var customSplitValue = 0;
     if (!isReceivable && effectiveAllocationRule == 'CUSTOM_PERCENTAGE') {
-      final digits = _customSplitController.text.replaceAll(RegExp(r'[^0-9]'), '');
+      final digits =
+          _customSplitController.text.replaceAll(RegExp(r'[^0-9]'), '');
       final pct = int.tryParse(digits) ?? 0;
       if (pct < 1 || pct > 100) {
         setState(
-          () => _errorMessage = 'Persentase kustom harus berada di antara 1 sampai 100%.',
+          () => _errorMessage = strings.customPercentageRangeError,
         );
         return;
       }
       customSplitValue = pct;
     } else if (!isReceivable && effectiveAllocationRule == 'FIXED_PER_INCOME') {
-      final fixedVal = CurrencyFormatter.parseRupiah(_customSplitController.text);
+      final fixedVal =
+          CurrencyFormatter.parseRupiah(_customSplitController.text);
       if (fixedVal <= 0) {
         setState(
-          () => _errorMessage = 'Nominal tetap per pemasukan harus lebih dari Rp 0.',
+          () => _errorMessage = strings.fixedPerIncomeRangeError,
         );
         return;
       }
@@ -209,8 +216,8 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
           SnackBar(
             content: Text(
               _isEditMode
-                  ? 'Pocket "$name" berhasil diperbarui'
-                  : 'Pocket "$name" berhasil ditambahkan',
+                  ? strings.pocketUpdatedSnackbar(name)
+                  : strings.pocketCreatedSnackbar(name),
             ),
             duration: const Duration(seconds: 2),
           ),
@@ -227,17 +234,20 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
   Future<void> _handleDeactivate() async {
     final pocket = widget.pocket;
     if (pocket == null) return;
+    final strings = AppStrings.of(context);
 
     setState(() => _isSubmitting = true);
     try {
-      await ref.read(financeRepositoryProvider).setPocketActive(pocket.id, false);
+      await ref
+          .read(financeRepositoryProvider)
+          .setPocketActive(pocket.id, false);
       if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('Pocket "${pocket.name}" dinonaktifkan'),
+            content: Text(strings.pocketDeactivatedSnackbar(pocket.name)),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -253,28 +263,32 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
   Future<void> _handleDelete() async {
     final pocket = widget.pocket;
     if (pocket == null) return;
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Hapus Pocket?'),
+        title: Text(strings.deletePocketDialogTitle),
         content: Text(
-          'Pocket "${pocket.name}" akan dihapus permanen. Dana terkunci sebesar '
-          '${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)} akan kembali ke Uang Bebas Pakai.',
+          strings.deletePocketDialogBody(
+            pocket.name,
+            CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Batal'),
+            child: Text(strings.cancelButton),
           ),
           FilledButton(
             key: const Key('btn_confirm_delete_pocket'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.deficitAlert,
+              backgroundColor: palette.deficitAlert,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Hapus'),
+            child: Text(strings.deleteButton),
           ),
         ],
       ),
@@ -291,7 +305,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('Pocket "${pocket.name}" dihapus'),
+            content: Text(strings.pocketDeletedSnackbar(pocket.name)),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -306,11 +320,17 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appPreferencesProvider);
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
     final safeToSpendAsync = ref.watch(mainSafeToSpendProvider);
     final currentSafeToSpend = safeToSpendAsync.value ?? 0;
-    final projectedSafeToSpend = _computeProjectedSafeToSpend(currentSafeToSpend);
+    final projectedSafeToSpend =
+        _computeProjectedSafeToSpend(currentSafeToSpend);
     final isDebtPayable = _behaviorType == PocketModel.behaviorDebtPayable;
-    final isDebtReceivable = _behaviorType == PocketModel.behaviorDebtReceivable;
+    final isDebtReceivable =
+        _behaviorType == PocketModel.behaviorDebtReceivable;
     final willBeDeficit = !isDebtReceivable && projectedSafeToSpend < 0;
 
     return Padding(
@@ -329,7 +349,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.surfaceBorder,
+                  color: palette.surfaceBorder,
                   borderRadius: BorderRadius.circular(100),
                 ),
               ),
@@ -342,42 +362,48 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    _isEditMode ? 'Edit Pocket' : 'Tambah Pocket Baru',
+                    _isEditMode
+                        ? strings.editPocketTitle
+                        : strings.addNewPocketTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+                      color: palette.textPrimary,
                       letterSpacing: -0.3,
                     ),
                   ),
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
-                  tooltip: 'Tutup',
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: palette.textSecondary,
+                  ),
+                  tooltip: strings.closeTooltip,
                 ),
               ],
             ),
             const SizedBox(height: 12),
 
             // Nama Pocket
-            const _SectionLabel('Nama Pocket'),
+            _SectionLabel(strings.pocketNameLabel, palette: palette),
             const SizedBox(height: 6),
             TextField(
               key: const Key('pocket_name_field'),
               controller: _nameController,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                hintText: 'Contoh: Kirim Kakak, Servis Laptop',
+              style: TextStyle(color: palette.textPrimary),
+              decoration: InputDecoration(
+                hintText: strings.pocketNameHint,
               ),
             ),
             const SizedBox(height: 16),
 
             // Pilihan Ikon
-            const _SectionLabel('Pilih Ikon'),
+            _SectionLabel(strings.chooseIconLabel, palette: palette),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -391,28 +417,31 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                     size: 16,
                     color: isSelected
                         ? Colors.white
-                        : AppColors.softContainerText,
+                        : palette.softContainerText,
                   ),
-                  label: Text(option.label),
+                  label: Text(
+                    strings.pocketIconLabel(option.key, option.label),
+                  ),
                   selected: isSelected,
-                  selectedColor: AppColors.primaryAction,
-                  backgroundColor: AppColors.softContainer,
+                  selectedColor: palette.primaryAction,
+                  backgroundColor: palette.softContainer,
                   labelStyle: TextStyle(
                     color: isSelected
                         ? Colors.white
-                        : AppColors.softContainerText,
+                        : palette.softContainerText,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                   showCheckmark: false,
-                  onSelected: (_) => setState(() => _selectedIcon = option.key),
+                  onSelected: (_) =>
+                      setState(() => _selectedIcon = option.key),
                 );
               }).toList(),
             ),
             const SizedBox(height: 16),
 
             // Tipe Perilaku (behavior_type)
-            const _SectionLabel('Jenis Amplop'),
+            _SectionLabel(strings.envelopeTypeLabel, palette: palette),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -421,19 +450,22 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 final isSelected = _behaviorType == option.value;
                 return ChoiceChip(
                   key: Key('pocket_behavior_${option.value}'),
-                  label: Text(option.label),
+                  label: Text(
+                    strings.pocketBehaviorLabel(option.value, option.label),
+                  ),
                   selected: isSelected,
-                  selectedColor: AppColors.primaryAction,
-                  backgroundColor: AppColors.softContainer,
+                  selectedColor: palette.primaryAction,
+                  backgroundColor: palette.softContainer,
                   labelStyle: TextStyle(
                     color: isSelected
                         ? Colors.white
-                        : AppColors.softContainerText,
+                        : palette.softContainerText,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                   showCheckmark: false,
-                  onSelected: (_) => setState(() => _behaviorType = option.value),
+                  onSelected: (_) =>
+                      setState(() => _behaviorType = option.value),
                 );
               }).toList(),
             ),
@@ -441,20 +473,21 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
             // Target & Dana Terkunci / Piutang
             if (isDebtReceivable) ...[
-              const _SectionLabel('Nominal Piutang / Talangan Saat Ini'),
+              _SectionLabel(strings.currentReceivableLabel, palette: palette),
               const SizedBox(height: 6),
               TextField(
                 key: const Key('pocket_allocated_field'),
                 controller: _allocatedController,
                 keyboardType: TextInputType.number,
                 inputFormatters: const [RupiahInputFormatter()],
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  color: palette.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   prefixText: 'Rp ',
-                  hintText: '0 (Kosongkan jika baru akan menalangi)',
+                  hintText: strings.receivableHint,
                 ),
               ),
             ] else ...[
@@ -466,8 +499,9 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                       children: [
                         _SectionLabel(
                           isDebtPayable
-                              ? 'Total / Sisa Hutangku'
-                              : 'Target Anggaran',
+                              ? strings.totalRemainingMyDebtLabel
+                              : strings.budgetTargetLabel,
+                          palette: palette,
                         ),
                         const SizedBox(height: 6),
                         TextField(
@@ -475,9 +509,10 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                           controller: _targetController,
                           keyboardType: TextInputType.number,
                           inputFormatters: const [RupiahInputFormatter()],
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            color: palette.textPrimary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                           decoration: const InputDecoration(
                             prefixText: 'Rp ',
@@ -494,10 +529,11 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                       children: [
                         _SectionLabel(
                           isDebtPayable
-                              ? 'Dana Dikunci Sekarang'
+                              ? strings.lockNowLabel
                               : (_isEditMode
-                                  ? 'Dana Terkunci'
-                                  : 'Kunci Awal (Opsional)'),
+                                  ? strings.lockedFundsLabel
+                                  : strings.initialLockOptionalLabel),
+                          palette: palette,
                         ),
                         const SizedBox(height: 6),
                         TextField(
@@ -505,9 +541,10 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                           controller: _allocatedController,
                           keyboardType: TextInputType.number,
                           inputFormatters: const [RupiahInputFormatter()],
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            color: palette.textPrimary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                           decoration: const InputDecoration(
                             prefixText: 'Rp ',
@@ -525,20 +562,20 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   alignment: Alignment.centerRight,
                   child: ActionChip(
                     key: const Key('btn_lock_full_debt'),
-                    avatar: const Icon(
+                    avatar: Icon(
                       Icons.lock_rounded,
                       size: 15,
-                      color: AppColors.primaryAction,
+                      color: palette.primaryAction,
                     ),
-                    label: const Text('Kunci Penuh'),
-                    backgroundColor: AppColors.softContainer,
+                    label: Text(strings.lockFullAction),
+                    backgroundColor: palette.softContainer,
                     side: BorderSide(
-                      color: AppColors.primaryAction.withValues(alpha: 0.3),
+                      color: palette.primaryAction.withValues(alpha: 0.3),
                     ),
-                    labelStyle: const TextStyle(
+                    labelStyle: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.softContainerText,
+                      color: palette.softContainerText,
                     ),
                     onPressed: _handleLockFullDebt,
                   ),
@@ -546,35 +583,37 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               ],
             ],
 
-            // Live Deficit Warning Banner (Delta-aware untuk mode Edit, disembunyikan untuk DEBT_RECEIVABLE)
+            // Live Deficit Warning Banner
             if (willBeDeficit) ...[
               const SizedBox(height: 12),
               Container(
                 key: const Key('pocket_deficit_warning'),
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: AppColors.deficitBackground,
+                  color: palette.deficitBackground,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.deficitBorder),
+                  border: Border.all(color: palette.deficitBorder),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.warning_amber_rounded,
                       size: 18,
-                      color: AppColors.deficitAlert,
+                      color: palette.deficitAlert,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Perhatian: Uang Bebas Pakai akan menjadi '
-                        '${CurrencyFormatter.formatRupiah(projectedSafeToSpend)} (Defisit).',
-                        style: const TextStyle(
+                        strings.deficitWarningBanner(
+                          CurrencyFormatter.formatRupiah(projectedSafeToSpend),
+                        ),
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.deficitAlert,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                          color: palette.deficitAlert,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
@@ -583,10 +622,10 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               ),
             ],
 
-            // Aturan Potongan (allocation_rule — disembunyikan untuk DEBT_RECEIVABLE)
+            // Aturan Potongan (allocation_rule)
             if (!isDebtReceivable) ...[
               const SizedBox(height: 16),
-              const _SectionLabel('Aturan Potongan Otomatis'),
+              _SectionLabel(strings.autoDeductionRuleLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -595,14 +634,16 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   final isSelected = _allocationRule == option.value;
                   return ChoiceChip(
                     key: Key('pocket_rule_${option.value}'),
-                    label: Text(option.label),
+                    label: Text(
+                      strings.pocketRuleLabel(option.value, option.label),
+                    ),
                     selected: isSelected,
-                    selectedColor: AppColors.primaryAction,
-                    backgroundColor: AppColors.softContainer,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.softContainer,
                     labelStyle: TextStyle(
                       color: isSelected
                           ? Colors.white
-                          : AppColors.softContainerText,
+                          : palette.softContainerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -620,7 +661,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
               if (_allocationRule == 'CUSTOM_PERCENTAGE') ...[
                 const SizedBox(height: 12),
-                const _SectionLabel('Persentase Potongan per Pemasukan (1–100%)'),
+                _SectionLabel(strings.customPercentageLabel, palette: palette),
                 const SizedBox(height: 6),
                 TextField(
                   key: const Key('pocket_custom_split_field'),
@@ -630,31 +671,33 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(3),
                   ],
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    color: palette.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                  decoration: const InputDecoration(
-                    hintText: 'Contoh: 50',
+                  decoration: InputDecoration(
+                    hintText: strings.customPercentageHint,
                     suffixText: '%',
                   ),
                 ),
               ] else if (_allocationRule == 'FIXED_PER_INCOME') ...[
                 const SizedBox(height: 12),
-                const _SectionLabel('Nominal Tetap per Pemasukan Utama'),
+                _SectionLabel(strings.fixedPerIncomeLabel, palette: palette),
                 const SizedBox(height: 6),
                 TextField(
                   key: const Key('pocket_custom_split_field'),
                   controller: _customSplitController,
                   keyboardType: TextInputType.number,
                   inputFormatters: const [RupiahInputFormatter()],
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    color: palette.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     prefixText: 'Rp ',
-                    hintText: 'Contoh: 100.000',
+                    hintText: strings.fixedPerIncomeHint,
                   ),
                 ),
               ],
@@ -664,10 +707,10 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               const SizedBox(height: 12),
               Text(
                 _errorMessage!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.deficitAlert,
+                  color: palette.deficitAlert,
                 ),
               ),
             ],
@@ -681,7 +724,11 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               child: FilledButton(
                 key: const Key('btn_save_pocket'),
                 onPressed: _isSubmitting ? null : _handleSave,
-                child: Text(_isEditMode ? 'Simpan Perubahan' : 'Simpan Pocket'),
+                child: Text(
+                  _isEditMode
+                      ? strings.saveChangesButton
+                      : strings.savePocketButton,
+                ),
               ),
             ),
 
@@ -695,7 +742,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                       key: const Key('btn_deactivate_pocket'),
                       onPressed: _isSubmitting ? null : _handleDeactivate,
                       icon: const Icon(Icons.visibility_off_outlined, size: 18),
-                      label: const Text('Nonaktifkan'),
+                      label: Text(strings.deactivateButton),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -704,11 +751,11 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                       key: const Key('btn_delete_pocket'),
                       onPressed: _isSubmitting ? null : _handleDelete,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.deficitAlert,
-                        side: const BorderSide(color: AppColors.deficitBorder),
+                        foregroundColor: palette.deficitAlert,
+                        side: BorderSide(color: palette.deficitBorder),
                       ),
                       icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      label: const Text('Hapus'),
+                      label: Text(strings.deleteButton),
                     ),
                   ),
                 ],
@@ -723,17 +770,18 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
 class _SectionLabel extends StatelessWidget {
   final String text;
+  final AppPalette palette;
 
-  const _SectionLabel(this.text);
+  const _SectionLabel(this.text, {required this.palette});
 
   @override
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w700,
-        color: AppColors.textSecondary,
+        color: palette.textSecondary,
       ),
     );
   }

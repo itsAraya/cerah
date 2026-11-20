@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/engine/recalculation_engine.dart';
+import '../../../../core/localization/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
@@ -18,15 +19,18 @@ class LiveSimulationPreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalRawCut = simulations.fold<int>(0, (sum, item) => sum + item.rawCut);
+    final palette = AppPalette.of(context);
+    final strings = AppStrings.of(context);
+    final totalRawCut =
+        simulations.fold<int>(0, (sum, item) => sum + item.rawCut);
 
     return Container(
       key: const Key('live_simulation_preview_card'),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -36,12 +40,12 @@ class LiveSimulationPreviewCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.softContainer,
+                  color: palette.softContainer,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.auto_graph_rounded,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                   size: 20,
                 ),
               ),
@@ -50,20 +54,20 @@ class LiveSimulationPreviewCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Simulasi Potongan Langsung',
+                    Text(
+                      strings.liveSimulationTitle,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                        color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Estimasi potong otomatis tiap pemasukan utama',
+                      strings.liveSimulationSubtitle,
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textSecondary.withValues(alpha: 0.9),
+                        color: palette.textSecondary.withValues(alpha: 0.9),
                       ),
                     ),
                   ],
@@ -72,16 +76,16 @@ class LiveSimulationPreviewCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppColors.softContainer,
+                  color: palette.softContainer,
                   borderRadius: BorderRadius.circular(100),
                 ),
                 child: Text(
-                  '$cycleDurationDays Hari',
-                  style: const TextStyle(
+                  strings.daysPill(cycleDurationDays),
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.softContainerText,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    color: palette.softContainerText,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
@@ -94,34 +98,34 @@ class LiveSimulationPreviewCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
               decoration: BoxDecoration(
-                color: AppColors.backgroundCanvas,
+                color: palette.backgroundCanvas,
                 borderRadius: BorderRadius.circular(AppRadii.control),
-                border: Border.all(color: AppColors.surfaceBorder),
+                border: Border.all(color: palette.surfaceBorder),
               ),
-              child: const Column(
+              child: Column(
                 children: [
                   Icon(
                     Icons.savings_outlined,
                     size: 32,
-                    color: AppColors.softContainerText,
+                    color: palette.softContainerText,
                   ),
-                  SizedBox(height: 10),
+                  const SizedBox(height: 10),
                   Text(
-                    'Belum Ada Pocket Kewajiban Aktif',
+                    strings.noObligationPocketsTitle,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+                      color: palette.textPrimary,
                     ),
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
-                    'Buat pocket Kewajiban Tetap atau Dana Tujuan di Beranda untuk melihat simulasi potongan otomatis per pemasukan.',
+                    strings.noObligationPocketsSubtitle,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       height: 1.4,
                     ),
                   ),
@@ -130,13 +134,17 @@ class LiveSimulationPreviewCard extends StatelessWidget {
             )
           else ...[
             for (var i = 0; i < simulations.length; i++) ...[
-              _SimulationRow(simulation: simulations[i]),
+              _SimulationRow(
+                simulation: simulations[i],
+                palette: palette,
+                strings: strings,
+              ),
               if (i < simulations.length - 1)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Divider(
                     height: 1,
-                    color: AppColors.surfaceBorder,
+                    color: palette.surfaceBorder,
                   ),
                 ),
             ],
@@ -144,28 +152,32 @@ class LiveSimulationPreviewCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: AppColors.softContainer.withValues(alpha: 0.7),
+                color: palette.softContainer.withValues(alpha: 0.7),
                 borderRadius: BorderRadius.circular(AppRadii.control),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Total Potongan / Pemasukan',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.softContainerText,
+                  Flexible(
+                    child: Text(
+                      strings.totalDeductionPerIncome,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: palette.softContainerText,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     CurrencyFormatter.formatRupiah(totalRawCut),
                     key: const Key('live_simulation_total'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
-                      color: AppColors.softContainerText,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: palette.softContainerText,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -180,8 +192,14 @@ class LiveSimulationPreviewCard extends StatelessWidget {
 
 class _SimulationRow extends StatelessWidget {
   final ObligationCutSimulation simulation;
+  final AppPalette palette;
+  final AppStrings strings;
 
-  const _SimulationRow({required this.simulation});
+  const _SimulationRow({
+    required this.simulation,
+    required this.palette,
+    required this.strings,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -194,14 +212,14 @@ class _SimulationRow extends StatelessWidget {
           width: 40,
           height: 40,
           decoration: BoxDecoration(
-            color: AppColors.backgroundCanvas,
+            color: palette.backgroundCanvas,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.surfaceBorder),
+            border: Border.all(color: palette.surfaceBorder),
           ),
           child: Icon(
             PocketUiHelpers.getIconData(pocket.icon),
             size: 20,
-            color: AppColors.primaryAction,
+            color: palette.primaryAction,
           ),
         ),
         const SizedBox(width: 12),
@@ -211,10 +229,10 @@ class _SimulationRow extends StatelessWidget {
             children: [
               Text(
                 pocket.name,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: palette.textPrimary,
                 ),
               ),
               const SizedBox(height: 4),
@@ -226,25 +244,27 @@ class _SimulationRow extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: AppColors.softContainer,
+                      color: palette.softContainer,
                       borderRadius: BorderRadius.circular(100),
                     ),
                     child: Text(
                       simulation.ratioLabel,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.softContainerText,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        color: palette.softContainerText,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                   Text(
-                    'Target ${CurrencyFormatter.formatRupiah(pocket.targetAmount)}',
-                    style: const TextStyle(
+                    strings.targetLabel(
+                      CurrencyFormatter.formatRupiah(pocket.targetAmount),
+                    ),
+                    style: TextStyle(
                       fontSize: 11,
-                      color: AppColors.textSecondary,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: palette.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -253,13 +273,17 @@ class _SimulationRow extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   simulation.actualNextCut == 0
-                      ? 'Target sudah penuh — potongan berikutnya Rp 0'
-                      : 'Sisa target: potongan berikutnya ${CurrencyFormatter.formatRupiah(simulation.actualNextCut)}',
-                  style: const TextStyle(
+                      ? strings.targetFullNextZero
+                      : strings.remainingTargetNextCut(
+                          CurrencyFormatter.formatRupiah(
+                            simulation.actualNextCut,
+                          ),
+                        ),
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.positiveIndicator,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    color: palette.positiveIndicator,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -272,19 +296,19 @@ class _SimulationRow extends StatelessWidget {
           children: [
             Text(
               CurrencyFormatter.formatRupiah(simulation.rawCut),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
-                fontFeatures: [FontFeature.tabularFigures()],
+                color: palette.textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
             const SizedBox(height: 2),
-            const Text(
-              'per pemasukan',
+            Text(
+              strings.perIncomeSuffix,
               style: TextStyle(
                 fontSize: 11,
-                color: AppColors.textMuted,
+                color: palette.textMuted,
               ),
             ),
           ],

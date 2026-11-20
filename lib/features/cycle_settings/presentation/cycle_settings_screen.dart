@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/localization/app_strings.dart';
 import '../../../core/models/cycle_settings_model.dart';
+import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -12,7 +14,8 @@ class CycleSettingsScreen extends ConsumerStatefulWidget {
   const CycleSettingsScreen({super.key});
 
   @override
-  ConsumerState<CycleSettingsScreen> createState() => _CycleSettingsScreenState();
+  ConsumerState<CycleSettingsScreen> createState() =>
+      _CycleSettingsScreenState();
 }
 
 class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
@@ -47,14 +50,14 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     return parsed;
   }
 
-  String? get _durationErrorText {
+  String? _durationErrorText(AppStrings strings) {
     final text = _durationController.text.trim();
     if (text.isEmpty) {
-      return 'Durasi siklus wajib diisi (1–365 hari)';
+      return strings.durationEmptyError;
     }
     final parsed = int.tryParse(text);
     if (parsed == null || parsed < 1 || parsed > 365) {
-      return 'Masukkan angka antara 1 sampai 365 hari';
+      return strings.durationRangeError;
     }
     return null;
   }
@@ -73,6 +76,9 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     final validDuration = _parsedDuration;
     if (validDuration == null || _isSaving) return;
 
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
     setState(() => _isSaving = true);
     try {
       final repo = ref.read(financeRepositoryProvider);
@@ -81,7 +87,8 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
       await repo.saveCycleSettings(
         cycleDurationDays: validDuration,
         triggerMode: _draftTriggerMode,
-        fixedDayOfMonth: _draftTriggerMode == 'FIXED_DATE' ? _draftFixedDay : null,
+        fixedDayOfMonth:
+            _draftTriggerMode == 'FIXED_DATE' ? _draftFixedDay : null,
         referenceTimestamp: now,
       );
 
@@ -92,8 +99,11 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
           SnackBar(
             content: Text(
               _draftTriggerMode == 'FIXED_DATE'
-                  ? 'Siklus $validDuration hari (Tanggal $_draftFixedDay) disimpan'
-                  : 'Siklus $validDuration hari (Berbasis Pemasukan) disimpan',
+                  ? strings.cycleSavedFixedSnackbar(
+                      validDuration,
+                      _draftFixedDay,
+                    )
+                  : strings.cycleSavedEventSnackbar(validDuration),
             ),
             duration: const Duration(seconds: 2),
           ),
@@ -105,8 +115,8 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('Gagal menyimpan pengaturan: $e'),
-            backgroundColor: AppColors.deficitAlert,
+            content: Text(strings.failedToSaveSettings(e)),
+            backgroundColor: palette.deficitAlert,
           ),
         );
     } finally {
@@ -118,13 +128,18 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final prefs = ref.watch(appPreferencesProvider);
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
     final cycleAsync = ref.watch(cycleSettingsStreamProvider);
     final pocketsAsync = ref.watch(pocketsStreamProvider);
     final engine = ref.watch(recalculationEngineProvider);
 
     return Scaffold(
+      backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
-        title: const Text('Pengaturan Siklus'),
+        title: Text(strings.isEn ? 'Settings' : 'Pengaturan'),
       ),
       body: cycleAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -132,8 +147,8 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Text(
-              'Gagal memuat pengaturan siklus: $err',
-              style: const TextStyle(color: AppColors.deficitAlert),
+              strings.failedToLoadCycleSettings(err),
+              style: TextStyle(color: palette.deficitAlert),
               textAlign: TextAlign.center,
             ),
           ),
@@ -144,7 +159,8 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
           final parsed = _parsedDuration;
           final effectiveDuration = parsed ?? _lastValidDurationDays;
           final isValid = parsed != null;
-          final ratioDescription = engine.describeAutoCycleRatio(effectiveDuration);
+          final ratioDescription =
+              engine.describeAutoCycleRatio(effectiveDuration);
           final pockets = pocketsAsync.valueOrNull ?? const [];
           final simulations = engine.simulateObligationCuts(
             pockets: pockets,
@@ -159,12 +175,33 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      _buildAppearanceAndLanguageSection(
+                        prefs: prefs,
+                        palette: palette,
+                        strings: strings,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        strings.isEn ? 'Cycle Settings' : 'Pengaturan Siklus',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: palette.textPrimary,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       _buildDurationSection(
                         effectiveDuration: effectiveDuration,
                         ratioDescription: ratioDescription,
+                        palette: palette,
+                        strings: strings,
                       ),
                       const SizedBox(height: 20),
-                      _buildTriggerModeSection(),
+                      _buildTriggerModeSection(
+                        palette: palette,
+                        strings: strings,
+                      ),
                       const SizedBox(height: 20),
                       LiveSimulationPreviewCard(
                         cycleDurationDays: effectiveDuration,
@@ -178,10 +215,10 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 top: false,
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                  decoration: const BoxDecoration(
-                    color: AppColors.surfaceCard,
+                  decoration: BoxDecoration(
+                    color: palette.surfaceCard,
                     border: Border(
-                      top: BorderSide(color: AppColors.surfaceBorder),
+                      top: BorderSide(color: palette.surfaceBorder),
                     ),
                   ),
                   child: SizedBox(
@@ -198,7 +235,7 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Text('Simpan Pengaturan Siklus'),
+                          : Text(strings.saveCycleSettingsButton),
                     ),
                   ),
                 ),
@@ -210,18 +247,214 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     );
   }
 
+  Widget _buildAppearanceAndLanguageSection({
+    required AppPreferencesState prefs,
+    required AppPalette palette,
+    required AppStrings strings,
+  }) {
+    final notifier = ref.read(appPreferencesProvider.notifier);
+
+    return Container(
+      key: const Key('appearance_and_language_card'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: palette.surfaceCard,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: palette.surfaceBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // TAMPILAN & TEMA
+          Row(
+            children: [
+              Icon(
+                palette.isDark
+                    ? Icons.dark_mode_rounded
+                    : Icons.light_mode_rounded,
+                color: palette.softContainerText,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  strings.appearanceSectionTitle,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                key: const Key('theme_mode_light'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                avatar: Icon(
+                  Icons.wb_sunny_outlined,
+                  size: 15,
+                  color: prefs.themeMode == ThemeMode.light
+                      ? Colors.white
+                      : palette.softContainerText,
+                ),
+                label: Text(strings.themeLightLabel),
+                selected: prefs.themeMode == ThemeMode.light,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: prefs.themeMode == ThemeMode.light
+                      ? Colors.white
+                      : palette.softContainerText,
+                ),
+                onSelected: (_) => notifier.setThemeMode(ThemeMode.light),
+              ),
+              ChoiceChip(
+                key: const Key('theme_mode_dark'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                avatar: Icon(
+                  Icons.nights_stay_outlined,
+                  size: 15,
+                  color: prefs.themeMode == ThemeMode.dark
+                      ? Colors.white
+                      : palette.softContainerText,
+                ),
+                label: Text(strings.themeDarkLabel),
+                selected: prefs.themeMode == ThemeMode.dark,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: prefs.themeMode == ThemeMode.dark
+                      ? Colors.white
+                      : palette.softContainerText,
+                ),
+                onSelected: (_) => notifier.setThemeMode(ThemeMode.dark),
+              ),
+              ChoiceChip(
+                key: const Key('theme_mode_system'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                avatar: Icon(
+                  Icons.brightness_auto_rounded,
+                  size: 15,
+                  color: prefs.themeMode == ThemeMode.system
+                      ? Colors.white
+                      : palette.softContainerText,
+                ),
+                label: Text(strings.themeSystemLabel),
+                selected: prefs.themeMode == ThemeMode.system,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: prefs.themeMode == ThemeMode.system
+                      ? Colors.white
+                      : palette.softContainerText,
+                ),
+                onSelected: (_) => notifier.setThemeMode(ThemeMode.system),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // BAHASA (INDONESIA / ENGLISH)
+          Row(
+            children: [
+              Icon(
+                Icons.translate_rounded,
+                color: palette.softContainerText,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  strings.languageSectionTitle,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                key: const Key('locale_id'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                label: Text(strings.langIndonesianLabel),
+                selected: !prefs.isEnglish,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: !prefs.isEnglish
+                      ? Colors.white
+                      : palette.softContainerText,
+                ),
+                onSelected: (_) => notifier.setLocale(const Locale('id')),
+              ),
+              ChoiceChip(
+                key: const Key('locale_en'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                label: Text(strings.langEnglishLabel),
+                selected: prefs.isEnglish,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                showCheckmark: false,
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: prefs.isEnglish
+                      ? Colors.white
+                      : palette.softContainerText,
+                ),
+                onSelected: (_) => notifier.setLocale(const Locale('en')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildDurationSection({
     required int effectiveDuration,
     required String ratioDescription,
+    required AppPalette palette,
+    required AppStrings strings,
   }) {
     final parsed = _parsedDuration;
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -231,34 +464,34 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.softContainer,
+                  color: palette.softContainer,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.calendar_month_rounded,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                   size: 20,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Durasi Siklus Pemasukan',
+                      strings.incomeCycleDurationTitle,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                        color: palette.textPrimary,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
-                      'Menentukan batas belanja harian & rasio potong otomatis',
+                      strings.incomeCycleDurationSubtitle,
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                     ),
                   ],
@@ -273,16 +506,18 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
             children: [
               _DurationPresetChip(
                 key: const Key('preset_14_days'),
-                label: '14 Hari',
-                sublabel: '50% target',
+                label: strings.preset14Days,
+                sublabel: strings.preset14Sub,
                 selected: parsed == 14,
+                palette: palette,
                 onTap: () => _selectPreset(14),
               ),
               _DurationPresetChip(
                 key: const Key('preset_30_days'),
-                label: '30 Hari',
-                sublabel: '100% target',
+                label: strings.preset30Days,
+                sublabel: strings.preset30Sub,
                 selected: parsed == 30,
+                palette: palette,
                 onTap: () => _selectPreset(30),
               ),
             ],
@@ -296,17 +531,17 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(3),
             ],
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-              fontFeatures: [FontFeature.tabularFigures()],
+              color: palette.textPrimary,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
             decoration: InputDecoration(
-              labelText: 'Atau masukkan durasi kustom',
-              hintText: 'Contoh: 23',
-              suffixText: 'Hari',
-              errorText: _durationErrorText,
+              labelText: strings.customDurationLabel,
+              hintText: strings.customDurationHint,
+              suffixText: strings.daysUnit,
+              errorText: _durationErrorText(strings),
             ),
             onChanged: (value) {
               setState(() {
@@ -322,25 +557,28 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: AppColors.softContainer.withValues(alpha: 0.65),
+              color: palette.softContainer.withValues(alpha: 0.65),
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.info_outline_rounded,
                   size: 16,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Rasio otomatis aktif ($effectiveDuration hari): $ratioDescription per pemasukan.',
-                    style: const TextStyle(
+                    strings.activeAutoRatioInfo(
+                      effectiveDuration,
+                      ratioDescription,
+                    ),
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.softContainerText,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: palette.softContainerText,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -352,13 +590,16 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     );
   }
 
-  Widget _buildTriggerModeSection() {
+  Widget _buildTriggerModeSection({
+    required AppPalette palette,
+    required AppStrings strings,
+  }) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -368,34 +609,34 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.softContainer,
+                  color: palette.softContainer,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.bolt_rounded,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                   size: 20,
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Mode Pemicu Siklus',
+                      strings.cycleTriggerModeTitle,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                        color: palette.textPrimary,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
-                      'Pilih kapan rentang siklus baru mulai dihitung',
+                      strings.cycleTriggerModeSubtitle,
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                     ),
                   ],
@@ -406,9 +647,10 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
           const SizedBox(height: 14),
           _TriggerModeOptionCard(
             key: const Key('mode_event_driven'),
-            title: 'Berbasis Pemasukan (Event-Driven)',
-            subtitle: 'Siklus langsung di-reset setiap pemasukan utama dicatat. Cocok untuk jadwal gajian fleksibel.',
+            title: strings.eventDrivenTitle,
+            subtitle: strings.eventDrivenSubtitle,
             selected: _draftTriggerMode == 'EVENT_DRIVEN',
+            palette: palette,
             onTap: () {
               setState(() => _draftTriggerMode = 'EVENT_DRIVEN');
             },
@@ -416,9 +658,10 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
           const SizedBox(height: 10),
           _TriggerModeOptionCard(
             key: const Key('mode_fixed_date'),
-            title: 'Tanggal Tetap Bulanan (Fixed Date)',
-            subtitle: 'Siklus selalu mengikuti tanggal gajian tetap tiap bulan.',
+            title: strings.fixedDateTitle,
+            subtitle: strings.fixedDateSubtitle,
             selected: _draftTriggerMode == 'FIXED_DATE',
+            palette: palette,
             onTap: () {
               setState(() => _draftTriggerMode = 'FIXED_DATE');
             },
@@ -428,9 +671,13 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
             DropdownButtonFormField<int>(
               key: const Key('fixed_day_picker'),
               initialValue: _draftFixedDay,
-              decoration: const InputDecoration(
-                labelText: 'Tanggal Gajian Tetap (1–31)',
-                prefixIcon: Icon(Icons.event_repeat_rounded, color: AppColors.primaryAction),
+              dropdownColor: palette.surfaceCard,
+              decoration: InputDecoration(
+                labelText: strings.fixedDayPickerLabel,
+                prefixIcon: Icon(
+                  Icons.event_repeat_rounded,
+                  color: palette.primaryAction,
+                ),
               ),
               items: List.generate(
                 31,
@@ -439,10 +686,11 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                   return DropdownMenuItem<int>(
                     value: day,
                     child: Text(
-                      'Tanggal $day setiap bulan',
-                      style: const TextStyle(
+                      strings.fixedDayItem(day),
+                      style: TextStyle(
                         fontWeight: FontWeight.w600,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        color: palette.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   );
@@ -458,30 +706,31 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
+                  color: palette.warningBackground,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                    color: AppColors.warningIndicator.withValues(alpha: 0.35),
+                    color: palette.warningIndicator.withValues(alpha: 0.35),
                   ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.tips_and_updates_outlined,
                       size: 16,
-                      color: AppColors.warningIndicator,
+                      color: palette.warningIndicator,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Pada bulan pendek (seperti Februari 28/29 hari atau April 30 hari), tanggal $_draftFixedDay otomatis disesuaikan ke hari terakhir bulan tersebut.',
-                        style: const TextStyle(
+                        strings.shortMonthNote(_draftFixedDay),
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.warningIndicator,
+                          color: palette.warningIndicator,
                           height: 1.35,
                         ),
                       ),
@@ -501,6 +750,7 @@ class _DurationPresetChip extends StatelessWidget {
   final String label;
   final String sublabel;
   final bool selected;
+  final AppPalette palette;
   final VoidCallback onTap;
 
   const _DurationPresetChip({
@@ -508,6 +758,7 @@ class _DurationPresetChip extends StatelessWidget {
     required this.label,
     required this.sublabel,
     required this.selected,
+    required this.palette,
     required this.onTap,
   });
 
@@ -520,10 +771,10 @@ class _DurationPresetChip extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: selected ? AppColors.primaryAction : AppColors.backgroundCanvas,
+          color: selected ? palette.primaryAction : palette.backgroundCanvas,
           borderRadius: BorderRadius.circular(AppRadii.control),
           border: Border.all(
-            color: selected ? AppColors.primaryAction : AppColors.surfaceBorder,
+            color: selected ? palette.primaryAction : palette.surfaceBorder,
             width: 1.5,
           ),
         ),
@@ -536,7 +787,7 @@ class _DurationPresetChip extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
-                color: selected ? Colors.white : AppColors.textPrimary,
+                color: selected ? Colors.white : palette.textPrimary,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -548,7 +799,7 @@ class _DurationPresetChip extends StatelessWidget {
                 fontWeight: FontWeight.w600,
                 color: selected
                     ? Colors.white.withValues(alpha: 0.9)
-                    : AppColors.textSecondary,
+                    : palette.textSecondary,
               ),
             ),
           ],
@@ -562,6 +813,7 @@ class _TriggerModeOptionCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool selected;
+  final AppPalette palette;
   final VoidCallback onTap;
 
   const _TriggerModeOptionCard({
@@ -569,6 +821,7 @@ class _TriggerModeOptionCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.selected,
+    required this.palette,
     required this.onTap,
   });
 
@@ -582,11 +835,11 @@ class _TriggerModeOptionCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.softContainer.withValues(alpha: 0.65)
-              : AppColors.backgroundCanvas,
+              ? palette.softContainer.withValues(alpha: 0.65)
+              : palette.backgroundCanvas,
           borderRadius: BorderRadius.circular(AppRadii.control),
           border: Border.all(
-            color: selected ? AppColors.primaryAction : AppColors.surfaceBorder,
+            color: selected ? palette.primaryAction : palette.surfaceBorder,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -600,7 +853,7 @@ class _TriggerModeOptionCard extends StatelessWidget {
                     ? Icons.radio_button_checked_rounded
                     : Icons.radio_button_off_rounded,
                 size: 20,
-                color: selected ? AppColors.primaryAction : AppColors.textMuted,
+                color: selected ? palette.primaryAction : palette.textMuted,
               ),
             ),
             const SizedBox(width: 12),
@@ -614,16 +867,16 @@ class _TriggerModeOptionCard extends StatelessWidget {
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                       color: selected
-                          ? AppColors.softContainerText
-                          : AppColors.textPrimary,
+                          ? palette.softContainerText
+                          : palette.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     subtitle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       height: 1.35,
                     ),
                   ),

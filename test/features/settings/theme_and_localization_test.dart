@@ -1,0 +1,314 @@
+import 'dart:ui';
+
+import 'package:cerah/core/database/app_database.dart';
+import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/models/pocket_model.dart';
+import 'package:cerah/core/models/transaction_model.dart';
+import 'package:cerah/core/preferences/app_preferences_provider.dart';
+import 'package:cerah/core/providers/finance_providers.dart';
+import 'package:cerah/core/repositories/finance_repository.dart';
+import 'package:cerah/core/theme/app_colors.dart';
+import 'package:cerah/features/home/presentation/widgets/hero_safe_to_spend_card.dart';
+import 'package:cerah/main.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  const fixedNow = 1700000000000;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  test(
+      'AppPreferencesNotifier loads defaults and persists ThemeMode (system/light/dark) and Locale (id/en) to SharedPreferences',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    final initialLoaded = await AppPreferencesNotifier.loadFromPrefs(prefs);
+    expect(initialLoaded.themeMode, equals(ThemeMode.system));
+    expect(initialLoaded.locale, equals(const Locale('id')));
+    expect(initialLoaded.isEnglish, isFalse);
+
+    final notifier = AppPreferencesNotifier(
+      initialState: initialLoaded,
+      prefs: prefs,
+    );
+
+    // Ubah ke Dark Mode & English
+    await notifier.setThemeMode(ThemeMode.dark);
+    await notifier.setLocale(const Locale('en'));
+
+    expect(notifier.state.themeMode, equals(ThemeMode.dark));
+    expect(notifier.state.locale, equals(const Locale('en')));
+    expect(notifier.state.isEnglish, isTrue);
+
+    // Pastikan tersimpan di SharedPreferences dan dapat dimuat ulang
+    final reloaded = await AppPreferencesNotifier.loadFromPrefs(prefs);
+    expect(reloaded.themeMode, equals(ThemeMode.dark));
+    expect(reloaded.locale, equals(const Locale('en')));
+
+    // Ubah kembali ke Light Mode & Bahasa Indonesia
+    await notifier.setThemeMode(ThemeMode.light);
+    await notifier.setLocale(const Locale('id'));
+    final reloadedLightId = await AppPreferencesNotifier.loadFromPrefs(prefs);
+    expect(reloadedLightId.themeMode, equals(ThemeMode.light));
+    expect(reloadedLightId.locale, equals(const Locale('id')));
+  });
+
+  testWidgets(
+      'HeroSafeToSpendCard triggers shining sheen animation on tap and mouse hover and disposes cleanly without ticker leaks',
+      (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          recalculationEngineProvider.overrideWithValue(engine),
+          financeRepositoryProvider.overrideWithValue(repo),
+          currentTimeProvider.overrideWithValue(fixedNow),
+        ],
+        child: const CerahApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. Verifikasi logo aplikasi tampil di HomeHeader
+    expect(find.byKey(const Key('home_header_app_logo')), findsOneWidget);
+
+    // 2. Verifikasi posisi awal shining layer = 0.0
+    double readSheenProgress() {
+      final paintWidget = tester.widget<CustomPaint>(
+        find.byKey(const Key('hero_shining_sheen_layer')),
+      );
+      final painter = paintWidget.painter! as HeroDiagonalSheenPainter;
+      return painter.progress;
+    }
+
+    expect(readSheenProgress(), equals(0.0));
+
+    // 3. Tap pada HeroSafeToSpendCard memicu animasi shining
+    await tester.tap(find.byKey(const Key('hero_safe_to_spend_tap_target')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    final midTapProgress = readSheenProgress();
+    expect(midTapProgress, greaterThan(0.15));
+
+    // Tap beruntun saat animasi masih berjalan aman & tidak crash
+    await tester.tap(find.byKey(const Key('hero_safe_to_spend_tap_target')));
+    await tester.pumpAndSettle();
+    expect(readSheenProgress(), equals(0.0));
+
+    // 4. Hover mouse (Desktop) memicu animasi shining
+    final mouseGesture = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouseGesture.addPointer(location: Offset.zero);
+    addTearDown(mouseGesture.removePointer);
+
+    final heroCenter = tester.getCenter(
+      find.byKey(const Key('hero_safe_to_spend_mouse_region')),
+    );
+    await mouseGesture.moveTo(heroCenter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    expect(readSheenProgress(), greaterThan(0.15));
+
+    await tester.pumpAndSettle();
+    expect(readSheenProgress(), equals(0.0));
+
+    // 5. Unmount widget tree untuk memastikan AnimationController.dispose() bersih tanpa ticker leak
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    await db.close();
+  });
+
+  testWidgets(
+      'Switching ThemeMode (Light/Dark/System) and Locale (id/en) in CycleSettingsScreen reactively updates HomeScreen and Deficit Dark Theme',
+      (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          recalculationEngineProvider.overrideWithValue(engine),
+          financeRepositoryProvider.overrideWithValue(repo),
+          currentTimeProvider.overrideWithValue(fixedNow),
+        ],
+        child: const CerahApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Default bahasa Indonesia
+    expect(find.text('Uang Bebas Pakai'), findsOneWidget);
+    expect(find.text('Amplop Anggaran (Pockets)'), findsOneWidget);
+    expect(find.text('Transaksi Terakhir'), findsOneWidget);
+
+    // Buka halaman Pengaturan dari HomeHeader
+    await tester.tap(find.byKey(const Key('btn_cycle_settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('appearance_and_language_card')), findsOneWidget);
+    expect(find.text('Tampilan & Tema'), findsOneWidget);
+    expect(find.text('Bahasa'), findsOneWidget);
+
+    // Pilih tema Gelap (Dark) dan bahasa Inggris (English)
+    await tester.tap(find.byKey(const Key('theme_mode_dark')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('locale_en')));
+    await tester.pumpAndSettle();
+
+    // Verifikasi teks halaman Pengaturan langsung berubah ke Bahasa Inggris
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Appearance & Theme'), findsOneWidget);
+    expect(find.text('Income Cycle Duration'), findsOneWidget);
+    expect(find.text('Save Cycle Settings'), findsOneWidget);
+
+    // Kembali ke HomeScreen
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Verifikasi HomeScreen tampil dalam Bahasa Inggris & Dark Mode
+    expect(find.text('Safe-to-Spend'), findsOneWidget);
+    expect(find.text('Today\'s safe limit: Rp 0 / day'), findsOneWidget);
+    expect(find.text('Budget Envelopes (Pockets)'), findsOneWidget);
+    expect(find.text('Recent Transactions'), findsOneWidget);
+    expect(find.text('Record'), findsOneWidget);
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+    expect(scaffold.backgroundColor, equals(AppColors.darkBackgroundCanvas));
+
+    // Buat kondisi defisit dan verifikasi warna defisit Dark Mode (#3B1220 / #FB7185)
+    await repo.createPocket(
+      const PocketModel(
+        id: 'pocket_deficit_dark',
+        name: 'Emergency Lock',
+        icon: 'savings',
+        behaviorType: 'SINKING_FUND',
+        targetAmount: 100000,
+        allocatedAmount: 100000,
+        isActive: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('BUDGET DEFICIT'), findsOneWidget);
+    expect(find.text('CHECK POCKETS'), findsOneWidget);
+    final heroContainer = tester.widget<Container>(
+      find.byKey(const Key('hero_safe_to_spend_card')),
+    );
+    final decoration = heroContainer.decoration! as BoxDecoration;
+    expect(decoration.color, equals(AppColors.darkDeficitBackground));
+
+    await db.close();
+  });
+
+  testWidgets(
+      'Renders with 0 overflow on narrow 360x800 screen across both languages (id & en) and both themes (Light & Dark) with large millions amounts',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // Pemasukan ratusan juta agar kapsul batas harian bernominal jutaan (Rp 10.714.285 / hari)
+    await repo.recordTransaction(
+      const TransactionModel(
+        id: 'tx_large_income',
+        type: 'INCOME',
+        amount: 150000000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        merchantOrNote: 'Bonus Tahunan',
+        isPrimaryIncome: true,
+        timestamp: fixedNow,
+      ),
+    );
+    await repo.createPocket(
+      const PocketModel(
+        id: 'pocket_debt',
+        name: 'Cicilan Motor',
+        icon: 'handshake',
+        behaviorType: PocketModel.behaviorDebtPayable,
+        targetAmount: 5000000,
+        allocatedAmount: 2500000,
+        isActive: true,
+      ),
+    );
+    await repo.createPocket(
+      const PocketModel(
+        id: 'pocket_receivable',
+        name: 'Talangan Kantor',
+        icon: 'handshake',
+        behaviorType: PocketModel.behaviorDebtReceivable,
+        targetAmount: 0,
+        allocatedAmount: 1750000,
+        isActive: true,
+      ),
+    );
+
+    final prefsNotifier = AppPreferencesNotifier();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          recalculationEngineProvider.overrideWithValue(engine),
+          financeRepositoryProvider.overrideWithValue(repo),
+          currentTimeProvider.overrideWithValue(fixedNow),
+          appPreferencesProvider.overrideWith((ref) => prefsNotifier),
+        ],
+        child: const CerahApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Kombinasi 2: ID + Dark Mode
+    await prefsNotifier.setThemeMode(ThemeMode.dark);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Kombinasi 3: EN + Dark Mode
+    await prefsNotifier.setLocale(const Locale('en'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      find.text('Today\'s safe limit: Rp 10.535.714 / day'),
+      findsOneWidget,
+    );
+
+    // Kombinasi 4: EN + Light Mode
+    await prefsNotifier.setThemeMode(ThemeMode.light);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Navigasi ke CycleSettingsScreen pada 360x800 dalam bahasa Inggris
+    await tester.tap(find.byKey(const Key('btn_cycle_settings')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await db.close();
+  });
+}

@@ -1,17 +1,20 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/localization/app_strings.dart';
+import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/csv_export_service.dart';
 
 Future<void> showCsvExportBottomSheet(BuildContext context) {
+  final palette = AppPalette.of(context);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppColors.surfaceCard,
+    backgroundColor: palette.surfaceCard,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
     ),
@@ -44,8 +47,26 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
     }
   }
 
+  String _periodLabel(CsvExportPeriod period, AppStrings strings) {
+    if (!strings.isEn) return period.label;
+    switch (period) {
+      case CsvExportPeriod.weekly:
+        return '1 Week';
+      case CsvExportPeriod.monthly:
+        return '1 Month';
+      case CsvExportPeriod.yearly:
+        return '1 Year';
+      case CsvExportPeriod.all:
+        return 'All Data';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.watch(appPreferencesProvider);
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
     final transactionsAsync = ref.watch(allTransactionsStreamProvider);
     final accountsAsync = ref.watch(accountsStreamProvider);
     final pocketsAsync = ref.watch(pocketsStreamProvider);
@@ -87,7 +108,7 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.surfaceBorder,
+                  color: palette.surfaceBorder,
                   borderRadius: BorderRadius.circular(100),
                 ),
               ),
@@ -98,33 +119,33 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.softContainer,
+                    color: palette.softContainer,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.table_chart_rounded,
-                    color: AppColors.primaryAction,
+                    color: palette.primaryAction,
                     size: 22,
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Ekspor CSV Ramah AI',
+                        strings.csvExportTitle,
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
+                          color: palette.textPrimary,
                         ),
                       ),
                       Text(
-                        'Siap dianalisis di ChatGPT, Claude, Gemini, atau Excel',
+                        strings.csvExportSubtitle,
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.textSecondary,
+                          color: palette.textSecondary,
                         ),
                       ),
                     ],
@@ -132,19 +153,22 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  tooltip: 'Tutup',
+                  tooltip: strings.closeTooltip,
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close_rounded),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: palette.textSecondary,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 20),
-            const Text(
-              'Pilih Rentang Waktu',
+            Text(
+              strings.selectTimeRangeLabel,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: palette.textPrimary,
               ),
             ),
             const SizedBox(height: 10),
@@ -155,17 +179,17 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                 for (final period in CsvExportPeriod.values)
                   ChoiceChip(
                     key: _chipKeyForPeriod(period),
-                    label: Text(period.label),
+                    label: Text(_periodLabel(period, strings)),
                     selected: _selectedPeriod == period,
-                    selectedColor: AppColors.primaryAction,
-                    backgroundColor: AppColors.softContainer,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.softContainer,
                     checkmarkColor: Colors.white,
                     labelStyle: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                       color: _selectedPeriod == period
                           ? Colors.white
-                          : AppColors.softContainerText,
+                          : palette.softContainerText,
                     ),
                     onSelected: (_) {
                       setState(() {
@@ -181,13 +205,13 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: matchingCount > 0
-                    ? AppColors.backgroundCanvas
-                    : AppColors.deficitBackground.withValues(alpha: 0.45),
+                    ? palette.backgroundCanvas
+                    : palette.deficitBackground.withValues(alpha: 0.45),
                 borderRadius: BorderRadius.circular(AppRadii.card),
                 border: Border.all(
                   color: matchingCount > 0
-                      ? AppColors.surfaceBorder
-                      : AppColors.deficitBorder,
+                      ? palette.surfaceBorder
+                      : palette.deficitBorder,
                 ),
               ),
               child: Column(
@@ -201,22 +225,22 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                             : Icons.info_outline_rounded,
                         size: 18,
                         color: matchingCount > 0
-                            ? AppColors.positiveIndicator
-                            : AppColors.deficitAlert,
+                            ? palette.positiveIndicator
+                            : palette.deficitAlert,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           key: const Key('csv_preview_count_text'),
                           matchingCount > 0
-                              ? '$matchingCount transaksi siap diekspor'
-                              : 'Belum ada transaksi pada rentang waktu ini',
+                              ? strings.csvReadyCount(matchingCount)
+                              : strings.csvEmptyRangeText,
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: matchingCount > 0
-                                ? AppColors.textPrimary
-                                : AppColors.deficitAlert,
+                                ? palette.textPrimary
+                                : palette.deficitAlert,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -225,19 +249,19 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Nama file: $fileName',
-                    style: const TextStyle(
+                    strings.csvFileNameLabel(fileName),
+                    style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: palette.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'Format RFC 4180 • Kolom: date, time, type, amount_idr, signed_cashflow_idr, category, account, account_type, pocket, is_primary_income, merchant_or_note',
                     style: TextStyle(
                       fontSize: 11,
-                      color: AppColors.textMuted,
+                      color: palette.textMuted,
                     ),
                   ),
                 ],
@@ -271,7 +295,7 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                         ),
                       )
                     : const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Simpan / Bagikan File .CSV'),
+                label: Text(strings.saveOrShareCsvButton),
               ),
             ),
             const SizedBox(height: 10),
@@ -293,7 +317,7 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
                         )
                     : null,
                 icon: const Icon(Icons.copy_rounded, size: 18),
-                label: const Text('Salin Teks CSV'),
+                label: Text(strings.copyCsvTextButton),
               ),
             ),
           ],
@@ -309,6 +333,7 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
     setState(() => _isExporting = true);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final navigator = Navigator.of(context);
+    final palette = AppPalette.of(context);
     try {
       final exporter = ref.read(csvFileExporterProvider);
       final result = await exporter.exportCsvFile(
@@ -329,7 +354,7 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
       messenger?.showSnackBar(
         SnackBar(
           content: Text('Gagal mengekspor CSV: $e'),
-          backgroundColor: AppColors.deficitAlert,
+          backgroundColor: palette.deficitAlert,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -342,6 +367,7 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
   }) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final navigator = Navigator.of(context);
+    final palette = AppPalette.of(context);
     try {
       final exporter = ref.read(csvFileExporterProvider);
       await exporter.copyCsvToClipboard(csvContent);
@@ -360,7 +386,7 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
       messenger?.showSnackBar(
         SnackBar(
           content: Text('Gagal menyalin CSV: $e'),
-          backgroundColor: AppColors.deficitAlert,
+          backgroundColor: palette.deficitAlert,
           behavior: SnackBarBehavior.floating,
         ),
       );

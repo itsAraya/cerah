@@ -6,6 +6,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/localization/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -87,8 +88,6 @@ Metode Pembayaran: Saldo GoPay
     super.dispose();
   }
 
-  /// Menjalankan pemilihan gambar (`Kamera` atau `Galeri`) dan ekstraksi teks OCR
-  /// 100% lokal di perangkat Android dengan guard `Platform.isAndroid` dan `finally { close() }`.
   Future<void> _handlePickAndRecognize(ImageSource source) async {
     if (_isProcessingOcr) return;
 
@@ -105,7 +104,6 @@ Metode Pembayaran: Saldo GoPay
           source: source,
           imageQuality: 85,
         );
-        // Jika user membatalkan pemilihan gambar, keluar secara bersih
         if (pickedFile == null) {
           return;
         }
@@ -126,7 +124,6 @@ Metode Pembayaran: Saldo GoPay
         return;
       }
 
-      // Ekstraksi dilakukan 100% di RAM; dilarang mencetak teks mentah ke print/debugPrint
       final parsed = ReceiptOcrParser.parse(recognizedRawText);
       if (!mounted) return;
       setState(() {
@@ -135,6 +132,7 @@ Metode Pembayaran: Saldo GoPay
       });
     } on PlatformException catch (e) {
       if (!mounted) return;
+      final palette = AppPalette.of(context);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -142,19 +140,20 @@ Metode Pembayaran: Saldo GoPay
             content: Text(
               'Gagal mengakses kamera/galeri: ${e.message ?? e.code}',
             ),
-            backgroundColor: AppColors.deficitAlert,
+            backgroundColor: palette.deficitAlert,
           ),
         );
     } catch (_) {
       if (!mounted) return;
+      final palette = AppPalette.of(context);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          const SnackBar(
-            content: Text(
+          SnackBar(
+            content: const Text(
               'Gagal membaca teks dari gambar. Pastikan foto struk cukup jelas.',
             ),
-            backgroundColor: AppColors.deficitAlert,
+            backgroundColor: palette.deficitAlert,
           ),
         );
     } finally {
@@ -190,9 +189,13 @@ Metode Pembayaran: Saldo GoPay
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
     return Scaffold(
+      backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
-        title: const Text('Scan Struk & Bukti Transfer'),
+        title: Text(strings.scannerScreenTitle),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -200,15 +203,15 @@ Metode Pembayaran: Saldo GoPay
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildPrivacyBanner(),
+              _buildPrivacyBanner(strings),
               const SizedBox(height: 16),
               if (_isAndroidMode)
-                _buildAndroidCaptureSection()
+                _buildAndroidCaptureSection(palette, strings)
               else
-                _buildDesktopSimulationSection(),
+                _buildDesktopSimulationSection(palette, strings),
               if (_hasEvaluatedOnce) ...[
                 const SizedBox(height: 20),
-                _buildExtractedResultCard(),
+                _buildExtractedResultCard(palette, strings),
               ],
             ],
           ),
@@ -217,7 +220,7 @@ Metode Pembayaran: Saldo GoPay
     );
   }
 
-  Widget _buildPrivacyBanner() {
+  Widget _buildPrivacyBanner(AppStrings strings) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -245,22 +248,22 @@ Metode Pembayaran: Saldo GoPay
             ),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '100% On-Device & Privasi Terjaga',
-                  style: TextStyle(
+                  strings.privacyBannerTitle,
+                  style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
-                  'Ekstraksi nominal dan nama toko dari foto struk tunai maupun screenshot bukti transfer diproses langsung di memori perangkat tanpa dikirim ke server.',
-                  style: TextStyle(
+                  strings.privacyBannerSubtitle,
+                  style: const TextStyle(
                     fontSize: 12,
                     color: Colors.white,
                     height: 1.35,
@@ -274,32 +277,32 @@ Metode Pembayaran: Saldo GoPay
     );
   }
 
-  Widget _buildAndroidCaptureSection() {
+  Widget _buildAndroidCaptureSection(AppPalette palette, AppStrings strings) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Pilih Sumber Gambar Struk',
+          Text(
+            strings.chooseReceiptSourceTitle,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Gunakan kamera untuk memotret struk belanja tunai atau pilih screenshot bukti transfer dari galeri.',
+          Text(
+            strings.chooseReceiptSourceSubtitle,
             style: TextStyle(
               fontSize: 12,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
               height: 1.35,
             ),
           ),
@@ -313,7 +316,7 @@ Metode Pembayaran: Saldo GoPay
                   ? null
                   : () => _handlePickAndRecognize(ImageSource.camera),
               icon: const Icon(Icons.camera_alt_rounded, size: 20),
-              label: const Text('Foto Struk (Kamera)'),
+              label: Text(strings.cameraButtonLabel),
             ),
           ),
           const SizedBox(height: 12),
@@ -326,26 +329,26 @@ Metode Pembayaran: Saldo GoPay
                   ? null
                   : () => _handlePickAndRecognize(ImageSource.gallery),
               icon: const Icon(Icons.photo_library_rounded, size: 20),
-              label: const Text('Pilih dari Galeri'),
+              label: Text(strings.galleryButtonLabel),
             ),
           ),
           if (_isProcessingOcr) ...[
             const SizedBox(height: 16),
-            const Row(
+            Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                SizedBox(
+                const SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2.2),
                 ),
-                SizedBox(width: 10),
+                const SizedBox(width: 10),
                 Text(
-                  'Sedang mengekstrak teks struk di perangkat...',
+                  strings.extractingOnDeviceText,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.softContainerText,
+                    color: palette.softContainerText,
                   ),
                 ),
               ],
@@ -356,14 +359,17 @@ Metode Pembayaran: Saldo GoPay
     );
   }
 
-  Widget _buildDesktopSimulationSection() {
+  Widget _buildDesktopSimulationSection(
+    AppPalette palette,
+    AppStrings strings,
+  ) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -372,25 +378,25 @@ Metode Pembayaran: Saldo GoPay
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.softContainer,
+              color: palette.softContainer,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Row(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
                   Icons.desktop_windows_rounded,
                   size: 18,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                 ),
-                SizedBox(width: 10),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Mode Preview Desktop: Kamera & Google ML Kit berjalan native di Android. Gunakan simulator teks OCR di bawah ini untuk menguji ekstraksi struk & prefill transaksi.',
+                    strings.desktopPreviewBannerText,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.softContainerText,
+                      color: palette.softContainerText,
                       height: 1.35,
                     ),
                   ),
@@ -399,12 +405,12 @@ Metode Pembayaran: Saldo GoPay
             ),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Contoh Cepat Struk & Bukti Transfer',
+          Text(
+            strings.quickSamplesTitle,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 8),
@@ -414,32 +420,32 @@ Metode Pembayaran: Saldo GoPay
             children: [
               ActionChip(
                 key: const Key('btn_sample_minimarket'),
-                avatar: const Icon(
+                avatar: Icon(
                   Icons.receipt_long_rounded,
                   size: 16,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                 ),
-                label: const Text('Struk Minimarket (Tunai)'),
+                label: Text(strings.sampleMinimarketLabel),
                 onPressed: () => _applySimulatedText(_sampleMinimarketText),
               ),
               ActionChip(
                 key: const Key('btn_sample_transfer_jago'),
-                avatar: const Icon(
+                avatar: Icon(
                   Icons.account_balance_rounded,
                   size: 16,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                 ),
-                label: const Text('Bukti Transfer Bank Jago'),
+                label: Text(strings.sampleTransferJagoLabel),
                 onPressed: () => _applySimulatedText(_sampleTransferJagoText),
               ),
               ActionChip(
                 key: const Key('btn_sample_gopay'),
-                avatar: const Icon(
+                avatar: Icon(
                   Icons.account_balance_wallet_rounded,
                   size: 16,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                 ),
-                label: const Text('Struk Kuliner / GoPay'),
+                label: Text(strings.sampleGopayLabel),
                 onPressed: () => _applySimulatedText(_sampleGopayText),
               ),
             ],
@@ -450,15 +456,14 @@ Metode Pembayaran: Saldo GoPay
             controller: _rawTextController,
             maxLines: 6,
             minLines: 4,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
-              color: AppColors.textPrimary,
-              fontFeatures: [FontFeature.tabularFigures()],
+              color: palette.textPrimary,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
-            decoration: const InputDecoration(
-              labelText: 'Simulasi / Tempel Teks Struk OCR',
-              hintText:
-                  'Tempel contoh teks struk kasir atau bukti transfer di sini...',
+            decoration: InputDecoration(
+              labelText: strings.rawOcrInputLabel,
+              hintText: strings.rawOcrInputHint,
               alignLabelWithHint: true,
             ),
           ),
@@ -470,7 +475,7 @@ Metode Pembayaran: Saldo GoPay
               key: const Key('btn_parse_ocr_text'),
               onPressed: _parseCurrentTextField,
               icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-              label: const Text('Ekstrak Teks Struk'),
+              label: Text(strings.extractReceiptButton),
             ),
           ),
         ],
@@ -478,20 +483,20 @@ Metode Pembayaran: Saldo GoPay
     );
   }
 
-  Widget _buildExtractedResultCard() {
+  Widget _buildExtractedResultCard(AppPalette palette, AppStrings strings) {
     final hasAmount = _ocrResult.hasAmount;
     final hasMerchant = _ocrResult.hasMerchant;
     final accountLabel =
-        _ocrResult.detectedAccountLabel ?? 'Akun Default (Otomatis)';
+        _ocrResult.detectedAccountLabel ?? strings.defaultAutoAccountLabel;
 
     return Container(
       key: const Key('card_ocr_result'),
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.primaryAction, width: 1.5),
+        border: Border.all(color: palette.primaryAction, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -501,23 +506,23 @@ Metode Pembayaran: Saldo GoPay
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.softContainer,
+                  color: palette.softContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.fact_check_rounded,
                   size: 20,
-                  color: AppColors.softContainerText,
+                  color: palette.softContainerText,
                 ),
               ),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Hasil Ekstraksi Struk',
+                  strings.extractedResultTitle,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
+                    color: palette.textPrimary,
                   ),
                 ),
               ),
@@ -526,23 +531,23 @@ Metode Pembayaran: Saldo GoPay
           const SizedBox(height: 16),
 
           // Nominal Total
-          const Text(
-            'Nominal Terdeteksi',
+          Text(
+            strings.detectedAmountLabel,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(height: 4),
           if (hasAmount)
             Text(
               CurrencyFormatter.formatRupiah(_ocrResult.amount!),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
-                color: AppColors.primaryAction,
-                fontFeatures: [FontFeature.tabularFigures()],
+                color: palette.primaryAction,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             )
           else
@@ -550,15 +555,15 @@ Metode Pembayaran: Saldo GoPay
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
+                color: palette.warningBackground,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Text(
-                'Nominal belum terbaca — kursor akan otomatis diarahkan ke kolom nominal.',
+              child: Text(
+                strings.amountUnreadableWarning,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFFB45309),
+                  color: palette.warningText,
                 ),
               ),
             ),
@@ -566,48 +571,48 @@ Metode Pembayaran: Saldo GoPay
           const SizedBox(height: 14),
 
           // Merchant / Tujuan
-          const Text(
-            'Merchant / Tujuan',
+          Text(
+            strings.merchantOrPurposeLabel,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            hasMerchant ? _ocrResult.merchantOrNote! : 'Belum terdeteksi',
+            hasMerchant ? _ocrResult.merchantOrNote! : strings.notDetectedText,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: hasMerchant ? AppColors.textPrimary : AppColors.textMuted,
+              color: hasMerchant ? palette.textPrimary : palette.textMuted,
             ),
           ),
 
           const SizedBox(height: 14),
 
           // Deteksi Akun
-          const Text(
-            'Petunjuk Akun Pembayaran',
+          Text(
+            strings.paymentAccountHintLabel,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(height: 6),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: AppColors.softContainer,
+              color: palette.softContainer,
               borderRadius: BorderRadius.circular(100),
             ),
             child: Text(
               accountLabel,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: AppColors.softContainerText,
+                color: palette.softContainerText,
               ),
             ),
           ),
@@ -620,7 +625,7 @@ Metode Pembayaran: Saldo GoPay
               key: const Key('btn_proceed_to_quick_add'),
               onPressed: _proceedToQuickAdd,
               icon: const Icon(Icons.arrow_forward_rounded, size: 20),
-              label: const Text('Lanjut ke Catat Transaksi'),
+              label: Text(strings.proceedToQuickAddButton),
             ),
           ),
         ],

@@ -30,6 +30,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   material_ui: ^1.1.0
 
   # The following adds the Cupertino Icons font to your application.
@@ -47,6 +49,7 @@ dependencies:
   image_picker: ^1.1.2
   fl_chart: ^1.0.0
   share_plus: ^11.0.0
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:
@@ -60,6 +63,27 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   drift_dev: ^2.35.3
   build_runner: ^2.17.1
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/branding/cerah_logo.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#C7E4FF"
+  adaptive_icon_foreground: "assets/branding/cerah_logo.png"
+  web:
+    generate: true
+    image_path: "assets/branding/cerah_logo.png"
+    background_color: "#F4F9FD"
+    theme_color: "#0284C7"
+  windows:
+    generate: true
+    image_path: "assets/branding/cerah_logo.png"
+    icon_size: 48
+  macos:
+    generate: true
+    image_path: "assets/branding/cerah_logo.png"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -71,6 +95,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/branding/cerah_logo.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

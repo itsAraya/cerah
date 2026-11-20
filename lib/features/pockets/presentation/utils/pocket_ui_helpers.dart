@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/localization/app_strings.dart';
 import '../../../../core/models/pocket_model.dart';
 import '../../../../core/theme/app_colors.dart';
 
@@ -156,43 +157,47 @@ class PocketUiHelpers {
     return Icons.wallet_rounded;
   }
 
-  static PocketBehaviorBadgeStyle getBehaviorStyle(String behaviorType) {
+  static PocketBehaviorBadgeStyle getBehaviorStyle(
+    String behaviorType, {
+    AppPalette palette = AppPalette.light,
+    AppStrings strings = AppStrings.id,
+  }) {
     switch (behaviorType) {
       case PocketModel.behaviorInstallmentReserve:
-        return const PocketBehaviorBadgeStyle(
-          badgeLabel: 'Akrual',
-          iconBackgroundColor: Color(0xFFFEF3C7),
-          iconColor: AppColors.warningIndicator,
-          badgeBackgroundColor: Color(0xFFFEF3C7),
-          badgeTextColor: Color(0xFFB45309),
-          amountColor: AppColors.primaryAction,
+        return PocketBehaviorBadgeStyle(
+          badgeLabel: strings.badgeAccrual,
+          iconBackgroundColor: palette.warningBackground,
+          iconColor: palette.warningIndicator,
+          badgeBackgroundColor: palette.warningBackground,
+          badgeTextColor: palette.warningText,
+          amountColor: palette.primaryAction,
         );
       case PocketModel.behaviorDebtPayable:
-        return const PocketBehaviorBadgeStyle(
-          badgeLabel: 'Hutangku',
-          iconBackgroundColor: AppColors.deficitBackground,
-          iconColor: AppColors.deficitAlert,
-          badgeBackgroundColor: AppColors.deficitBackground,
-          badgeTextColor: AppColors.deficitAlert,
-          amountColor: AppColors.deficitAlert,
+        return PocketBehaviorBadgeStyle(
+          badgeLabel: strings.badgeMyDebt,
+          iconBackgroundColor: palette.deficitBackground,
+          iconColor: palette.deficitAlert,
+          badgeBackgroundColor: palette.deficitBackground,
+          badgeTextColor: palette.deficitAlert,
+          amountColor: palette.deficitAlert,
         );
       case PocketModel.behaviorDebtReceivable:
-        return const PocketBehaviorBadgeStyle(
-          badgeLabel: 'Piutang',
-          iconBackgroundColor: Color(0xFFD1FAE5),
-          iconColor: AppColors.positiveIndicator,
-          badgeBackgroundColor: Color(0xFFD1FAE5),
-          badgeTextColor: AppColors.positiveIndicator,
-          amountColor: AppColors.positiveIndicator,
+        return PocketBehaviorBadgeStyle(
+          badgeLabel: strings.badgeReceivable,
+          iconBackgroundColor: palette.positiveBackground,
+          iconColor: palette.positiveIndicator,
+          badgeBackgroundColor: palette.positiveBackground,
+          badgeTextColor: palette.positiveIndicator,
+          amountColor: palette.positiveIndicator,
         );
       default:
-        return const PocketBehaviorBadgeStyle(
+        return PocketBehaviorBadgeStyle(
           badgeLabel: null,
-          iconBackgroundColor: AppColors.softContainer,
-          iconColor: AppColors.softContainerText,
-          badgeBackgroundColor: AppColors.softContainer,
-          badgeTextColor: AppColors.softContainerText,
-          amountColor: AppColors.primaryAction,
+          iconBackgroundColor: palette.softContainer,
+          iconColor: palette.softContainerText,
+          badgeBackgroundColor: palette.softContainer,
+          badgeTextColor: palette.softContainerText,
+          amountColor: palette.primaryAction,
         );
     }
   }

@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/localization/app_strings.dart';
+import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -63,7 +65,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
       if (!ocrResult.hasAmount && !ocrResult.hasMerchant) {
         _showShareErrorSnackBar(
-          'Gagal membaca nominal atau nama merchant dari struk yang dibagikan. Pastikan gambar cukup jelas.',
+          AppStrings.of(context).sharedReceiptUnreadableError,
         );
         return;
       }
@@ -89,7 +91,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (!mounted) return;
       setState(() => _isProcessingSharedIntake = false);
       _showShareErrorSnackBar(
-        'Gagal memproses struk yang dibagikan. Pastikan gambar struk cukup jelas.',
+        AppStrings.of(context).sharedReceiptGenericError,
       );
     } finally {
       if (mounted && _isProcessingSharedIntake) {
@@ -100,45 +102,46 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _showShareErrorSnackBar(String message) {
     if (!mounted) return;
+    final palette = AppPalette.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(message),
-          backgroundColor: AppColors.deficitAlert,
+          backgroundColor: palette.deficitAlert,
         ),
       );
   }
 
-  Widget _buildShareLoadingBanner() {
+  Widget _buildShareLoadingBanner(AppPalette palette, AppStrings strings) {
     return Container(
       key: const Key('share_intake_loading_banner'),
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: AppColors.softContainer,
+        color: palette.softContainer,
         borderRadius: BorderRadius.circular(AppRadii.control),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
-      child: const Row(
+      child: Row(
         children: [
           SizedBox(
             width: 18,
             height: 18,
             child: CircularProgressIndicator(
               strokeWidth: 2.2,
-              color: AppColors.primaryAction,
+              color: palette.primaryAction,
             ),
           ),
-          SizedBox(width: 12),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
-              'Memproses struk yang dibagikan...',
+              strings.processingSharedReceipt,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: AppColors.softContainerText,
+                color: palette.softContainerText,
               ),
             ),
           ),
@@ -149,7 +152,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appPreferencesProvider);
+    final palette = AppPalette.of(context);
+    final strings = AppStrings.of(context);
+
     return Scaffold(
+      backgroundColor: palette.backgroundCanvas,
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
@@ -167,7 +175,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               children: [
                 const HomeHeader(),
                 const SizedBox(height: 20),
-                if (_isProcessingSharedIntake) _buildShareLoadingBanner(),
+                if (_isProcessingSharedIntake)
+                  _buildShareLoadingBanner(palette, strings),
                 const HeroSafeToSpendCard(),
                 const SizedBox(height: 20),
                 const PocketsGridSection(),

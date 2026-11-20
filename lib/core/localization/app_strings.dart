@@ -1,0 +1,703 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../preferences/app_preferences_provider.dart';
+
+class AppStrings {
+  final Locale locale;
+
+  const AppStrings(this.locale);
+
+  bool get isEn => locale.languageCode == 'en';
+
+  static const AppStrings id = AppStrings(Locale('id'));
+  static const AppStrings en = AppStrings(Locale('en'));
+
+  static const List<Locale> supportedLocales = [
+    Locale('id'),
+    Locale('en'),
+  ];
+
+  static final List<LocalizationsDelegate<dynamic>> localizationsDelegates = [
+    const AppStringsDelegate(),
+    ...GlobalMaterialLocalizations.delegates,
+  ];
+
+  static AppStrings forLocale(Locale locale) {
+    return locale.languageCode == 'en' ? en : id;
+  }
+
+  /// Mengambil instance [AppStrings] dari [Localizations] atau [ProviderScope].
+  /// Default ke Bahasa Indonesia (`id`) apabila aplikasi di-mount di dalam
+  /// `MaterialApp` sederhana pada widget test tanpa konfigurasi delegasi lokalisasi.
+  static AppStrings of(BuildContext context) {
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      final prefLocale = container.read(appPreferencesProvider).locale;
+      if (prefLocale.languageCode == 'en') {
+        return en;
+      }
+    } catch (_) {
+      // Abaikan jika berada di luar ProviderScope
+    }
+    final localized = Localizations.of<AppStrings>(context, AppStrings);
+    if (localized != null && localized.isEn) {
+      return en;
+    }
+    return id;
+  }
+
+  // ===========================================================================
+  // HOME HEADER
+  // ===========================================================================
+  String get appName => 'Cerah';
+  String get appTagline =>
+      isEn ? 'Phantom-balance free' : 'Bebas phantom balance';
+  String get analyticsTooltip =>
+      isEn ? 'Analytics & Projections' : 'Analitik & Proyeksi';
+  String get cycleSettingsTooltip =>
+      isEn ? 'Settings' : 'Pengaturan Siklus';
+
+  String cycleDayBadge(int currentDay, int duration, int remaining) => isEn
+      ? 'Day $currentDay of $duration • $remaining days left'
+      : 'Hari ke-$currentDay dari $duration • Sisa $remaining hari';
+
+  // ===========================================================================
+  // HERO SAFE-TO-SPEND CARD
+  // ===========================================================================
+  String get budgetDeficitTitle =>
+      isEn ? 'BUDGET DEFICIT' : 'DEFISIT ANGGARAN';
+  String get safeToSpendTitle =>
+      isEn ? 'Safe-to-Spend' : 'Uang Bebas Pakai';
+  String get checkPocketBadge =>
+      isEn ? 'CHECK POCKETS' : 'PERIKSA POCKET';
+  String get safeBadge => isEn ? 'SAFE' : 'AMAN';
+
+  String dailySafeLimit(String formattedAmount) => isEn
+      ? 'Today\'s safe limit: $formattedAmount / day'
+      : 'Batas aman hari ini: $formattedAmount / hari';
+
+  String receivablesAdvance(String formattedAmount) => isEn
+      ? 'Friend receivables: +$formattedAmount'
+      : 'Dana talangan (piutang): +$formattedAmount';
+
+  String effectiveTotalMoney(String formattedAmount) => isEn
+      ? 'Your total effective funds: $formattedAmount'
+      : 'Total hak uangmu: $formattedAmount';
+
+  String totalBankBalance(String formattedAmount) => isEn
+      ? 'Total Liquid Balance: $formattedAmount'
+      : 'Total Saldo Bank: $formattedAmount';
+
+  String lockedInPockets(String formattedAmount) => isEn
+      ? 'Locked in Pockets: $formattedAmount'
+      : 'Terkunci di Pocket: $formattedAmount';
+
+  String failedToLoadBalance(Object error) => isEn
+      ? 'Failed to load balance: $error'
+      : 'Gagal memuat saldo: $error';
+
+  // ===========================================================================
+  // POCKETS GRID & HELPERS
+  // ===========================================================================
+  String get pocketsSectionTitle =>
+      isEn ? 'Budget Envelopes (Pockets)' : 'Amplop Anggaran (Pockets)';
+  String get noActivePocketsTitle =>
+      isEn ? 'No Active Pockets Yet' : 'Belum Ada Pocket Aktif';
+  String get noActivePocketsSubtitle => isEn
+      ? 'Create budget envelopes to lock recurring commitments so your safe-to-spend stays honest.'
+      : 'Buat amplop anggaran untuk mengunci kewajiban rutin agar saldo bebas pakai selalu jujur.';
+  String get addPocketButton => isEn ? 'Add Pocket' : 'Tambah Pocket';
+
+  String activeReceivableStatus(String formattedAmount) => isEn
+      ? 'Active receivable: $formattedAmount'
+      : 'Piutang aktif: $formattedAmount';
+
+  String debtPayableStatus(String lockedAmount, String remainingAmount) => isEn
+      ? 'Locked $lockedAmount / Left $remainingAmount'
+      : 'Terkunci $lockedAmount / Sisa $remainingAmount';
+
+  String failedToLoadPockets(Object error) => isEn
+      ? 'Failed to load pockets: $error'
+      : 'Gagal memuat pocket: $error';
+
+  String get badgeAccrual => isEn ? 'Accrual' : 'Akrual';
+  String get badgeMyDebt => isEn ? 'My Debt' : 'Hutangku';
+  String get badgeReceivable => isEn ? 'Receivable' : 'Piutang';
+
+  String pocketIconLabel(String key, String fallback) {
+    if (!isEn) return fallback;
+    switch (key) {
+      case 'family_restroom':
+        return 'Family';
+      case 'credit_card':
+        return 'PayLater';
+      case 'savings':
+        return 'Savings';
+      case 'build':
+        return 'Service';
+      case 'home':
+        return 'Rent/Home';
+      case 'flight':
+        return 'Vacation';
+      case 'school':
+        return 'Education';
+      case 'handshake':
+        return 'Loan';
+      case 'wallet':
+        return 'Other';
+      default:
+        return fallback;
+    }
+  }
+
+  String pocketBehaviorLabel(String value, String fallback) {
+    if (!isEn) return fallback;
+    switch (value) {
+      case 'FIXED_COMMITMENT':
+        return 'Fixed Commitment';
+      case 'INSTALLMENT_RESERVE':
+        return 'PayLater Reserve';
+      case 'SINKING_FUND':
+        return 'Sinking Fund';
+      case 'SPENDING_CAP':
+        return 'Spending Cap';
+      case 'DEBT_PAYABLE':
+        return 'My Debt';
+      case 'DEBT_RECEIVABLE':
+        return 'Friend Receivable';
+      default:
+        return fallback;
+    }
+  }
+
+  String pocketRuleLabel(String value, String fallback) {
+    if (!isEn) return fallback;
+    switch (value) {
+      case 'AUTO_BY_CYCLE':
+        return 'Auto by Cycle';
+      case 'CUSTOM_PERCENTAGE':
+        return 'Custom %';
+      case 'FIXED_PER_INCOME':
+        return 'Fixed Amount';
+      default:
+        return fallback;
+    }
+  }
+
+  // ===========================================================================
+  // RECENT TRANSACTIONS & BOTTOM DOCK & SHARE INTAKE
+  // ===========================================================================
+  String get recentTransactionsTitle =>
+      isEn ? 'Recent Transactions' : 'Transaksi Terakhir';
+  String get noTransactionsTitle =>
+      isEn ? 'No Transactions Yet' : 'Belum Ada Transaksi';
+  String get noTransactionsSubtitle => isEn
+      ? 'Record your daily income or expenses using the button below.'
+      : 'Catat pemasukan atau pengeluaran harianmu dengan tombol di bawah.';
+  String get fallbackIncome => isEn ? 'Income' : 'Pemasukan';
+  String get fallbackTransfer => 'Transfer';
+  String get fallbackExpense => isEn ? 'Expense' : 'Pengeluaran';
+  String get fallbackAccount => isEn ? 'Account' : 'Akun';
+  String get primaryIncomeBadge =>
+      isEn ? 'Primary Income' : 'Pemasukan Utama';
+  String failedToLoadTransactions(Object error) => isEn
+      ? 'Failed to load transactions: $error'
+      : 'Gagal memuat transaksi: $error';
+
+  String get recordButton => isEn ? 'Record' : 'Catat';
+  String get scanReceiptTooltip => isEn ? 'Scan Receipt' : 'Scan Struk';
+  String get processingSharedReceipt => isEn
+      ? 'Processing shared receipt...'
+      : 'Memproses struk yang dibagikan...';
+  String get sharedReceiptUnreadableError => isEn
+      ? 'Could not read amount or merchant from the shared receipt. Make sure the image is clear.'
+      : 'Gagal membaca nominal atau nama merchant dari struk yang dibagikan. Pastikan gambar cukup jelas.';
+  String get sharedReceiptGenericError => isEn
+      ? 'Failed to process shared receipt. Make sure the receipt image is clear.'
+      : 'Gagal memproses struk yang dibagikan. Pastikan gambar struk cukup jelas.';
+
+  String categoryDisplayName(String categoryId, String fallbackName) {
+    if (!isEn) return fallbackName;
+    switch (categoryId) {
+      case 'cat_makan':
+        return 'Food & Snacks';
+      case 'cat_transport':
+        return 'Transport';
+      case 'cat_belanja':
+        return 'Shopping';
+      case 'cat_keluarga':
+        return 'Family';
+      case 'cat_cicilan':
+        return 'Installments';
+      case 'cat_gaji':
+        return 'Salary';
+      default:
+        return fallbackName;
+    }
+  }
+
+  // ===========================================================================
+  // QUICK-ADD TRANSACTION SHEET
+  // ===========================================================================
+  String get quickAddTitle => isEn ? 'Record Transaction' : 'Catat Transaksi';
+  String get closeTooltip => isEn ? 'Close' : 'Tutup';
+  String get tabExpense => isEn ? 'Expense' : 'Pengeluaran';
+  String get tabIncome => isEn ? 'Income' : 'Pemasukan';
+  String get tabTransfer => 'Transfer';
+
+  String get noteLabel => isEn ? 'Merchant / Note' : 'Tujuan / Catatan';
+  String get noteHintIncome => isEn
+      ? 'e.g. Biweekly allowance / Initial balance'
+      : 'Contoh: Kiriman 14-harian / Saldo Awal';
+  String get noteHintTransfer => isEn
+      ? 'e.g. Pay Shopee PayLater / Wallet transfer'
+      : 'Contoh: Bayar Shopee PayLater / Pindah Saldo';
+  String get noteHintExpense => isEn
+      ? 'e.g. Coffee, Lunch, Fuel'
+      : 'Contoh: Tahu Walik, Kopi, Bensin';
+
+  String get primaryIncomeSwitchTitle =>
+      isEn ? 'Primary Income / Reset Cycle' : 'Pemasukan Utama / Reset Siklus';
+  String get primaryIncomeReceivableSub => isEn
+      ? 'Friend debt repayment automatically does not reset the cycle.'
+      : 'Pelunasan piutang dari teman otomatis tidak me-reset siklus.';
+  String get primaryIncomeActiveSub => isEn
+      ? 'Resets active cycle and automatically deducts obligation pockets.'
+      : 'Me-reset siklus aktif dan memotong jatah pocket kewajiban otomatis.';
+  String get primaryIncomeInactiveSub => isEn
+      ? 'Recorded as initial or extra income without resetting the cycle.'
+      : 'Dicatat sebagai saldo awal / tambahan tanpa reset siklus.';
+
+  String get categoryLabel => isEn ? 'Category' : 'Kategori';
+  String get fromAccountLabel =>
+      isEn ? 'From Account (Source)' : 'Dari Akun (Sumber Dana)';
+  String get toIncomeAccountLabel =>
+      isEn ? 'Deposit to Account' : 'Masuk ke Akun';
+  String get paymentAccountLabel =>
+      isEn ? 'Payment Account' : 'Akun Pembayaran';
+
+  String get payLaterAccrualInfo => isEn
+      ? 'PayLater purchases automatically lock cash in the PayLater Reserve pocket to keep your safe-to-spend honest.'
+      : 'Belanja PayLater otomatis mengunci dana tunai di pocket Cadangan PayLater agar saldo bebas pakai tetap jujur.';
+
+  String get toDestinationAccountLabel =>
+      isEn ? 'To Destination Account / Pay PayLater' : 'Ke Akun Tujuan / Bayar PayLater';
+  String liabilityDebtLabel(String name, String formattedBalance) => isEn
+      ? '$name (Debt $formattedBalance)'
+      : '$name (Utang $formattedBalance)';
+
+  String get incomePurposeLabel =>
+      isEn ? 'Income Purpose' : 'Tujuan Pemasukan';
+  String get mainPocketRegularChip =>
+      isEn ? 'Main Pocket / Regular' : 'Main Pocket / Biasa';
+  String repaymentChipLabel(String name, String formattedAmount) => isEn
+      ? 'Repayment: $name ($formattedAmount)'
+      : 'Pelunasan: $name ($formattedAmount)';
+
+  String get sourcePocketLabel => isEn ? 'Source Pocket' : 'Sumber Pocket';
+  String get saveTransactionButton =>
+      isEn ? 'Save Transaction' : 'Simpan Transaksi';
+
+  String pocketChipAdvance(String name, String formattedAmount) => isEn
+      ? '$name • Advance ($formattedAmount)'
+      : '$name • Nalangin ($formattedAmount)';
+  String pocketChipPayDebt(String name, String formattedAmount) => isEn
+      ? '$name • Pay Debt (Left $formattedAmount)'
+      : '$name • Bayar Hutang (Sisa $formattedAmount)';
+
+  String get amountRequiredError => isEn
+      ? 'Enter a Rupiah amount greater than Rp 0.'
+      : 'Masukkan nominal Rupiah lebih dari Rp 0.';
+  String get selectAccountError => isEn
+      ? 'Please select an account first.'
+      : 'Pilih akun terlebih dahulu.';
+  String get accountNotFoundError =>
+      isEn ? 'Account not found.' : 'Akun tidak ditemukan.';
+  String get sameTransferAccountError => isEn
+      ? 'Source and destination accounts cannot be the same.'
+      : 'Akun asal dan akun tujuan tidak boleh sama.';
+  String get destAccountNotFoundError => isEn
+      ? 'Destination account not found.'
+      : 'Akun tujuan tidak ditemukan.';
+  String transactionSavedSnackbar(String formattedAmount) => isEn
+      ? 'Transaction $formattedAmount recorded'
+      : 'Transaksi $formattedAmount berhasil dicatat';
+  String transactionSaveFailed(Object error) => isEn
+      ? 'Failed to save transaction: $error'
+      : 'Gagal menyimpan transaksi: $error';
+
+  // ===========================================================================
+  // POCKET FORM BOTTOM SHEET
+  // ===========================================================================
+  String get editPocketTitle => 'Edit Pocket';
+  String get addNewPocketTitle =>
+      isEn ? 'Add New Pocket' : 'Tambah Pocket Baru';
+  String get pocketNameLabel => isEn ? 'Pocket Name' : 'Nama Pocket';
+  String get pocketNameHint => isEn
+      ? 'e.g. Kirim Kakak, Laptop Service'
+      : 'Contoh: Kirim Kakak, Servis Laptop';
+  String get chooseIconLabel => isEn ? 'Choose Icon' : 'Pilih Ikon';
+  String get envelopeTypeLabel => isEn ? 'Envelope Type' : 'Jenis Amplop';
+  String get currentReceivableLabel => isEn
+      ? 'Current Receivable / Advance Amount'
+      : 'Nominal Piutang / Talangan Saat Ini';
+  String get receivableHint => isEn
+      ? '0 (Leave empty if advancing later)'
+      : '0 (Kosongkan jika baru akan menalangi)';
+  String get totalRemainingMyDebtLabel =>
+      isEn ? 'Total / Remaining Debt' : 'Total / Sisa Hutangku';
+  String get budgetTargetLabel => isEn ? 'Budget Target' : 'Target Anggaran';
+  String get lockNowLabel =>
+      isEn ? 'Funds Locked Now' : 'Dana Dikunci Sekarang';
+  String get lockedFundsLabel => isEn ? 'Locked Funds' : 'Dana Terkunci';
+  String get initialLockOptionalLabel =>
+      isEn ? 'Initial Lock (Optional)' : 'Kunci Awal (Opsional)';
+  String get lockFullAction => isEn ? 'Lock Full' : 'Kunci Penuh';
+
+  String deficitWarningBanner(String formattedProjected) => isEn
+      ? 'Warning: Safe-to-Spend will become $formattedProjected (Deficit).'
+      : 'Perhatian: Uang Bebas Pakai akan menjadi $formattedProjected (Defisit).';
+
+  String get autoDeductionRuleLabel =>
+      isEn ? 'Auto-Deduction Rule' : 'Aturan Potongan Otomatis';
+  String get customPercentageLabel => isEn
+      ? 'Deduction Percentage per Income (1–100%)'
+      : 'Persentase Potongan per Pemasukan (1–100%)';
+  String get customPercentageHint => isEn ? 'e.g. 50' : 'Contoh: 50';
+  String get fixedPerIncomeLabel => isEn
+      ? 'Fixed Amount per Primary Income'
+      : 'Nominal Tetap per Pemasukan Utama';
+  String get fixedPerIncomeHint => isEn ? 'e.g. 100.000' : 'Contoh: 100.000';
+
+  String get pocketNameRequiredError =>
+      isEn ? 'Pocket name is required.' : 'Nama pocket wajib diisi.';
+  String get customPercentageRangeError => isEn
+      ? 'Custom percentage must be between 1 and 100%.'
+      : 'Persentase kustom harus berada di antara 1 sampai 100%.';
+  String get fixedPerIncomeRangeError => isEn
+      ? 'Fixed amount per income must be greater than Rp 0.'
+      : 'Nominal tetap per pemasukan harus lebih dari Rp 0.';
+
+  String get saveChangesButton =>
+      isEn ? 'Save Changes' : 'Simpan Perubahan';
+  String get savePocketButton => isEn ? 'Save Pocket' : 'Simpan Pocket';
+  String get deactivateButton => isEn ? 'Deactivate' : 'Nonaktifkan';
+  String get deleteButton => isEn ? 'Delete' : 'Hapus';
+  String get cancelButton => isEn ? 'Cancel' : 'Batal';
+  String get deletePocketDialogTitle =>
+      isEn ? 'Delete Pocket?' : 'Hapus Pocket?';
+  String deletePocketDialogBody(String name, String formattedAmount) => isEn
+      ? 'Pocket "$name" will be permanently deleted. Locked funds of $formattedAmount will return to Safe-to-Spend.'
+      : 'Pocket "$name" akan dihapus permanen. Dana terkunci sebesar $formattedAmount akan kembali ke Uang Bebas Pakai.';
+  String pocketUpdatedSnackbar(String name) => isEn
+      ? 'Pocket "$name" updated'
+      : 'Pocket "$name" berhasil diperbarui';
+  String pocketCreatedSnackbar(String name) => isEn
+      ? 'Pocket "$name" added'
+      : 'Pocket "$name" berhasil ditambahkan';
+  String pocketDeactivatedSnackbar(String name) => isEn
+      ? 'Pocket "$name" deactivated'
+      : 'Pocket "$name" dinonaktifkan';
+  String pocketDeletedSnackbar(String name) => isEn
+      ? 'Pocket "$name" deleted'
+      : 'Pocket "$name" dihapus';
+
+  // ===========================================================================
+  // CYCLE & APP SETTINGS SCREEN + LIVE SIMULATION
+  // ===========================================================================
+  String get settingsScreenTitle =>
+      isEn ? 'Settings' : 'Pengaturan Siklus';
+  String get appearanceSectionTitle =>
+      isEn ? 'Appearance & Theme' : 'Tampilan & Tema';
+  String get appearanceSectionSubtitle => isEn
+      ? 'Choose your preferred Blue Sky theme mode'
+      : 'Pilih mode warna Blue Sky yang nyaman di mata';
+  String get themeLightLabel => isEn ? 'Light' : 'Terang';
+  String get themeDarkLabel => isEn ? 'Dark' : 'Gelap';
+  String get themeSystemLabel => isEn ? 'System' : 'Ikuti Perangkat';
+
+  String get languageSectionTitle =>
+      isEn ? 'Language' : 'Bahasa';
+  String get languageSectionSubtitle => isEn
+      ? 'Switch app language instantly without restart'
+      : 'Ubah bahasa aplikasi secara instan tanpa restart';
+  String get langIndonesianLabel => 'Indonesia';
+  String get langEnglishLabel => 'English';
+
+  String get incomeCycleDurationTitle =>
+      isEn ? 'Income Cycle Duration' : 'Durasi Siklus Pemasukan';
+  String get incomeCycleDurationSubtitle => isEn
+      ? 'Determines daily spending limit & auto-deduction ratio'
+      : 'Menentukan batas belanja harian & rasio potong otomatis';
+  String get preset14Days => isEn ? '14 Days' : '14 Hari';
+  String get preset14Sub => '50% target';
+  String get preset30Days => isEn ? '30 Days' : '30 Hari';
+  String get preset30Sub => '100% target';
+  String get customDurationLabel =>
+      isEn ? 'Or enter custom duration' : 'Atau masukkan durasi kustom';
+  String get customDurationHint => isEn ? 'e.g. 23' : 'Contoh: 23';
+  String get daysUnit => isEn ? 'Days' : 'Hari';
+  String get durationEmptyError => isEn
+      ? 'Cycle duration is required (1–365 days)'
+      : 'Durasi siklus wajib diisi (1–365 hari)';
+  String get durationRangeError => isEn
+      ? 'Enter a number between 1 and 365 days'
+      : 'Masukkan angka antara 1 sampai 365 hari';
+  String activeAutoRatioInfo(int days, String ratioDesc) => isEn
+      ? 'Active auto ratio ($days days): $ratioDesc per income.'
+      : 'Rasio otomatis aktif ($days hari): $ratioDesc per pemasukan.';
+
+  String get cycleTriggerModeTitle =>
+      isEn ? 'Cycle Trigger Mode' : 'Mode Pemicu Siklus';
+  String get cycleTriggerModeSubtitle => isEn
+      ? 'Choose when a new cycle period starts'
+      : 'Pilih kapan rentang siklus baru mulai dihitung';
+  String get eventDrivenTitle => isEn
+      ? 'Income-Driven (Event-Driven)'
+      : 'Berbasis Pemasukan (Event-Driven)';
+  String get eventDrivenSubtitle => isEn
+      ? 'Cycle resets whenever primary income is recorded. Ideal for flexible paydays.'
+      : 'Siklus langsung di-reset setiap pemasukan utama dicatat. Cocok untuk jadwal gajian fleksibel.';
+  String get fixedDateTitle => isEn
+      ? 'Monthly Fixed Date (Fixed Date)'
+      : 'Tanggal Tetap Bulanan (Fixed Date)';
+  String get fixedDateSubtitle => isEn
+      ? 'Cycle always follows a fixed payday every month.'
+      : 'Siklus selalu mengikuti tanggal gajian tetap tiap bulan.';
+  String get fixedDayPickerLabel =>
+      isEn ? 'Fixed Payday (1–31)' : 'Tanggal Gajian Tetap (1–31)';
+  String fixedDayItem(int day) =>
+      isEn ? 'Day $day of every month' : 'Tanggal $day setiap bulan';
+  String shortMonthNote(int day) => isEn
+      ? 'In shorter months (like February 28/29 or April 30), day $day automatically adjusts to the last day of that month.'
+      : 'Pada bulan pendek (seperti Februari 28/29 hari atau April 30 hari), tanggal $day otomatis disesuaikan ke hari terakhir bulan tersebut.';
+  String get saveCycleSettingsButton =>
+      isEn ? 'Save Cycle Settings' : 'Simpan Pengaturan Siklus';
+  String cycleSavedFixedSnackbar(int days, int fixedDay) => isEn
+      ? '$days-day cycle (Day $fixedDay) saved'
+      : 'Siklus $days hari (Tanggal $fixedDay) disimpan';
+  String cycleSavedEventSnackbar(int days) => isEn
+      ? '$days-day cycle (Income-Driven) saved'
+      : 'Siklus $days hari (Berbasis Pemasukan) disimpan';
+  String failedToSaveSettings(Object error) => isEn
+      ? 'Failed to save settings: $error'
+      : 'Gagal menyimpan pengaturan: $error';
+  String failedToLoadCycleSettings(Object error) => isEn
+      ? 'Failed to load cycle settings: $error'
+      : 'Gagal memuat pengaturan siklus: $error';
+
+  String get liveSimulationTitle =>
+      isEn ? 'Live Deduction Simulation' : 'Simulasi Potongan Langsung';
+  String get liveSimulationSubtitle => isEn
+      ? 'Estimated auto-deduction per primary income'
+      : 'Estimasi potong otomatis tiap pemasukan utama';
+  String daysPill(int days) => isEn ? '$days Days' : '$days Hari';
+  String get noObligationPocketsTitle => isEn
+      ? 'No Active Obligation Pockets'
+      : 'Belum Ada Pocket Kewajiban Aktif';
+  String get noObligationPocketsSubtitle => isEn
+      ? 'Create a Fixed Commitment or Sinking Fund pocket on Home to preview auto-deductions per income.'
+      : 'Buat pocket Kewajiban Tetap atau Dana Tujuan di Beranda untuk melihat simulasi potongan otomatis per pemasukan.';
+  String get totalDeductionPerIncome =>
+      isEn ? 'Total Deduction / Income' : 'Total Potongan / Pemasukan';
+  String targetLabel(String formattedTarget) => 'Target $formattedTarget';
+  String get targetFullNextZero => isEn
+      ? 'Target full — next deduction Rp 0'
+      : 'Target sudah penuh — potongan berikutnya Rp 0';
+  String remainingTargetNextCut(String formattedCut) => isEn
+      ? 'Remaining target: next deduction $formattedCut'
+      : 'Sisa target: potongan berikutnya $formattedCut';
+  String get perIncomeSuffix => isEn ? 'per income' : 'per pemasukan';
+
+  // ===========================================================================
+  // ANALYTICS DASHBOARD & CSV EXPORT
+  // ===========================================================================
+  String get analyticsScreenTitle =>
+      isEn ? 'Analytics & Projections' : 'Analitik & Proyeksi';
+  String get exportCsvTooltip => isEn ? 'Export CSV' : 'Ekspor CSV';
+  String get currentNetWorthLabel =>
+      isEn ? 'Current Net Worth' : 'Kekayaan Bersih Saat Ini';
+  String liquidAssetsLabel(String formatted) =>
+      isEn ? 'Liquid Assets: $formatted' : 'Aset Likuid: $formatted';
+  String payLaterDebtLabel(String formatted) =>
+      isEn ? 'PayLater Debt: $formatted' : 'Utang PayLater: $formatted';
+  String periodIncomeLabel(int months) =>
+      isEn ? 'Income ($months Mo)' : 'Pemasukan ($months Bln)';
+  String periodExpenseLabel(int months) =>
+      isEn ? 'Expense ($months Mo)' : 'Pengeluaran ($months Bln)';
+  String get periodSurplusLabel =>
+      isEn ? 'Period Surplus' : 'Surplus Periode Ini';
+  String get periodDeficitLabel =>
+      isEn ? 'Period Deficit' : 'Defisit Periode Ini';
+  String get monthlyCashflowChartTitle =>
+      isEn ? 'Monthly Cashflow Chart' : 'Diagram Arus Kas Bulanan';
+  String get monthlyCashflowChartSubtitle => isEn
+      ? 'Green surplus vs red deficit (excludes internal transfers)'
+      : 'Surplus hijau vs defisit merah (tanpa transfer internal)';
+  String get cashflowEmptyTitle =>
+      isEn ? 'No Cashflow Data Yet' : 'Belum Ada Data Arus Kas';
+  String get cashflowEmptySubtitle => isEn
+      ? 'Record income or expenses to view monthly surplus/deficit bars.'
+      : 'Catat pemasukan atau pengeluaran untuk melihat diagram surplus/defisit bulanan.';
+
+  String get growthProjectionTitle =>
+      isEn ? 'Growth Projection' : 'Proyeksi Pertumbuhan';
+  String get growthProjectionSubtitle => isEn
+      ? 'If this net cashflow pattern continues forward'
+      : 'Jika pola arus kas bersih ini berlanjut ke depan';
+  String estimateAheadLabel(String horizon) =>
+      isEn ? 'Estimate $horizon Ahead' : 'Estimasi $horizon ke Depan';
+  String averageNetCashflowLabel(String formatted) => isEn
+      ? 'Avg net cashflow: $formatted / mo'
+      : 'Rata-rata arus kas bersih: $formatted / bln';
+  String breakEvenBadge(int months) =>
+      isEn ? 'Break-even ~$months mo' : 'Titik Impas ~$months bln';
+  String get zeroBaseBadge =>
+      isEn ? 'Initial Base Rp 0' : 'Basis Awal Rp 0';
+  String get needSurplusBadge =>
+      isEn ? 'Needs Cashflow Surplus' : 'Perlu Surplus Arus Kas';
+  String get earlyEstimateNoHistory => isEn
+      ? 'Early estimate: no transaction history yet. Projections adjust automatically once transactions are recorded.'
+      : 'Estimasi awal: belum ada histori transaksi. Proyeksi akan menyesuaikan otomatis saat transaksi tercatat.';
+  String earlyEstimateShortHistory(int days) => isEn
+      ? 'Early estimate ($days active days < 30 days): monthly average is safely normalized to avoid first-week bias.'
+      : 'Estimasi awal ($days hari data aktif < 30 hari): rata-rata bulanan dinormalisasi aman agar tidak bias di minggu pertama.';
+  String get chartPastLabel => isEn ? 'Past' : 'Lalu';
+  String get chartNowLabel => isEn ? 'Now' : 'Kini';
+
+  String categoryBreakdownTitle(int months) => isEn
+      ? 'Expense Breakdown by Category ($months Mo)'
+      : 'Rincian Pengeluaran per Kategori ($months Bln)';
+  String get categoryBreakdownSubtitle => isEn
+      ? 'Sorted by largest expense share'
+      : 'Diurutkan dari porsi pengeluaran terbesar';
+  String get noExpenseTitle =>
+      isEn ? 'No Expenses Yet' : 'Belum Ada Pengeluaran';
+  String get noExpenseSubtitle => isEn
+      ? 'Category expense distribution will appear after recording outgoing transactions.'
+      : 'Sebaran pengeluaran per kategori akan muncul setelah ada transaksi keluar.';
+
+  String horizonShortLabel(int months) {
+    if (isEn) {
+      switch (months) {
+        case 3:
+          return '3 Mo';
+        case 6:
+          return '6 Mo';
+        case 12:
+          return '1 Yr';
+        case 36:
+          return '3 Yrs';
+        default:
+          return '$months Mo';
+      }
+    }
+    switch (months) {
+      case 3:
+        return '3 Bln';
+      case 6:
+        return '6 Bln';
+      case 12:
+        return '1 Thn';
+      case 36:
+        return '3 Thn';
+      default:
+        return '$months Bln';
+    }
+  }
+
+  String get csvExportTitle =>
+      isEn ? 'AI-Ready CSV Export' : 'Ekspor CSV Ramah AI';
+  String get csvExportSubtitle => isEn
+      ? 'Ready to analyze in ChatGPT, Claude, Gemini, or Excel'
+      : 'Siap dianalisis di ChatGPT, Claude, Gemini, atau Excel';
+  String get selectTimeRangeLabel =>
+      isEn ? 'Select Time Range' : 'Pilih Rentang Waktu';
+  String csvReadyCount(int count) => isEn
+      ? '$count transactions ready to export'
+      : '$count transaksi siap diekspor';
+  String get csvEmptyRangeText => isEn
+      ? 'No transactions in this time range'
+      : 'Belum ada transaksi pada rentang waktu ini';
+  String csvFileNameLabel(String fileName) =>
+      isEn ? 'File name: $fileName' : 'Nama file: $fileName';
+  String get saveOrShareCsvButton =>
+      isEn ? 'Save / Share .CSV File' : 'Simpan / Bagikan File .CSV';
+  String get copyCsvTextButton =>
+      isEn ? 'Copy CSV Text' : 'Salin Teks CSV';
+
+  // ===========================================================================
+  // RECEIPT SCANNER SCREEN
+  // ===========================================================================
+  String get scannerScreenTitle =>
+      isEn ? 'Scan Receipt & Transfer Proof' : 'Scan Struk & Bukti Transfer';
+  String get privacyBannerTitle =>
+      isEn ? '100% On-Device & Privacy Protected' : '100% On-Device & Privasi Terjaga';
+  String get privacyBannerSubtitle => isEn
+      ? 'Extracting amounts and merchants from cash receipts or transfer screenshots runs strictly in device memory without leaving your phone.'
+      : 'Ekstraksi nominal dan nama toko dari foto struk tunai maupun screenshot bukti transfer diproses langsung di memori perangkat tanpa dikirim ke server.';
+  String get chooseReceiptSourceTitle =>
+      isEn ? 'Choose Receipt Image Source' : 'Pilih Sumber Gambar Struk';
+  String get chooseReceiptSourceSubtitle => isEn
+      ? 'Use the camera to snap a cash receipt or pick a transfer screenshot from your gallery.'
+      : 'Gunakan kamera untuk memotret struk belanja tunai atau pilih screenshot bukti transfer dari galeri.';
+  String get cameraButtonLabel =>
+      isEn ? 'Snap Receipt (Camera)' : 'Foto Struk (Kamera)';
+  String get galleryButtonLabel =>
+      isEn ? 'Pick from Gallery' : 'Pilih dari Galeri';
+  String get extractingOnDeviceText => isEn
+      ? 'Extracting receipt text on device...'
+      : 'Sedang mengekstrak teks struk di perangkat...';
+  String get desktopPreviewBannerText => isEn
+      ? 'Desktop Preview Mode: Camera & Google ML Kit run natively on Android. Use the OCR text simulator below to test receipt extraction & transaction prefill.'
+      : 'Mode Preview Desktop: Kamera & Google ML Kit berjalan native di Android. Gunakan simulator teks OCR di bawah ini untuk menguji ekstraksi struk & prefill transaksi.';
+  String get quickSamplesTitle =>
+      isEn ? 'Quick Receipt & Transfer Samples' : 'Contoh Cepat Struk & Bukti Transfer';
+  String get sampleMinimarketLabel =>
+      isEn ? 'Minimarket Receipt (Cash)' : 'Struk Minimarket (Tunai)';
+  String get sampleTransferJagoLabel =>
+      isEn ? 'Bank Jago Transfer Proof' : 'Bukti Transfer Bank Jago';
+  String get sampleGopayLabel =>
+      isEn ? 'Culinary / GoPay Receipt' : 'Struk Kuliner / GoPay';
+  String get rawOcrInputLabel =>
+      isEn ? 'Simulate / Paste OCR Receipt Text' : 'Simulasi / Tempel Teks Struk OCR';
+  String get rawOcrInputHint => isEn
+      ? 'Paste sample receipt or transfer proof text here...'
+      : 'Tempel contoh teks struk kasir atau bukti transfer di sini...';
+  String get extractReceiptButton =>
+      isEn ? 'Extract Receipt Text' : 'Ekstrak Teks Struk';
+  String get extractedResultTitle =>
+      isEn ? 'Receipt Extraction Result' : 'Hasil Ekstraksi Struk';
+  String get detectedAmountLabel =>
+      isEn ? 'Detected Amount' : 'Nominal Terdeteksi';
+  String get amountUnreadableWarning => isEn
+      ? 'Amount not detected — cursor will focus automatically on the amount field.'
+      : 'Nominal belum terbaca — kursor akan otomatis diarahkan ke kolom nominal.';
+  String get merchantOrPurposeLabel =>
+      isEn ? 'Merchant / Purpose' : 'Merchant / Tujuan';
+  String get notDetectedText => isEn ? 'Not detected' : 'Belum terdeteksi';
+  String get paymentAccountHintLabel =>
+      isEn ? 'Payment Account Hint' : 'Petunjuk Akun Pembayaran';
+  String get defaultAutoAccountLabel =>
+      isEn ? 'Default Account (Auto)' : 'Akun Default (Otomatis)';
+  String get proceedToQuickAddButton =>
+      isEn ? 'Proceed to Record Transaction' : 'Lanjut ke Catat Transaksi';
+}
+
+class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {
+  const AppStringsDelegate();
+
+  @override
+  bool isSupported(Locale locale) =>
+      locale.languageCode == 'id' || locale.languageCode == 'en';
+
+  @override
+  Future<AppStrings> load(Locale locale) {
+    return SynchronousFuture<AppStrings>(AppStrings.forLocale(locale));
+  }
+
+  @override
+  bool shouldReload(covariant LocalizationsDelegate<AppStrings> old) => false;
+}

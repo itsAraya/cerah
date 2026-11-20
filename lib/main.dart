@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/database/app_database.dart';
 import 'core/engine/recalculation_engine.dart';
+import 'core/localization/app_strings.dart';
+import 'core/preferences/app_preferences_provider.dart';
 import 'core/providers/finance_providers.dart';
 import 'core/repositories/finance_repository.dart';
 import 'core/theme/app_theme.dart';
@@ -23,6 +25,9 @@ void main() async {
   // Inisialisasi database dan seeder otomatis jika masih kosong.
   await repository.initialize();
 
+  // Muat preferensi tema & bahasa lokal dari SharedPreferences.
+  final initialPrefs = await AppPreferencesNotifier.loadFromPrefs();
+
   final isDesktopPreview =
       !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
 
@@ -32,6 +37,9 @@ void main() async {
         appDatabaseProvider.overrideWithValue(db),
         recalculationEngineProvider.overrideWithValue(engine),
         financeRepositoryProvider.overrideWithValue(repository),
+        appPreferencesProvider.overrideWith(
+          (ref) => AppPreferencesNotifier(initialState: initialPrefs),
+        ),
       ],
       child: DevicePreview(
         enabled: !kReleaseMode && isDesktopPreview,
@@ -41,17 +49,23 @@ void main() async {
   );
 }
 
-class CerahApp extends StatelessWidget {
+class CerahApp extends ConsumerWidget {
   const CerahApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(appPreferencesProvider);
+
     return MaterialApp(
       title: 'Cerah',
       debugShowCheckedModeBanner: false,
-      locale: DevicePreview.locale(context),
+      locale: prefs.locale,
+      supportedLocales: AppStrings.supportedLocales,
+      localizationsDelegates: AppStrings.localizationsDelegates,
       builder: DevicePreview.appBuilder,
       theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: prefs.themeMode,
       home: const HomeScreen(),
     );
   }

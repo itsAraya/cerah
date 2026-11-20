@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/localization/app_strings.dart';
+import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -14,6 +16,9 @@ class HomeHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appPreferencesProvider);
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
     final cycleStatusAsync = ref.watch(activeCycleStatusProvider);
     final now = ref.watch(currentTimeProvider);
 
@@ -27,40 +32,56 @@ class HomeHeader extends ConsumerWidget {
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(8),
+                    width: 34,
+                    height: 34,
+                    padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(
-                      color: AppColors.softContainer,
-                      borderRadius: BorderRadius.circular(14),
+                      color: palette.softContainer,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: palette.surfaceBorder,
+                        width: 1,
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.wb_sunny_rounded,
-                      color: AppColors.primaryAction,
-                      size: 24,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: Image.asset(
+                        'assets/branding/cerah_logo.png',
+                        key: const Key('home_header_app_logo'),
+                        width: 30,
+                        height: 30,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) => Icon(
+                          Icons.wb_sunny_rounded,
+                          color: palette.primaryAction,
+                          size: 20,
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  const Expanded(
+                  const SizedBox(width: 10),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Cerah',
+                          strings.appName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
+                            color: palette.textPrimary,
                             letterSpacing: -0.5,
                           ),
                         ),
                         Text(
-                          'Bebas phantom balance',
+                          strings.appTagline,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.textSecondary,
+                            color: palette.textSecondary,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -81,13 +102,13 @@ class HomeHeader extends ConsumerWidget {
                   ),
                 );
               },
-              tooltip: 'Analitik & Proyeksi',
+              tooltip: strings.analyticsTooltip,
               style: IconButton.styleFrom(
-                backgroundColor: AppColors.surfaceCard,
-                foregroundColor: AppColors.textPrimary,
+                backgroundColor: palette.surfaceCard,
+                foregroundColor: palette.textPrimary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.control),
-                  side: const BorderSide(color: AppColors.surfaceBorder),
+                  side: BorderSide(color: palette.surfaceBorder),
                 ),
               ),
               icon: const Icon(Icons.insights_rounded, size: 20),
@@ -103,13 +124,13 @@ class HomeHeader extends ConsumerWidget {
                   ),
                 );
               },
-              tooltip: 'Pengaturan Siklus',
+              tooltip: strings.cycleSettingsTooltip,
               style: IconButton.styleFrom(
-                backgroundColor: AppColors.surfaceCard,
-                foregroundColor: AppColors.textPrimary,
+                backgroundColor: palette.surfaceCard,
+                foregroundColor: palette.textPrimary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.control),
-                  side: const BorderSide(color: AppColors.surfaceBorder),
+                  side: BorderSide(color: palette.surfaceBorder),
                 ),
               ),
               icon: const Icon(Icons.tune_rounded, size: 20),
@@ -128,13 +149,13 @@ class HomeHeader extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: cycle.isOverdue
-                    ? const Color(0xFFFEF3C7)
-                    : AppColors.softContainer,
+                    ? palette.warningBackground
+                    : palette.softContainer,
                 borderRadius: BorderRadius.circular(100),
                 border: Border.all(
                   color: cycle.isOverdue
-                      ? AppColors.warningIndicator.withValues(alpha: 0.35)
-                      : AppColors.surfaceBorder,
+                      ? palette.warningIndicator.withValues(alpha: 0.35)
+                      : palette.surfaceBorder,
                 ),
               ),
               child: Row(
@@ -144,19 +165,23 @@ class HomeHeader extends ConsumerWidget {
                     Icons.timelapse_rounded,
                     size: 14,
                     color: cycle.isOverdue
-                        ? AppColors.warningIndicator
-                        : AppColors.softContainerText,
+                        ? palette.warningIndicator
+                        : palette.softContainerText,
                   ),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'Hari ke-$currentDay dari $safeDuration • Sisa ${cycle.remainingDays} hari',
+                      strings.cycleDayBadge(
+                        currentDay,
+                        safeDuration,
+                        cycle.remainingDays,
+                      ),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: cycle.isOverdue
-                            ? AppColors.warningIndicator
-                            : AppColors.softContainerText,
+                            ? palette.warningIndicator
+                            : palette.softContainerText,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                       overflow: TextOverflow.ellipsis,

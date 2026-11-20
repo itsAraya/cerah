@@ -2,10 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../core/localization/app_strings.dart';
 import '../../../../core/models/account_model.dart';
 import '../../../../core/models/category_model.dart';
 import '../../../../core/models/pocket_model.dart';
 import '../../../../core/models/transaction_model.dart';
+import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -18,11 +20,12 @@ Future<void> showQuickAddTransactionSheet(
   String? initialAccountId,
   String? initialType,
 }) {
+  final palette = AppPalette.of(context);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppColors.surfaceCard,
+    backgroundColor: palette.surfaceCard,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
     ),
@@ -144,8 +147,6 @@ class _QuickAddTransactionSheetState
     return null;
   }
 
-  /// Memastikan pilihan akun, tujuan transfer, kategori, dan pocket selalu valid
-  /// saat data stream pertama kali masuk atau saat tab jenis transaksi berubah.
   void _syncSelections({
     required List<AccountModel> accounts,
     required List<CategoryModel> categories,
@@ -157,14 +158,12 @@ class _QuickAddTransactionSheetState
     final activePockets = pockets.where((p) => p.isActive).toList();
 
     if (_selectedType == 'INCOME') {
-      // Tab INCOME hanya boleh akun LIQUID
       final validSource = liquidAccounts.any((a) => a.id == _selectedAccountId);
       if (!validSource) {
         _selectedAccountId = _findDefaultLiquidAccount(accounts)?.id;
       }
       _selectedDestinationAccountId = null;
 
-      // Pada tab INCOME, _selectedPocketId hanya valid jika merujuk ke pocket aktif DEBT_RECEIVABLE
       final isValidReceivable = _selectedPocketId != null &&
           activePockets.any(
             (p) =>
@@ -177,19 +176,16 @@ class _QuickAddTransactionSheetState
         _isPrimaryIncome = false;
       }
     } else if (_selectedType == 'TRANSFER') {
-      // Dari akun: wajib LIQUID
       final validSource = liquidAccounts.any((a) => a.id == _selectedAccountId);
       if (!validSource) {
         _selectedAccountId = _findDefaultLiquidAccount(accounts)?.id;
       }
 
-      // Ke akun: tidak boleh sama dengan akun asal
       final destinationCandidates =
           accounts.where((a) => a.id != _selectedAccountId).toList();
       final validDest = destinationCandidates
           .any((a) => a.id == _selectedDestinationAccountId);
       if (!validDest && destinationCandidates.isNotEmpty) {
-        // Prioritaskan akun LIABILITY (bayar PayLater) bila tersedia
         final liabilityDest = destinationCandidates
             .where((a) => a.type == 'LIABILITY')
             .toList();
@@ -197,7 +193,6 @@ class _QuickAddTransactionSheetState
             ? liabilityDest.first.id
             : destinationCandidates.first.id;
 
-        // Pra-pilih Cadangan PayLater bila tujuan adalah LIABILITY
         final chosenDest = accounts.firstWhere(
           (a) => a.id == _selectedDestinationAccountId,
         );
@@ -208,27 +203,23 @@ class _QuickAddTransactionSheetState
         }
       }
     } else {
-      // EXPENSE: semua akun (LIQUID & LIABILITY)
       final validSource = accounts.any((a) => a.id == _selectedAccountId);
       if (!validSource) {
         _selectedAccountId = _findDefaultAccount(accounts)?.id;
       }
       _selectedDestinationAccountId = null;
 
-      // Saat akun LIABILITY dipilih pada tab EXPENSE, paksa pocketId selalu null
       final chosenSource = accounts.where((a) => a.id == _selectedAccountId);
       if (chosenSource.isNotEmpty && chosenSource.first.type == 'LIABILITY') {
         _selectedPocketId = null;
       }
     }
 
-    // Validasi pocket aktif jika terpilih
     if (_selectedPocketId != null &&
         !activePockets.any((p) => p.id == _selectedPocketId)) {
       _selectedPocketId = null;
     }
 
-    // Validasi kategori
     if (_selectedType != 'TRANSFER') {
       final matchingCats =
           categories.where((c) => c.type == _selectedType).toList();
@@ -301,24 +292,30 @@ class _QuickAddTransactionSheetState
     return categories.isNotEmpty ? categories.first.id : 'cat_cicilan';
   }
 
-  String _noteHint() {
+  String _noteHint(AppStrings strings) {
     switch (_selectedType) {
       case 'INCOME':
-        return 'Contoh: Kiriman 14-harian / Saldo Awal';
+        return strings.noteHintIncome;
       case 'TRANSFER':
-        return 'Contoh: Bayar Shopee PayLater / Pindah Saldo';
+        return strings.noteHintTransfer;
       default:
-        return 'Contoh: Tahu Walik, Kopi, Bensin';
+        return strings.noteHintExpense;
     }
   }
 
-  String _buildPocketChipLabel(PocketModel pocket) {
+  String _buildPocketChipLabel(PocketModel pocket, AppStrings strings) {
     if (_selectedType == 'EXPENSE') {
       if (pocket.behaviorType == PocketModel.behaviorDebtReceivable) {
-        return '${pocket.name} • Nalangin (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})';
+        return strings.pocketChipAdvance(
+          pocket.name,
+          CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+        );
       }
       if (pocket.behaviorType == PocketModel.behaviorDebtPayable) {
-        return '${pocket.name} • Bayar Hutang (Sisa ${CurrencyFormatter.formatRupiah(pocket.targetAmount)})';
+        return strings.pocketChipPayDebt(
+          pocket.name,
+          CurrencyFormatter.formatRupiah(pocket.targetAmount),
+        );
       }
     }
     return '${pocket.name} (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})';
@@ -329,14 +326,15 @@ class _QuickAddTransactionSheetState
     required List<CategoryModel> categories,
     required List<PocketModel> pockets,
   }) async {
+    final strings = AppStrings.of(context);
     final amount = CurrencyFormatter.parseRupiah(_amountController.text);
     if (amount <= 0) {
-      setState(() => _errorMessage = 'Masukkan nominal Rupiah lebih dari Rp 0.');
+      setState(() => _errorMessage = strings.amountRequiredError);
       return;
     }
 
     if (_selectedAccountId == null) {
-      setState(() => _errorMessage = 'Pilih akun terlebih dahulu.');
+      setState(() => _errorMessage = strings.selectAccountError);
       return;
     }
 
@@ -348,7 +346,7 @@ class _QuickAddTransactionSheetState
       }
     }
     if (sourceAccount == null) {
-      setState(() => _errorMessage = 'Akun tidak ditemukan.');
+      setState(() => _errorMessage = strings.accountNotFoundError);
       return;
     }
 
@@ -357,7 +355,7 @@ class _QuickAddTransactionSheetState
       if (_selectedDestinationAccountId == null ||
           _selectedDestinationAccountId == _selectedAccountId) {
         setState(
-          () => _errorMessage = 'Akun asal dan akun tujuan tidak boleh sama.',
+          () => _errorMessage = strings.sameTransferAccountError,
         );
         return;
       }
@@ -368,7 +366,7 @@ class _QuickAddTransactionSheetState
         }
       }
       if (destAccount == null) {
-        setState(() => _errorMessage = 'Akun tujuan tidak ditemukan.');
+        setState(() => _errorMessage = strings.destAccountNotFoundError);
         return;
       }
     }
@@ -378,11 +376,6 @@ class _QuickAddTransactionSheetState
         : (_selectedCategoryId ??
             (categories.isNotEmpty ? categories.first.id : 'cat_makan'));
 
-    // Guard Sumber / Tujuan Pocket sesuai aturan:
-    // - INCOME: null (Main Pocket) ATAU pocket aktif DEBT_RECEIVABLE (pelunasan piutang teman, memaksa isPrimaryIncome = false)
-    // - EXPENSE pada LIABILITY: selalu null (akrual otomatis ke INSTALLMENT_RESERVE)
-    // - TRANSFER ke LIQUID: selalu null (murni pindah saldo antar dompet)
-    // - EXPENSE pada LIQUID & TRANSFER ke LIABILITY: sesuai _selectedPocketId
     String? effectivePocketId;
     var effectiveIsPrimaryIncome = false;
 
@@ -445,7 +438,9 @@ class _QuickAddTransactionSheetState
         ..showSnackBar(
           SnackBar(
             content: Text(
-              'Transaksi ${CurrencyFormatter.formatRupiah(amount)} berhasil dicatat',
+              strings.transactionSavedSnackbar(
+                CurrencyFormatter.formatRupiah(amount),
+              ),
             ),
             duration: const Duration(seconds: 2),
           ),
@@ -453,7 +448,7 @@ class _QuickAddTransactionSheetState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'Gagal menyimpan transaksi: $e';
+        _errorMessage = strings.transactionSaveFailed(e);
         _isSubmitting = false;
       });
     }
@@ -461,6 +456,10 @@ class _QuickAddTransactionSheetState
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(appPreferencesProvider);
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
     final accountsAsync = ref.watch(accountsStreamProvider);
     final categoriesAsync = ref.watch(categoriesStreamProvider);
     final pocketsAsync = ref.watch(pocketsStreamProvider);
@@ -536,7 +535,7 @@ class _QuickAddTransactionSheetState
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.surfaceBorder,
+                  color: palette.surfaceBorder,
                   borderRadius: BorderRadius.circular(100),
                 ),
               ),
@@ -547,23 +546,26 @@ class _QuickAddTransactionSheetState
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Catat Transaksi',
+                    strings.quickAddTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+                      color: palette.textPrimary,
                       letterSpacing: -0.3,
                     ),
                   ),
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
-                  tooltip: 'Tutup',
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: palette.textSecondary,
+                  ),
+                  tooltip: strings.closeTooltip,
                 ),
               ],
             ),
@@ -573,32 +575,35 @@ class _QuickAddTransactionSheetState
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: AppColors.backgroundCanvas,
+                color: palette.backgroundCanvas,
                 borderRadius: BorderRadius.circular(AppRadii.control),
-                border: Border.all(color: AppColors.surfaceBorder),
+                border: Border.all(color: palette.surfaceBorder),
               ),
               child: Row(
                 children: [
                   _buildTypeTab(
                     key: const Key('tab_type_expense'),
-                    label: 'Pengeluaran',
+                    label: strings.tabExpense,
                     type: 'EXPENSE',
+                    palette: palette,
                     accounts: accounts,
                     categories: categories,
                     pockets: activePockets,
                   ),
                   _buildTypeTab(
                     key: const Key('tab_type_income'),
-                    label: 'Pemasukan',
+                    label: strings.tabIncome,
                     type: 'INCOME',
+                    palette: palette,
                     accounts: accounts,
                     categories: categories,
                     pockets: activePockets,
                   ),
                   _buildTypeTab(
                     key: const Key('tab_type_transfer'),
-                    label: 'Transfer',
+                    label: strings.tabTransfer,
                     type: 'TRANSFER',
+                    palette: palette,
                     accounts: accounts,
                     categories: categories,
                     pockets: activePockets,
@@ -612,19 +617,19 @@ class _QuickAddTransactionSheetState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.backgroundCanvas,
+                color: palette.backgroundCanvas,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.surfaceBorder),
+                border: Border.all(color: palette.surfaceBorder),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  const Text(
+                  Text(
                     'Rp',
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
-                      color: AppColors.primaryAction,
+                      color: palette.primaryAction,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -637,19 +642,19 @@ class _QuickAddTransactionSheetState
                       keyboardType: TextInputType.number,
                       textInputAction: TextInputAction.next,
                       inputFormatters: const [RupiahInputFormatter()],
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 32,
                         fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
+                        color: palette.textPrimary,
                         letterSpacing: -0.5,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: '0',
                         hintStyle: TextStyle(
                           fontSize: 32,
                           fontWeight: FontWeight.w800,
-                          color: AppColors.textMuted,
+                          color: palette.textMuted,
                         ),
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
@@ -670,12 +675,13 @@ class _QuickAddTransactionSheetState
               controller: _noteController,
               textCapitalization: TextCapitalization.sentences,
               textInputAction: TextInputAction.done,
+              style: TextStyle(color: palette.textPrimary),
               decoration: InputDecoration(
-                labelText: 'Tujuan / Catatan',
-                hintText: _noteHint(),
-                prefixIcon: const Icon(
+                labelText: strings.noteLabel,
+                hintText: _noteHint(strings),
+                prefixIcon: Icon(
                   Icons.edit_note_rounded,
-                  color: AppColors.textSecondary,
+                  color: palette.textSecondary,
                 ),
               ),
             ),
@@ -684,38 +690,40 @@ class _QuickAddTransactionSheetState
             if (_selectedType == 'INCOME') ...[
               const SizedBox(height: 12),
               Material(
-                color: AppColors.softContainer.withValues(alpha: 0.45),
+                color: palette.softContainer.withValues(alpha: 0.45),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.control),
-                  side: const BorderSide(color: AppColors.surfaceBorder),
+                  side: BorderSide(color: palette.surfaceBorder),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                   child: SwitchListTile.adaptive(
                     key: const Key('switch_primary_income'),
                     contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Pemasukan Utama / Reset Siklus',
+                    title: Text(
+                      strings.primaryIncomeSwitchTitle,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+                        color: palette.textPrimary,
                       ),
                     ),
                     subtitle: Text(
                       isIncomeReceivableSelected
-                          ? 'Pelunasan piutang dari teman otomatis tidak me-reset siklus.'
+                          ? strings.primaryIncomeReceivableSub
                           : (_isPrimaryIncome
-                              ? 'Me-reset siklus aktif dan memotong jatah pocket kewajiban otomatis.'
-                              : 'Dicatat sebagai saldo awal / tambahan tanpa reset siklus.'),
-                      style: const TextStyle(
+                              ? strings.primaryIncomeActiveSub
+                              : strings.primaryIncomeInactiveSub),
+                      style: TextStyle(
                         fontSize: 11,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                     ),
-                    value: isIncomeReceivableSelected ? false : _isPrimaryIncome,
-                    activeThumbColor: AppColors.primaryAction,
+                    value:
+                        isIncomeReceivableSelected ? false : _isPrimaryIncome,
+                    activeThumbColor: palette.primaryAction,
                     onChanged: isIncomeReceivableSelected
                         ? null
                         : (val) => setState(() => _isPrimaryIncome = val),
@@ -727,8 +735,9 @@ class _QuickAddTransactionSheetState
             const SizedBox(height: 16),
 
             // STEP 3A: Kategori (untuk EXPENSE & INCOME)
-            if (_selectedType != 'TRANSFER' && filteredCategories.isNotEmpty) ...[
-              const _QuickAddLabel('Kategori'),
+            if (_selectedType != 'TRANSFER' &&
+                filteredCategories.isNotEmpty) ...[
+              _QuickAddLabel(strings.categoryLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -737,14 +746,16 @@ class _QuickAddTransactionSheetState
                   final isSelected = _selectedCategoryId == cat.id;
                   return ChoiceChip(
                     key: Key('chip_category_${cat.id}'),
-                    label: Text(cat.name),
+                    label: Text(
+                      strings.categoryDisplayName(cat.id, cat.name),
+                    ),
                     selected: isSelected,
-                    selectedColor: AppColors.primaryAction,
-                    backgroundColor: AppColors.softContainer,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.softContainer,
                     labelStyle: TextStyle(
                       color: isSelected
                           ? Colors.white
-                          : AppColors.softContainerText,
+                          : palette.softContainerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -757,11 +768,14 @@ class _QuickAddTransactionSheetState
               const SizedBox(height: 14),
             ],
 
-            // STEP 3B: Akun (atau Dari Akun -> Ke Akun untuk TRANSFER)
+            // STEP 3B: Akun
             _QuickAddLabel(
               _selectedType == 'TRANSFER'
-                  ? 'Dari Akun (Sumber Dana)'
-                  : (_selectedType == 'INCOME' ? 'Masuk ke Akun' : 'Akun Pembayaran'),
+                  ? strings.fromAccountLabel
+                  : (_selectedType == 'INCOME'
+                      ? strings.toIncomeAccountLabel
+                      : strings.paymentAccountLabel),
+              palette: palette,
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -777,17 +791,17 @@ class _QuickAddTransactionSheetState
                   ),
                   selected: isSelected,
                   selectedColor: isLiability
-                      ? AppColors.warningIndicator
-                      : AppColors.primaryAction,
+                      ? palette.warningIndicator
+                      : palette.primaryAction,
                   backgroundColor: isLiability
-                      ? const Color(0xFFFEF3C7)
-                      : AppColors.softContainer,
+                      ? palette.warningBackground
+                      : palette.softContainer,
                   labelStyle: TextStyle(
                     color: isSelected
                         ? Colors.white
                         : (isLiability
-                            ? const Color(0xFFB45309)
-                            : AppColors.softContainerText),
+                            ? palette.warningText
+                            : palette.softContainerText),
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -795,11 +809,11 @@ class _QuickAddTransactionSheetState
                   onSelected: (_) {
                     setState(() {
                       _selectedAccountId = acc.id;
-                      if (_selectedType == 'EXPENSE' && acc.type == 'LIABILITY') {
+                      if (_selectedType == 'EXPENSE' &&
+                          acc.type == 'LIABILITY') {
                         _selectedPocketId = null;
                       } else if (_selectedType == 'TRANSFER' &&
                           _selectedDestinationAccountId == acc.id) {
-                        // Guard: akun asal & tujuan tidak boleh sama
                         final others =
                             accounts.where((a) => a.id != acc.id).toList();
                         if (others.isNotEmpty) {
@@ -826,29 +840,30 @@ class _QuickAddTransactionSheetState
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
+                  color: palette.warningBackground,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                    color: AppColors.warningIndicator.withValues(alpha: 0.4),
+                    color: palette.warningIndicator.withValues(alpha: 0.4),
                   ),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
                     Icon(
                       Icons.lock_clock_rounded,
                       size: 18,
-                      color: Color(0xFFB45309),
+                      color: palette.warningText,
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Belanja PayLater otomatis mengunci dana tunai di pocket Cadangan PayLater agar saldo bebas pakai tetap jujur.',
+                        strings.payLaterAccrualInfo,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF92400E),
+                          color: palette.warningText,
                         ),
                       ),
                     ),
@@ -860,7 +875,10 @@ class _QuickAddTransactionSheetState
             // Ke Akun (khusus TRANSFER)
             if (_selectedType == 'TRANSFER') ...[
               const SizedBox(height: 14),
-              const _QuickAddLabel('Ke Akun Tujuan / Bayar PayLater'),
+              _QuickAddLabel(
+                strings.toDestinationAccountLabel,
+                palette: palette,
+              ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -869,7 +887,10 @@ class _QuickAddTransactionSheetState
                   final isSelected = _selectedDestinationAccountId == acc.id;
                   final isLiability = acc.type == 'LIABILITY';
                   final label = isLiability && acc.balance > 0
-                      ? '${acc.name} (Utang ${CurrencyFormatter.formatRupiah(acc.balance)})'
+                      ? strings.liabilityDebtLabel(
+                          acc.name,
+                          CurrencyFormatter.formatRupiah(acc.balance),
+                        )
                       : acc.name;
                   return ChoiceChip(
                     key: Key('chip_dest_account_${acc.id}'),
@@ -881,17 +902,17 @@ class _QuickAddTransactionSheetState
                     ),
                     selected: isSelected,
                     selectedColor: isLiability
-                        ? AppColors.warningIndicator
-                        : AppColors.primaryAction,
+                        ? palette.warningIndicator
+                        : palette.primaryAction,
                     backgroundColor: isLiability
-                        ? const Color(0xFFFEF3C7)
-                        : AppColors.softContainer,
+                        ? palette.warningBackground
+                        : palette.softContainer,
                     labelStyle: TextStyle(
                       color: isSelected
                           ? Colors.white
                           : (isLiability
-                              ? const Color(0xFFB45309)
-                              : AppColors.softContainerText),
+                              ? palette.warningText
+                              : palette.softContainerText),
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -915,7 +936,7 @@ class _QuickAddTransactionSheetState
             // Tujuan Pemasukan (khusus tab INCOME jika ada pocket aktif DEBT_RECEIVABLE)
             if (showIncomeReceivableSelector) ...[
               const SizedBox(height: 14),
-              const _QuickAddLabel('Tujuan Pemasukan'),
+              _QuickAddLabel(strings.incomePurposeLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -923,14 +944,14 @@ class _QuickAddTransactionSheetState
                 children: [
                   ChoiceChip(
                     key: const Key('chip_income_pocket_main'),
-                    label: const Text('Main Pocket / Biasa'),
+                    label: Text(strings.mainPocketRegularChip),
                     selected: _selectedPocketId == null,
-                    selectedColor: AppColors.primaryAction,
-                    backgroundColor: AppColors.softContainer,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.softContainer,
                     labelStyle: TextStyle(
                       color: _selectedPocketId == null
                           ? Colors.white
-                          : AppColors.softContainerText,
+                          : palette.softContainerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -945,18 +966,23 @@ class _QuickAddTransactionSheetState
                     return ChoiceChip(
                       key: Key('chip_income_pocket_${pocket.id}'),
                       label: Text(
-                        'Pelunasan: ${pocket.name} (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})',
+                        strings.repaymentChipLabel(
+                          pocket.name,
+                          CurrencyFormatter.formatRupiah(
+                            pocket.allocatedAmount,
+                          ),
+                        ),
                         style: const TextStyle(
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                       selected: isSelected,
-                      selectedColor: AppColors.positiveIndicator,
-                      backgroundColor: const Color(0xFFD1FAE5),
+                      selectedColor: palette.positiveIndicator,
+                      backgroundColor: palette.positiveBackground,
                       labelStyle: TextStyle(
                         color: isSelected
                             ? Colors.white
-                            : AppColors.positiveIndicator,
+                            : palette.positiveIndicator,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -971,10 +997,10 @@ class _QuickAddTransactionSheetState
               ),
             ],
 
-            // STEP 3C: Sumber Pocket (hanya untuk EXPENSE LIQUID & TRANSFER ke LIABILITY)
+            // STEP 3C: Sumber Pocket
             if (showPocketSelector) ...[
               const SizedBox(height: 14),
-              const _QuickAddLabel('Sumber Pocket'),
+              _QuickAddLabel(strings.sourcePocketLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -984,35 +1010,36 @@ class _QuickAddTransactionSheetState
                     key: const Key('chip_pocket_main'),
                     label: const Text('Main Pocket'),
                     selected: _selectedPocketId == null,
-                    selectedColor: AppColors.primaryAction,
-                    backgroundColor: AppColors.softContainer,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.softContainer,
                     labelStyle: TextStyle(
                       color: _selectedPocketId == null
                           ? Colors.white
-                          : AppColors.softContainerText,
+                          : palette.softContainerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
                     showCheckmark: false,
-                    onSelected: (_) => setState(() => _selectedPocketId = null),
+                    onSelected: (_) =>
+                        setState(() => _selectedPocketId = null),
                   ),
                   ...activePockets.map((pocket) {
                     final isSelected = _selectedPocketId == pocket.id;
                     return ChoiceChip(
                       key: Key('chip_pocket_${pocket.id}'),
                       label: Text(
-                        _buildPocketChipLabel(pocket),
+                        _buildPocketChipLabel(pocket, strings),
                         style: const TextStyle(
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                       selected: isSelected,
-                      selectedColor: AppColors.primaryAction,
-                      backgroundColor: AppColors.softContainer,
+                      selectedColor: palette.primaryAction,
+                      backgroundColor: palette.softContainer,
                       labelStyle: TextStyle(
                         color: isSelected
                             ? Colors.white
-                            : AppColors.softContainerText,
+                            : palette.softContainerText,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -1029,10 +1056,10 @@ class _QuickAddTransactionSheetState
               const SizedBox(height: 12),
               Text(
                 _errorMessage!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.deficitAlert,
+                  color: palette.deficitAlert,
                 ),
               ),
             ],
@@ -1052,7 +1079,7 @@ class _QuickAddTransactionSheetState
                           categories: categories,
                           pockets: pockets,
                         ),
-                child: const Text('Simpan Transaksi'),
+                child: Text(strings.saveTransactionButton),
               ),
             ),
           ],
@@ -1065,6 +1092,7 @@ class _QuickAddTransactionSheetState
     required Key key,
     required String label,
     required String type,
+    required AppPalette palette,
     required List<AccountModel> accounts,
     required List<CategoryModel> categories,
     required List<PocketModel> pockets,
@@ -1083,7 +1111,7 @@ class _QuickAddTransactionSheetState
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: isSelected ? AppColors.primaryAction : Colors.transparent,
+            color: isSelected ? palette.primaryAction : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           alignment: Alignment.center,
@@ -1092,7 +1120,7 @@ class _QuickAddTransactionSheetState
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: isSelected ? Colors.white : AppColors.textSecondary,
+              color: isSelected ? Colors.white : palette.textSecondary,
             ),
           ),
         ),
@@ -1103,17 +1131,18 @@ class _QuickAddTransactionSheetState
 
 class _QuickAddLabel extends StatelessWidget {
   final String text;
+  final AppPalette palette;
 
-  const _QuickAddLabel(this.text);
+  const _QuickAddLabel(this.text, {required this.palette});
 
   @override
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w700,
-        color: AppColors.textSecondary,
+        color: palette.textSecondary,
       ),
     );
   }

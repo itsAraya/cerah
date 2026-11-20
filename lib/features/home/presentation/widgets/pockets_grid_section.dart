@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/localization/app_strings.dart';
 import '../../../../core/models/pocket_model.dart';
+import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -18,6 +20,9 @@ class PocketsGridSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appPreferencesProvider);
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
     final pocketsAsync = ref.watch(pocketsStreamProvider);
     final engine = ref.watch(recalculationEngineProvider);
 
@@ -27,15 +32,15 @@ class PocketsGridSection extends ConsumerWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
-                'Amplop Anggaran (Pockets)',
+                strings.pocketsSectionTitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
+                  color: palette.textPrimary,
                   letterSpacing: -0.3,
                 ),
               ),
@@ -47,16 +52,16 @@ class PocketsGridSection extends ConsumerWidget {
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: AppColors.softContainer,
+                    color: palette.softContainer,
                     borderRadius: BorderRadius.circular(100),
                   ),
                   child: Text(
                     CurrencyFormatter.formatRupiah(totalLocked),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.softContainerText,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: palette.softContainerText,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 );
@@ -72,7 +77,7 @@ class PocketsGridSection extends ConsumerWidget {
             final activePockets = pockets.where((p) => p.isActive).toList();
 
             if (activePockets.isEmpty) {
-              return _buildEmptyPocketsCard(context);
+              return _buildEmptyPocketsCard(context, palette, strings);
             }
 
             return GridView.builder(
@@ -87,10 +92,10 @@ class PocketsGridSection extends ConsumerWidget {
               itemCount: activePockets.length + 1, // +1 untuk + Tambah Pocket
               itemBuilder: (context, index) {
                 if (index == activePockets.length) {
-                  return _buildAddPocketCard(context);
+                  return _buildAddPocketCard(context, palette, strings);
                 }
                 final pocket = activePockets[index];
-                return _buildPocketCard(context, pocket);
+                return _buildPocketCard(context, pocket, palette, strings);
               },
             );
           },
@@ -100,51 +105,58 @@ class PocketsGridSection extends ConsumerWidget {
               child: CircularProgressIndicator(),
             ),
           ),
-          error: (e, stack) => Text('Gagal memuat pocket: $e'),
+          error: (e, stack) => Text(
+            strings.failedToLoadPockets(e),
+            style: TextStyle(color: palette.deficitAlert),
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildEmptyPocketsCard(BuildContext context) {
+  Widget _buildEmptyPocketsCard(
+    BuildContext context,
+    AppPalette palette,
+    AppStrings strings,
+  ) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         children: [
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.softContainer,
+              color: palette.softContainer,
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.account_balance_wallet_outlined,
               size: 28,
-              color: AppColors.softContainerText,
+              color: palette.softContainerText,
             ),
           ),
           const SizedBox(height: 12),
-          const Text(
-            'Belum Ada Pocket Aktif',
+          Text(
+            strings.noActivePocketsTitle,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Buat amplop anggaran untuk mengunci kewajiban rutin agar saldo bebas pakai selalu jujur.',
+          Text(
+            strings.noActivePocketsSubtitle,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(height: 14),
@@ -152,12 +164,12 @@ class PocketsGridSection extends ConsumerWidget {
             key: const Key('btn_add_pocket_empty'),
             onPressed: () => _openPocketForm(context),
             icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('Tambah Pocket'),
+            label: Text(strings.addPocketButton),
             style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.primaryAction,
-              backgroundColor: AppColors.softContainer.withValues(alpha: 0.45),
+              foregroundColor: palette.primaryAction,
+              backgroundColor: palette.softContainer.withValues(alpha: 0.45),
               side: BorderSide(
-                color: AppColors.primaryAction.withValues(alpha: 0.35),
+                color: palette.primaryAction.withValues(alpha: 0.35),
                 width: 1.2,
               ),
               shape: RoundedRectangleBorder(
@@ -170,7 +182,12 @@ class PocketsGridSection extends ConsumerWidget {
     );
   }
 
-  Widget _buildPocketCard(BuildContext context, PocketModel pocket) {
+  Widget _buildPocketCard(
+    BuildContext context,
+    PocketModel pocket,
+    AppPalette palette,
+    AppStrings strings,
+  ) {
     final isDebtReceivable =
         pocket.behaviorType == PocketModel.behaviorDebtReceivable;
     final isDebtPayable =
@@ -179,7 +196,11 @@ class PocketsGridSection extends ConsumerWidget {
     final progress = hasTarget
         ? (pocket.allocatedAmount / pocket.targetAmount).clamp(0.0, 1.0)
         : 0.0;
-    final badgeStyle = PocketUiHelpers.getBehaviorStyle(pocket.behaviorType);
+    final badgeStyle = PocketUiHelpers.getBehaviorStyle(
+      pocket.behaviorType,
+      palette: palette,
+      strings: strings,
+    );
 
     return InkWell(
       key: Key('pocket_card_${pocket.id}'),
@@ -188,12 +209,12 @@ class PocketsGridSection extends ConsumerWidget {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: AppColors.surfaceCard,
+          color: palette.surfaceCard,
           borderRadius: BorderRadius.circular(AppRadii.card),
-          border: Border.all(color: AppColors.surfaceBorder, width: 1),
+          border: Border.all(color: palette.surfaceBorder, width: 1),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
+              color: Colors.black.withValues(alpha: palette.isDark ? 0.14 : 0.02),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -251,10 +272,10 @@ class PocketsGridSection extends ConsumerWidget {
               children: [
                 Text(
                   pocket.name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: palette.textPrimary,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -276,14 +297,16 @@ class PocketsGridSection extends ConsumerWidget {
                 if (isDebtReceivable) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'Piutang aktif: ${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)}',
+                    strings.activeReceivableStatus(
+                      CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       fontWeight: FontWeight.w600,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ] else if (isDebtPayable) ...[
@@ -294,23 +317,26 @@ class PocketsGridSection extends ConsumerWidget {
                       child: LinearProgressIndicator(
                         value: progress,
                         minHeight: 5,
-                        backgroundColor: AppColors.deficitBackground,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppColors.deficitAlert,
+                        backgroundColor: palette.deficitBackground,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          palette.deficitAlert,
                         ),
                       ),
                     ),
                   ],
                   const SizedBox(height: 4),
                   Text(
-                    'Terkunci ${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)} / Sisa ${CurrencyFormatter.formatRupiah(pocket.targetAmount)}',
+                    strings.debtPayableStatus(
+                      CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+                      CurrencyFormatter.formatRupiah(pocket.targetAmount),
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       fontWeight: FontWeight.w500,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ] else if (hasTarget) ...[
@@ -320,9 +346,9 @@ class PocketsGridSection extends ConsumerWidget {
                     child: LinearProgressIndicator(
                       value: progress,
                       minHeight: 5,
-                      backgroundColor: AppColors.softContainer,
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.primaryAction,
+                      backgroundColor: palette.softContainer,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        palette.primaryAction,
                       ),
                     ),
                   ),
@@ -331,11 +357,11 @@ class PocketsGridSection extends ConsumerWidget {
                     '${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)} / ${CurrencyFormatter.formatRupiah(pocket.targetAmount)}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                       fontWeight: FontWeight.w500,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -347,7 +373,11 @@ class PocketsGridSection extends ConsumerWidget {
     );
   }
 
-  Widget _buildAddPocketCard(BuildContext context) {
+  Widget _buildAddPocketCard(
+    BuildContext context,
+    AppPalette palette,
+    AppStrings strings,
+  ) {
     return InkWell(
       key: const Key('btn_add_pocket_grid'),
       onTap: () => _openPocketForm(context),
@@ -355,29 +385,29 @@ class PocketsGridSection extends ConsumerWidget {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: AppColors.softContainer.withValues(alpha: 0.35),
+          color: palette.softContainer.withValues(alpha: 0.35),
           borderRadius: BorderRadius.circular(AppRadii.card),
           border: Border.all(
-            color: AppColors.primaryAction.withValues(alpha: 0.35),
+            color: palette.primaryAction.withValues(alpha: 0.35),
             width: 1.5,
           ),
         ),
-        child: const Column(
+        child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               Icons.add_circle_outline_rounded,
-              color: AppColors.primaryAction,
+              color: palette.primaryAction,
               size: 28,
             ),
-            SizedBox(height: 6),
+            const SizedBox(height: 6),
             Text(
-              'Tambah Pocket',
+              strings.addPocketButton,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: AppColors.primaryAction,
+                color: palette.primaryAction,
               ),
             ),
           ],

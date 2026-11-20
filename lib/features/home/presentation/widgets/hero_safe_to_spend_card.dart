@@ -1,16 +1,67 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/localization/app_strings.dart';
+import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 
-class HeroSafeToSpendCard extends ConsumerWidget {
+class HeroSafeToSpendCard extends ConsumerStatefulWidget {
   const HeroSafeToSpendCard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HeroSafeToSpendCard> createState() =>
+      _HeroSafeToSpendCardState();
+}
+
+class _HeroSafeToSpendCardState extends ConsumerState<HeroSafeToSpendCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shineController;
+  late final Animation<double> _shineProgress;
+
+  @override
+  void initState() {
+    super.initState();
+    _shineController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    );
+    _shineProgress = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.0, end: 1.0)
+            .chain(CurveTween(curve: Curves.easeInOutCubic)),
+        weight: 56,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.0, end: 0.0)
+            .chain(CurveTween(curve: Curves.easeInOutCubic)),
+        weight: 44,
+      ),
+    ]).animate(_shineController);
+  }
+
+  @override
+  void dispose() {
+    _shineController.dispose();
+    super.dispose();
+  }
+
+  void _triggerShine() {
+    if (!mounted) return;
+    if (_shineController.isAnimating) return;
+    _shineController.forward(from: 0.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(appPreferencesProvider);
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
     final safeToSpendAsync = ref.watch(mainSafeToSpendProvider);
     final dailyLimitAsync = ref.watch(dailySpendingLimitProvider);
     final totalReceivablesAsync = ref.watch(totalReceivablesProvider);
@@ -38,290 +89,465 @@ class HeroSafeToSpendCard extends ConsumerWidget {
 
         final dailyLimit = dailyLimitAsync.value ?? 0;
 
-        return Container(
-          key: const Key('hero_safe_to_spend_card'),
-          width: double.infinity,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadii.hero),
-            gradient: isDeficit
-                ? null
-                : const LinearGradient(
-                    colors: [
-                      AppColors.heroGradientStart,
-                      AppColors.heroGradientEnd,
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+        final deficitCapsuleBg = palette.isDark
+            ? palette.surfaceCard.withValues(alpha: 0.72)
+            : Colors.white;
+        final deficitPanelBg = palette.isDark
+            ? palette.surfaceCard.withValues(alpha: 0.58)
+            : Colors.white.withValues(alpha: 0.82);
+
+        return MouseRegion(
+          key: const Key('hero_safe_to_spend_mouse_region'),
+          onEnter: (_) => _triggerShine(),
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            key: const Key('hero_safe_to_spend_tap_target'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _triggerShine,
+            child: Container(
+              key: const Key('hero_safe_to_spend_card'),
+              width: double.infinity,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.hero),
+                gradient: isDeficit
+                    ? null
+                    : const LinearGradient(
+                        colors: [
+                          AppColors.heroGradientStart,
+                          AppColors.heroGradientEnd,
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                color: isDeficit ? palette.deficitBackground : null,
+                border: isDeficit
+                    ? Border.all(color: palette.deficitBorder, width: 1.5)
+                    : null,
+                boxShadow: [
+                  BoxShadow(
+                    color: isDeficit
+                        ? palette.deficitAlert.withValues(alpha: 0.08)
+                        : AppColors.heroGradientStart.withValues(
+                            alpha: palette.isDark ? 0.32 : 0.22,
+                          ),
+                    blurRadius: 20,
+                    offset: const Offset(0, 10),
                   ),
-            color: isDeficit ? AppColors.deficitBackground : null,
-            border: isDeficit
-                ? Border.all(color: AppColors.deficitBorder, width: 1.5)
-                : null,
-            boxShadow: [
-              BoxShadow(
-                color: isDeficit
-                    ? AppColors.deficitAlert.withValues(alpha: 0.08)
-                    : AppColors.heroGradientStart.withValues(alpha: 0.22),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
+                ],
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Label Header
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Stack(
                 children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Icon(
-                          isDeficit
-                              ? Icons.warning_amber_rounded
-                              : Icons.shield_outlined,
-                          color: isDeficit
-                              ? AppColors.deficitAlert
-                              : Colors.white.withValues(alpha: 0.9),
-                          size: 18,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            isDeficit ? 'DEFISIT ANGGARAN' : 'Uang Bebas Pakai',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: isDeficit
-                                  ? AppColors.deficitAlert
-                                  : Colors.white.withValues(alpha: 0.92),
-                              letterSpacing: 0.3,
+                  // Siluet diagonal & animasi shining / light sheen
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: AnimatedBuilder(
+                        animation: _shineProgress,
+                        builder: (context, _) {
+                          return CustomPaint(
+                            key: const Key('hero_shining_sheen_layer'),
+                            painter: HeroDiagonalSheenPainter(
+                              progress: _shineProgress.value,
+                              isDeficit: isDeficit,
+                              isDark: palette.isDark,
                             ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Label Header
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isDeficit
+                                        ? Icons.warning_amber_rounded
+                                        : Icons.shield_outlined,
+                                    color: isDeficit
+                                        ? palette.deficitAlert
+                                        : Colors.white.withValues(alpha: 0.9),
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      isDeficit
+                                          ? strings.budgetDeficitTitle
+                                          : strings.safeToSpendTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDeficit
+                                            ? palette.deficitAlert
+                                            : Colors.white
+                                                .withValues(alpha: 0.92),
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDeficit
+                                    ? palette.deficitAlert
+                                        .withValues(alpha: 0.14)
+                                    : Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                isDeficit
+                                    ? strings.checkPocketBadge
+                                    : strings.safeBadge,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDeficit
+                                      ? palette.deficitAlert
+                                      : Colors.white,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Nominal Utama Safe-to-Spend (36sp, Bold, tabularFigures)
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            CurrencyFormatter.formatRupiah(safeToSpend),
+                            style: TextStyle(
+                              fontSize: 36,
+                              fontWeight: FontWeight.w800,
+                              color: isDeficit
+                                  ? palette.deficitAlert
+                                  : Colors.white,
+                              letterSpacing: -1,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Kapsul Jatah Harian (dilengkapi FittedBox anti-truncate)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDeficit
+                                ? deficitCapsuleBg
+                                : Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: isDeficit
+                                  ? palette.deficitBorder
+                                  : Colors.white.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.speed_rounded,
+                                size: 16,
+                                color: isDeficit
+                                    ? palette.deficitAlert
+                                    : Colors.white,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    strings.dailySafeLimit(
+                                      CurrencyFormatter.formatRupiah(
+                                        dailyLimit,
+                                      ),
+                                    ),
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDeficit
+                                          ? palette.deficitAlert
+                                          : Colors.white,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // Kapsul/Panel Dana Transparan Piutang Teman
+                        if (totalReceivables > 0) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            key: const Key('hero_receivables_panel'),
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDeficit
+                                  ? deficitPanelBg
+                                  : Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isDeficit
+                                    ? palette.deficitBorder
+                                    : Colors.white.withValues(alpha: 0.28),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.handshake_outlined,
+                                      size: 15,
+                                      color: isDeficit
+                                          ? palette.deficitAlert
+                                          : Colors.white.withValues(
+                                              alpha: 0.95,
+                                            ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        strings.receivablesAdvance(
+                                          CurrencyFormatter.formatRupiah(
+                                            totalReceivables,
+                                          ),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isDeficit
+                                              ? palette.deficitAlert
+                                              : Colors.white.withValues(
+                                                  alpha: 0.95,
+                                                ),
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  strings.effectiveTotalMoney(
+                                    CurrencyFormatter.formatRupiah(
+                                      effectiveMain,
+                                    ),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: isDeficit
+                                        ? palette.textPrimary
+                                        : Colors.white,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+
+                        // Sub-info: Total Saldo Bank & Terkunci di Pocket
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.only(top: 14),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: BorderSide(
+                                color: isDeficit
+                                    ? palette.deficitBorder
+                                        .withValues(alpha: 0.5)
+                                    : Colors.white.withValues(alpha: 0.22),
+                              ),
+                            ),
+                          ),
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                strings.totalBankBalance(
+                                  CurrencyFormatter.formatRupiah(totalLiquid),
+                                ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDeficit
+                                      ? palette.textSecondary
+                                      : Colors.white.withValues(alpha: 0.88),
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                strings.lockedInPockets(
+                                  CurrencyFormatter.formatRupiah(totalLocked),
+                                ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDeficit
+                                      ? palette.textSecondary
+                                      : Colors.white.withValues(alpha: 0.88),
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: isDeficit
-                          ? AppColors.deficitAlert.withValues(alpha: 0.12)
-                          : Colors.white.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      isDeficit ? 'PERIKSA POCKET' : 'AMAN',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: isDeficit ? AppColors.deficitAlert : Colors.white,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
                 ],
               ),
-              const SizedBox(height: 12),
-
-              // Nominal Utama Safe-to-Spend (36sp, Bold, tabularFigures)
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  CurrencyFormatter.formatRupiah(safeToSpend),
-                  style: TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w800,
-                    color: isDeficit ? AppColors.deficitAlert : Colors.white,
-                    letterSpacing: -1,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Kapsul Jatah Harian
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isDeficit
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isDeficit
-                        ? AppColors.deficitBorder
-                        : Colors.white.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.speed_rounded,
-                      size: 16,
-                      color: isDeficit ? AppColors.deficitAlert : Colors.white,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'Batas aman hari ini: ${CurrencyFormatter.formatRupiah(dailyLimit)} / hari',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: isDeficit ? AppColors.deficitAlert : Colors.white,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Kapsul/Panel Dana Transparan Piutang Teman (hanya tampil jika totalReceivables > 0)
-              if (totalReceivables > 0) ...[
-                const SizedBox(height: 12),
-                Container(
-                  key: const Key('hero_receivables_panel'),
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDeficit
-                        ? Colors.white.withValues(alpha: 0.82)
-                        : Colors.white.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDeficit
-                          ? AppColors.deficitBorder
-                          : Colors.white.withValues(alpha: 0.28),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.handshake_outlined,
-                            size: 15,
-                            color: isDeficit
-                                ? AppColors.deficitAlert
-                                : Colors.white.withValues(alpha: 0.95),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'Dana talangan (piutang): +${CurrencyFormatter.formatRupiah(totalReceivables)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: isDeficit
-                                    ? AppColors.deficitAlert
-                                    : Colors.white.withValues(alpha: 0.95),
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Total hak uangmu: ${CurrencyFormatter.formatRupiah(effectiveMain)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: isDeficit
-                              ? AppColors.textPrimary
-                              : Colors.white,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-
-              // Sub-info: Total Saldo Bank & Terkunci di Pocket
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.only(top: 14),
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(
-                      color: isDeficit
-                          ? AppColors.deficitBorder.withValues(alpha: 0.5)
-                          : Colors.white.withValues(alpha: 0.22),
-                    ),
-                  ),
-                ),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Total Saldo Bank: ${CurrencyFormatter.formatRupiah(totalLiquid)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDeficit
-                            ? AppColors.textSecondary
-                            : Colors.white.withValues(alpha: 0.88),
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    Text(
-                      'Terkunci di Pocket: ${CurrencyFormatter.formatRupiah(totalLocked)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDeficit
-                            ? AppColors.textSecondary
-                            : Colors.white.withValues(alpha: 0.88),
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         );
       },
       loading: () => Container(
         height: 180,
         decoration: BoxDecoration(
-          color: AppColors.softContainer,
+          color: palette.softContainer,
           borderRadius: BorderRadius.circular(AppRadii.hero),
         ),
         alignment: Alignment.center,
-        child: const CircularProgressIndicator(color: AppColors.primaryAction),
+        child: CircularProgressIndicator(color: palette.primaryAction),
       ),
       error: (e, stack) => Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: AppColors.deficitBackground,
+          color: palette.deficitBackground,
           borderRadius: BorderRadius.circular(AppRadii.hero),
         ),
-        child: Text('Gagal memuat saldo: $e'),
+        child: Text(
+          strings.failedToLoadBalance(e),
+          style: TextStyle(color: palette.deficitAlert),
+        ),
       ),
     );
+  }
+}
+
+class HeroDiagonalSheenPainter extends CustomPainter {
+  final double progress;
+  final bool isDeficit;
+  final bool isDark;
+
+  const HeroDiagonalSheenPainter({
+    required this.progress,
+    required this.isDeficit,
+    required this.isDark,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
+    final baseAlpha = isDeficit ? (isDark ? 0.08 : 0.35) : 0.12;
+    final boostAlpha = math.sin(progress * math.pi) * (isDeficit ? 0.16 : 0.18);
+    final peakAlpha = (baseAlpha + boostAlpha).clamp(0.0, 0.45);
+
+    // Posisi istirahat siluet diagonal berada di sisi kanan kartu (0.62),
+    // saat di-hover/klik meluncur melintasi kartu ke kiri (-0.18) lalu kembali mulus.
+    final centerRatio = 0.64 - (progress * 0.82);
+    final bandCenterX = size.width * centerRatio;
+    final bandWidth = size.width * 0.34;
+    final tiltX = size.height * 0.42;
+
+    final sheenPath = Path()
+      ..moveTo(bandCenterX - bandWidth / 2 + tiltX, -10)
+      ..lineTo(bandCenterX + bandWidth / 2 + tiltX, -10)
+      ..lineTo(bandCenterX + bandWidth / 2 - tiltX, size.height + 10)
+      ..lineTo(bandCenterX - bandWidth / 2 - tiltX, size.height + 10)
+      ..close();
+
+    final rect = Offset.zero & size;
+    final sheenPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withValues(alpha: 0.0),
+          Colors.white.withValues(alpha: peakAlpha),
+          Colors.white.withValues(alpha: peakAlpha * 0.45),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.45, 0.72, 1.0],
+      ).createShader(rect);
+
+    canvas.drawPath(sheenPath, sheenPaint);
+
+    // Garis aksen siluet tipis kedua di samping pita utama
+    final accentCenterX = bandCenterX + bandWidth * 0.72;
+    final accentWidth = bandWidth * 0.22;
+    final accentPath = Path()
+      ..moveTo(accentCenterX - accentWidth / 2 + tiltX, -10)
+      ..lineTo(accentCenterX + accentWidth / 2 + tiltX, -10)
+      ..lineTo(accentCenterX + accentWidth / 2 - tiltX, size.height + 10)
+      ..lineTo(accentCenterX - accentWidth / 2 - tiltX, size.height + 10)
+      ..close();
+
+    final accentPaint = Paint()
+      ..color = Colors.white.withValues(alpha: peakAlpha * 0.55);
+
+    canvas.drawPath(accentPath, accentPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant HeroDiagonalSheenPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.isDeficit != isDeficit ||
+        oldDelegate.isDark != isDark;
   }
 }

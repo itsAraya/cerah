@@ -4,6 +4,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/localization/app_strings.dart';
+import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -46,43 +48,31 @@ class _AnalyticsDashboardScreenState
     }
   }
 
-  String _horizonLabel(int months) {
-    switch (months) {
-      case 3:
-        return '3 Bln';
-      case 6:
-        return '6 Bln';
-      case 12:
-        return '1 Thn';
-      case 36:
-        return '3 Thn';
-      default:
-        return '$months Bln';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    ref.watch(appPreferencesProvider);
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
     final snapshotAsync =
         ref.watch(analyticsSnapshotProvider(_selectedCashflowMonths));
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundCanvas,
+      backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
-        title: const Text('Analitik & Proyeksi'),
+        title: Text(strings.analyticsScreenTitle),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: IconButton(
               key: const Key('btn_open_csv_export_sheet'),
               onPressed: () => showCsvExportBottomSheet(context),
-              tooltip: 'Ekspor CSV',
+              tooltip: strings.exportCsvTooltip,
               style: IconButton.styleFrom(
-                backgroundColor: AppColors.surfaceCard,
-                foregroundColor: AppColors.primaryAction,
+                backgroundColor: palette.surfaceCard,
+                foregroundColor: palette.primaryAction,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.control),
-                  side: const BorderSide(color: AppColors.surfaceBorder),
+                  side: BorderSide(color: palette.surfaceBorder),
                 ),
               ),
               icon: const Icon(Icons.ios_share_rounded, size: 20),
@@ -96,13 +86,13 @@ class _AnalyticsDashboardScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildNetWorthAndCashflowHero(snapshot),
+              _buildNetWorthAndCashflowHero(snapshot, palette, strings),
               const SizedBox(height: 20),
-              _buildMonthlyCashflowChartCard(snapshot),
+              _buildMonthlyCashflowChartCard(snapshot, palette, strings),
               const SizedBox(height: 20),
-              _buildGrowthProjectionCard(snapshot),
+              _buildGrowthProjectionCard(snapshot, palette, strings),
               const SizedBox(height: 20),
-              _buildCategoryBreakdownSection(snapshot),
+              _buildCategoryBreakdownSection(snapshot, palette, strings),
               const SizedBox(height: 28),
             ],
           ),
@@ -111,17 +101,21 @@ class _AnalyticsDashboardScreenState
         error: (err, _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: Text('Gagal memuat analitik: $err'),
+            child: Text(
+              'Gagal memuat analitik: $err',
+              style: TextStyle(color: palette.deficitAlert),
+            ),
           ),
         ),
       ),
     );
   }
 
-  // ===========================================================================
-  // 1. KARTU RINGKASAN NET WORTH & ARUS KAS
-  // ===========================================================================
-  Widget _buildNetWorthAndCashflowHero(AnalyticsSnapshot snapshot) {
+  Widget _buildNetWorthAndCashflowHero(
+    AnalyticsSnapshot snapshot,
+    AppPalette palette,
+    AppStrings strings,
+  ) {
     final isNegativeNetWorth = snapshot.currentNetWorth < 0;
     final savingsRate = snapshot.periodSavingsRatePermille;
     final isPositiveSavings = (savingsRate ?? 0) >= 0;
@@ -131,12 +125,12 @@ class _AnalyticsDashboardScreenState
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.hero),
         border: Border.all(
           color: isNegativeNetWorth
-              ? AppColors.deficitBorder
-              : AppColors.surfaceBorder,
+              ? palette.deficitBorder
+              : palette.surfaceBorder,
           width: 1.2,
         ),
       ),
@@ -149,15 +143,15 @@ class _AnalyticsDashboardScreenState
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Text(
-                'Kekayaan Bersih Saat Ini',
+              Text(
+                strings.currentNetWorthLabel,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textSecondary,
+                  color: palette.textSecondary,
                 ),
               ),
-              _buildSavingsRatePill(savingsRate, isPositiveSavings),
+              _buildSavingsRatePill(savingsRate, isPositiveSavings, palette),
             ],
           ),
           const SizedBox(height: 8),
@@ -171,8 +165,8 @@ class _AnalyticsDashboardScreenState
                 fontSize: 30,
                 fontWeight: FontWeight.w800,
                 color: isNegativeNetWorth
-                    ? AppColors.deficitAlert
-                    : AppColors.textPrimary,
+                    ? palette.deficitAlert
+                    : palette.textPrimary,
                 letterSpacing: -0.5,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -184,48 +178,56 @@ class _AnalyticsDashboardScreenState
             runSpacing: 4,
             children: [
               Text(
-                'Aset Likuid: ${CurrencyFormatter.formatRupiah(snapshot.totalLiquidAssets)}',
-                style: const TextStyle(
+                strings.liquidAssetsLabel(
+                  CurrencyFormatter.formatRupiah(snapshot.totalLiquidAssets),
+                ),
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  color: palette.textSecondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
               Text(
-                'Utang PayLater: ${CurrencyFormatter.formatRupiah(snapshot.totalLiabilityBalance)}',
+                strings.payLaterDebtLabel(
+                  CurrencyFormatter.formatRupiah(
+                    snapshot.totalLiabilityBalance,
+                  ),
+                ),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: snapshot.totalLiabilityBalance > 0
-                      ? AppColors.deficitAlert
-                      : AppColors.textSecondary,
+                      ? palette.deficitAlert
+                      : palette.textSecondary,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
-            child: Divider(color: AppColors.surfaceBorder, height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Divider(color: palette.surfaceBorder, height: 1),
           ),
           Row(
             children: [
               Expanded(
                 child: _buildCashflowMetricItem(
-                  label: 'Pemasukan (${snapshot.monthsWindow} Bln)',
+                  label: strings.periodIncomeLabel(snapshot.monthsWindow),
                   amount: snapshot.periodTotalIncome,
-                  color: AppColors.positiveIndicator,
+                  color: palette.positiveIndicator,
                   prefix: '+',
+                  palette: palette,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _buildCashflowMetricItem(
-                  label: 'Pengeluaran (${snapshot.monthsWindow} Bln)',
+                  label: strings.periodExpenseLabel(snapshot.monthsWindow),
                   amount: snapshot.periodTotalExpense,
-                  color: AppColors.textPrimary,
+                  color: palette.textPrimary,
                   prefix: '-',
+                  palette: palette,
                 ),
               ),
             ],
@@ -236,8 +238,8 @@ class _AnalyticsDashboardScreenState
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: snapshot.periodNetCashflow >= 0
-                  ? AppColors.softContainer
-                  : AppColors.deficitBackground,
+                  ? palette.softContainer
+                  : palette.deficitBackground,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(
@@ -246,15 +248,15 @@ class _AnalyticsDashboardScreenState
                 Flexible(
                   child: Text(
                     snapshot.periodNetCashflow >= 0
-                        ? 'Surplus Periode Ini'
-                        : 'Defisit Periode Ini',
+                        ? strings.periodSurplusLabel
+                        : strings.periodDeficitLabel,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: snapshot.periodNetCashflow >= 0
-                          ? AppColors.softContainerText
-                          : AppColors.deficitAlert,
+                          ? palette.softContainerText
+                          : palette.deficitAlert,
                     ),
                   ),
                 ),
@@ -268,8 +270,8 @@ class _AnalyticsDashboardScreenState
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
                         color: snapshot.periodNetCashflow >= 0
-                            ? AppColors.softContainerText
-                            : AppColors.deficitAlert,
+                            ? palette.softContainerText
+                            : palette.deficitAlert,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -283,23 +285,27 @@ class _AnalyticsDashboardScreenState
     );
   }
 
-  Widget _buildSavingsRatePill(int? savingsRatePermille, bool isPositive) {
+  Widget _buildSavingsRatePill(
+    int? savingsRatePermille,
+    bool isPositive,
+    AppPalette palette,
+  ) {
     final Color bgColor;
     final Color textColor;
     final String label;
 
     if (savingsRatePermille == null) {
-      bgColor = AppColors.softContainer;
-      textColor = AppColors.softContainerText;
+      bgColor = palette.softContainer;
+      textColor = palette.softContainerText;
       label = 'Savings Rate: —';
     } else if (isPositive) {
-      bgColor = const Color(0xFFD1FAE5);
-      textColor = AppColors.positiveIndicator;
+      bgColor = palette.positiveBackground;
+      textColor = palette.positiveIndicator;
       label =
           'Savings Rate: ${AnalyticsEngine.formatPermille(savingsRatePermille)}';
     } else {
-      bgColor = AppColors.deficitBackground;
-      textColor = AppColors.deficitAlert;
+      bgColor = palette.deficitBackground;
+      textColor = palette.deficitAlert;
       label =
           'Savings Rate: ${AnalyticsEngine.formatPermille(savingsRatePermille)}';
     }
@@ -328,6 +334,7 @@ class _AnalyticsDashboardScreenState
     required int amount,
     required Color color,
     required String prefix,
+    required AppPalette palette,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -336,10 +343,10 @@ class _AnalyticsDashboardScreenState
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w600,
-            color: AppColors.textMuted,
+            color: palette.textMuted,
           ),
         ),
         const SizedBox(height: 4),
@@ -362,10 +369,11 @@ class _AnalyticsDashboardScreenState
     );
   }
 
-  // ===========================================================================
-  // 2. DIAGRAM ARUS KAS PLUS / MINUS (BAR CHART)
-  // ===========================================================================
-  Widget _buildMonthlyCashflowChartCard(AnalyticsSnapshot snapshot) {
+  Widget _buildMonthlyCashflowChartCard(
+    AnalyticsSnapshot snapshot,
+    AppPalette palette,
+    AppStrings strings,
+  ) {
     final hasAnyDataInWindow = snapshot.monthlySeries.any(
       (p) => p.totalIncome > 0 || p.totalExpense > 0,
     );
@@ -375,27 +383,27 @@ class _AnalyticsDashboardScreenState
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Diagram Arus Kas Bulanan',
+          Text(
+            strings.monthlyCashflowChartTitle,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Surplus hijau vs defisit merah (tanpa transfer internal)',
+          Text(
+            strings.monthlyCashflowChartSubtitle,
             style: TextStyle(
               fontSize: 12,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(height: 12),
@@ -406,10 +414,10 @@ class _AnalyticsDashboardScreenState
               for (final months in const [3, 6, 12])
                 ChoiceChip(
                   key: Key('cashflow_range_$months'),
-                  label: Text(_horizonLabel(months)),
+                  label: Text(strings.horizonShortLabel(months)),
                   selected: _selectedCashflowMonths == months,
-                  selectedColor: AppColors.primaryAction,
-                  backgroundColor: AppColors.softContainer,
+                  selectedColor: palette.primaryAction,
+                  backgroundColor: palette.softContainer,
                   checkmarkColor: Colors.white,
                   visualDensity: VisualDensity.compact,
                   labelStyle: TextStyle(
@@ -417,7 +425,7 @@ class _AnalyticsDashboardScreenState
                     fontWeight: FontWeight.w700,
                     color: _selectedCashflowMonths == months
                         ? Colors.white
-                        : AppColors.softContainerText,
+                        : palette.softContainerText,
                   ),
                   onSelected: (_) {
                     setState(() {
@@ -432,21 +440,24 @@ class _AnalyticsDashboardScreenState
             _buildEmptySectionState(
               key: const Key('cashflow_chart_empty_state'),
               icon: Icons.bar_chart_rounded,
-              title: 'Belum Ada Data Arus Kas',
-              subtitle:
-                  'Catat pemasukan atau pengeluaran untuk melihat diagram surplus/defisit bulanan.',
+              title: strings.cashflowEmptyTitle,
+              subtitle: strings.cashflowEmptySubtitle,
+              palette: palette,
             )
           else
             SizedBox(
               height: 210,
-              child: _buildCashflowBarChart(snapshot.monthlySeries),
+              child: _buildCashflowBarChart(snapshot.monthlySeries, palette),
             ),
         ],
       ),
     );
   }
 
-  Widget _buildCashflowBarChart(List<MonthlyCashflowPoint> series) {
+  Widget _buildCashflowBarChart(
+    List<MonthlyCashflowPoint> series,
+    AppPalette palette,
+  ) {
     var maxNet = 0;
     var minNet = 0;
     for (final point in series) {
@@ -463,7 +474,8 @@ class _AnalyticsDashboardScreenState
     final spanInt = max(100000, safeMaxInt - paddedMinInt);
     final intervalInt = max(25000, spanInt ~/ 4);
 
-    final barWidth = series.length >= 12 ? 12.0 : (series.length >= 6 ? 18.0 : 26.0);
+    final barWidth =
+        series.length >= 12 ? 12.0 : (series.length >= 6 ? 18.0 : 26.0);
 
     return BarChart(
       BarChartData(
@@ -474,7 +486,7 @@ class _AnalyticsDashboardScreenState
           drawVerticalLine: false,
           horizontalInterval: intervalInt.toDouble(),
           getDrawingHorizontalLine: (value) => FlLine(
-            color: AppColors.surfaceBorder,
+            color: palette.surfaceBorder,
             strokeWidth: 1,
           ),
         ),
@@ -482,7 +494,7 @@ class _AnalyticsDashboardScreenState
           horizontalLines: [
             HorizontalLine(
               y: 0,
-              color: AppColors.textMuted,
+              color: palette.textMuted,
               strokeWidth: 1.2,
               dashArray: [4, 4],
             ),
@@ -511,11 +523,11 @@ class _AnalyticsDashboardScreenState
                   child: Text(
                     AnalyticsEngine.formatCompactRupiahAxis(value.round()),
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textMuted,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: palette.textMuted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 );
@@ -531,18 +543,19 @@ class _AnalyticsDashboardScreenState
                 if (idx < 0 || idx >= series.length) {
                   return const SizedBox.shrink();
                 }
-                // Untuk 12 bulan di layar 360dp, tampilkan tiap 2 bulan agar tidak berhimpitan
-                if (series.length >= 12 && idx.isOdd && idx != series.length - 1) {
+                if (series.length >= 12 &&
+                    idx.isOdd &&
+                    idx != series.length - 1) {
                   return const SizedBox.shrink();
                 }
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     series[idx].label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                     ),
                   ),
                 );
@@ -560,8 +573,8 @@ class _AnalyticsDashboardScreenState
                   toY: series[i].netCashflow.toDouble(),
                   width: barWidth,
                   color: series[i].netCashflow >= 0
-                      ? AppColors.positiveIndicator
-                      : AppColors.deficitAlert,
+                      ? palette.positiveIndicator
+                      : palette.deficitAlert,
                   borderRadius: series[i].netCashflow >= 0
                       ? const BorderRadius.vertical(top: Radius.circular(6))
                       : const BorderRadius.vertical(bottom: Radius.circular(6)),
@@ -573,10 +586,11 @@ class _AnalyticsDashboardScreenState
     );
   }
 
-  // ===========================================================================
-  // 3. KARTU PROYEKSI PERTUMBUHAN ("JIKA POLA INI BERLANJUT")
-  // ===========================================================================
-  Widget _buildGrowthProjectionCard(AnalyticsSnapshot snapshot) {
+  Widget _buildGrowthProjectionCard(
+    AnalyticsSnapshot snapshot,
+    AppPalette palette,
+    AppStrings strings,
+  ) {
     final projection =
         snapshot.projectionsByHorizon[_selectedProjectionHorizon] ??
         GrowthProjectionHorizon(
@@ -596,27 +610,27 @@ class _AnalyticsDashboardScreenState
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Proyeksi Pertumbuhan',
+          Text(
+            strings.growthProjectionTitle,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Jika pola arus kas bersih ini berlanjut ke depan',
+          Text(
+            strings.growthProjectionSubtitle,
             style: TextStyle(
               fontSize: 12,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(height: 12),
@@ -627,10 +641,10 @@ class _AnalyticsDashboardScreenState
               for (final horizon in AnalyticsEngine.defaultHorizons)
                 ChoiceChip(
                   key: Key('projection_horizon_$horizon'),
-                  label: Text(_horizonLabel(horizon)),
+                  label: Text(strings.horizonShortLabel(horizon)),
                   selected: _selectedProjectionHorizon == horizon,
-                  selectedColor: AppColors.primaryAction,
-                  backgroundColor: AppColors.softContainer,
+                  selectedColor: palette.primaryAction,
+                  backgroundColor: palette.softContainer,
                   checkmarkColor: Colors.white,
                   visualDensity: VisualDensity.compact,
                   labelStyle: TextStyle(
@@ -638,7 +652,7 @@ class _AnalyticsDashboardScreenState
                     fontWeight: FontWeight.w700,
                     color: _selectedProjectionHorizon == horizon
                         ? Colors.white
-                        : AppColors.softContainerText,
+                        : palette.softContainerText,
                   ),
                   onSelected: (_) {
                     setState(() {
@@ -653,9 +667,9 @@ class _AnalyticsDashboardScreenState
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.backgroundCanvas,
+              color: palette.backgroundCanvas,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.surfaceBorder),
+              border: Border.all(color: palette.surfaceBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -667,14 +681,21 @@ class _AnalyticsDashboardScreenState
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'Estimasi ${_horizonLabel(_selectedProjectionHorizon)} ke Depan',
-                      style: const TextStyle(
+                      strings.estimateAheadLabel(
+                        strings.horizonShortLabel(_selectedProjectionHorizon),
+                      ),
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                     ),
-                    _buildGrowthStatusBadge(snapshot, projection),
+                    _buildGrowthStatusBadge(
+                      snapshot,
+                      projection,
+                      palette,
+                      strings,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -690,20 +711,22 @@ class _AnalyticsDashboardScreenState
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
                       color: projection.projectedNetWorth < 0
-                          ? AppColors.deficitAlert
-                          : AppColors.textPrimary,
+                          ? palette.deficitAlert
+                          : palette.textPrimary,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Rata-rata arus kas bersih: ${snapshot.averageMonthlyNet > 0 ? '+' : ''}${CurrencyFormatter.formatRupiah(snapshot.averageMonthlyNet)} / bln',
-                  style: const TextStyle(
+                  strings.averageNetCashflowLabel(
+                    '${snapshot.averageMonthlyNet > 0 ? '+' : ''}${CurrencyFormatter.formatRupiah(snapshot.averageMonthlyNet)}',
+                  ),
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    color: palette.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -712,7 +735,12 @@ class _AnalyticsDashboardScreenState
           const SizedBox(height: 16),
           SizedBox(
             height: 185,
-            child: _buildProjectionLineChart(snapshot, projection),
+            child: _buildProjectionLineChart(
+              snapshot,
+              projection,
+              palette,
+              strings,
+            ),
           ),
           if (snapshot.isEarlyEstimate) ...[
             const SizedBox(height: 14),
@@ -721,30 +749,32 @@ class _AnalyticsDashboardScreenState
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
+                color: palette.warningBackground,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: AppColors.warningIndicator.withValues(alpha: 0.35),
+                  color: palette.warningIndicator.withValues(alpha: 0.35),
                 ),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.auto_awesome_rounded,
                     size: 16,
-                    color: AppColors.warningIndicator,
+                    color: palette.warningIndicator,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       snapshot.activeDataDays == 0
-                          ? 'Estimasi awal: belum ada histori transaksi. Proyeksi akan menyesuaikan otomatis saat transaksi tercatat.'
-                          : 'Estimasi awal (${snapshot.activeDataDays} hari data aktif < 30 hari): rata-rata bulanan dinormalisasi aman agar tidak bias di minggu pertama.',
-                      style: const TextStyle(
+                          ? strings.earlyEstimateNoHistory
+                          : strings.earlyEstimateShortHistory(
+                              snapshot.activeDataDays,
+                            ),
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.warningIndicator,
+                        color: palette.warningIndicator,
                       ),
                     ),
                   ),
@@ -760,6 +790,8 @@ class _AnalyticsDashboardScreenState
   Widget _buildGrowthStatusBadge(
     AnalyticsSnapshot snapshot,
     GrowthProjectionHorizon projection,
+    AppPalette palette,
+    AppStrings strings,
   ) {
     final permille = projection.growthPermille;
     if (permille != null) {
@@ -769,8 +801,8 @@ class _AnalyticsDashboardScreenState
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: isPositive
-              ? const Color(0xFFD1FAE5)
-              : AppColors.deficitBackground,
+              ? palette.positiveBackground
+              : palette.deficitBackground,
           borderRadius: BorderRadius.circular(100),
         ),
         child: Text(
@@ -778,9 +810,7 @@ class _AnalyticsDashboardScreenState
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w800,
-            color: isPositive
-                ? AppColors.positiveIndicator
-                : AppColors.deficitAlert,
+            color: isPositive ? palette.positiveIndicator : palette.deficitAlert,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -792,16 +822,16 @@ class _AnalyticsDashboardScreenState
         key: const Key('projection_growth_badge'),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: AppColors.softContainer,
+          color: palette.softContainer,
           borderRadius: BorderRadius.circular(100),
         ),
         child: Text(
-          'Titik Impas ~${projection.monthsToBreakEven} bln',
-          style: const TextStyle(
+          strings.breakEvenBadge(projection.monthsToBreakEven!),
+          style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w800,
-            color: AppColors.softContainerText,
-            fontFeatures: [FontFeature.tabularFigures()],
+            color: palette.softContainerText,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       );
@@ -812,21 +842,17 @@ class _AnalyticsDashboardScreenState
       key: const Key('projection_growth_badge'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: isRecovering
-            ? AppColors.softContainer
-            : AppColors.deficitBackground,
+        color: isRecovering ? palette.softContainer : palette.deficitBackground,
         borderRadius: BorderRadius.circular(100),
       ),
       child: Text(
         snapshot.currentNetWorth == 0
-            ? 'Basis Awal Rp 0'
-            : 'Perlu Surplus Arus Kas',
+            ? strings.zeroBaseBadge
+            : strings.needSurplusBadge,
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w800,
-          color: isRecovering
-              ? AppColors.softContainerText
-              : AppColors.deficitAlert,
+          color: isRecovering ? palette.softContainerText : palette.deficitAlert,
         ),
       ),
     );
@@ -835,6 +861,8 @@ class _AnalyticsDashboardScreenState
   Widget _buildProjectionLineChart(
     AnalyticsSnapshot snapshot,
     GrowthProjectionHorizon projection,
+    AppPalette palette,
+    AppStrings strings,
   ) {
     final currentNW = snapshot.currentNetWorth;
     final avgNet = snapshot.averageMonthlyNet;
@@ -858,9 +886,8 @@ class _AnalyticsDashboardScreenState
     final spanInt = max(100000, maxYInt - minYInt);
     final intervalInt = max(25000, spanInt ~/ 4);
 
-    final projectionColor = avgNet >= 0
-        ? AppColors.positiveIndicator
-        : AppColors.deficitAlert;
+    final projectionColor =
+        avgNet >= 0 ? palette.positiveIndicator : palette.deficitAlert;
 
     return LineChart(
       LineChartData(
@@ -873,7 +900,7 @@ class _AnalyticsDashboardScreenState
           drawVerticalLine: false,
           horizontalInterval: intervalInt.toDouble(),
           getDrawingHorizontalLine: (value) => FlLine(
-            color: AppColors.surfaceBorder,
+            color: palette.surfaceBorder,
             strokeWidth: 1,
           ),
         ),
@@ -900,11 +927,11 @@ class _AnalyticsDashboardScreenState
                   child: Text(
                     AnalyticsEngine.formatCompactRupiahAxis(value.round()),
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.textMuted,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: palette.textMuted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 );
@@ -921,9 +948,9 @@ class _AnalyticsDashboardScreenState
                 String label;
                 switch (step) {
                   case 0:
-                    label = 'Lalu';
+                    label = strings.chartPastLabel;
                   case 1:
-                    label = 'Kini';
+                    label = strings.chartNowLabel;
                   case 2:
                     label = '+${midHorizonMonths}B';
                   case 3:
@@ -935,10 +962,10 @@ class _AnalyticsDashboardScreenState
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                     ),
                   ),
                 );
@@ -947,18 +974,16 @@ class _AnalyticsDashboardScreenState
           ),
         ),
         lineBarsData: [
-          // Garis Aktual (Lalu -> Kini)
           LineChartBarData(
             spots: [
               FlSpot(0, prevMonthNW.toDouble()),
               FlSpot(1, currentNW.toDouble()),
             ],
             isCurved: false,
-            color: AppColors.primaryAction,
+            color: palette.primaryAction,
             barWidth: 3,
             dotData: const FlDotData(show: true),
           ),
-          // Garis Proyeksi Putus-Putus (Kini -> Pertengahan -> Horizon Akhir)
           LineChartBarData(
             spots: [
               FlSpot(1, currentNW.toDouble()),
@@ -980,10 +1005,11 @@ class _AnalyticsDashboardScreenState
     );
   }
 
-  // ===========================================================================
-  // 4. RINCIAN PENGELUARAN PER KATEGORI
-  // ===========================================================================
-  Widget _buildCategoryBreakdownSection(AnalyticsSnapshot snapshot) {
+  Widget _buildCategoryBreakdownSection(
+    AnalyticsSnapshot snapshot,
+    AppPalette palette,
+    AppStrings strings,
+  ) {
     final breakdowns = snapshot.categoryBreakdowns;
 
     return Container(
@@ -991,27 +1017,27 @@ class _AnalyticsDashboardScreenState
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Rincian Pengeluaran per Kategori (${snapshot.monthsWindow} Bln)',
-            style: const TextStyle(
+            strings.categoryBreakdownTitle(snapshot.monthsWindow),
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Diurutkan dari porsi pengeluaran terbesar',
+          Text(
+            strings.categoryBreakdownSubtitle,
             style: TextStyle(
               fontSize: 12,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(height: 16),
@@ -1019,9 +1045,9 @@ class _AnalyticsDashboardScreenState
             _buildEmptySectionState(
               key: const Key('category_breakdown_empty_state'),
               icon: Icons.pie_chart_outline_rounded,
-              title: 'Belum Ada Pengeluaran',
-              subtitle:
-                  'Sebaran pengeluaran per kategori akan muncul setelah ada transaksi keluar.',
+              title: strings.noExpenseTitle,
+              subtitle: strings.noExpenseSubtitle,
+              palette: palette,
             )
           else
             Column(
@@ -1046,7 +1072,7 @@ class _AnalyticsDashboardScreenState
                               Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: AppColors.softContainer,
+                                  color: palette.softContainer,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Icon(
@@ -1055,19 +1081,22 @@ class _AnalyticsDashboardScreenState
                                     item.categoryIcon,
                                   ),
                                   size: 16,
-                                  color: AppColors.softContainerText,
+                                  color: palette.softContainerText,
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  item.categoryName,
+                                  strings.categoryDisplayName(
+                                    item.categoryId,
+                                    item.categoryName,
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary,
+                                    color: palette.textPrimary,
                                   ),
                                 ),
                               ),
@@ -1077,11 +1106,11 @@ class _AnalyticsDashboardScreenState
                                   fit: BoxFit.scaleDown,
                                   child: Text(
                                     '${CurrencyFormatter.formatRupiah(item.totalAmount)} ($percentText)',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
-                                      color: AppColors.textPrimary,
-                                      fontFeatures: [
+                                      color: palette.textPrimary,
+                                      fontFeatures: const [
                                         FontFeature.tabularFigures(),
                                       ],
                                     ),
@@ -1096,10 +1125,9 @@ class _AnalyticsDashboardScreenState
                             child: LinearProgressIndicator(
                               value: progress,
                               minHeight: 7,
-                              backgroundColor: AppColors.softContainer,
-                              valueColor:
-                                  const AlwaysStoppedAnimation<Color>(
-                                AppColors.primaryAction,
+                              backgroundColor: palette.softContainer,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                palette.primaryAction,
                               ),
                             ),
                           ),
@@ -1120,35 +1148,36 @@ class _AnalyticsDashboardScreenState
     required IconData icon,
     required String title,
     required String subtitle,
+    required AppPalette palette,
   }) {
     return Container(
       key: key,
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
       decoration: BoxDecoration(
-        color: AppColors.backgroundCanvas,
+        color: palette.backgroundCanvas,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.surfaceBorder),
+        border: Border.all(color: palette.surfaceBorder),
       ),
       child: Column(
         children: [
-          Icon(icon, size: 32, color: AppColors.textMuted),
+          Icon(icon, size: 32, color: palette.textMuted),
           const SizedBox(height: 8),
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             subtitle,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
-              color: AppColors.textSecondary,
+              color: palette.textSecondary,
             ),
           ),
         ],

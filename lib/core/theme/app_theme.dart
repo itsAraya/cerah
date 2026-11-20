@@ -14,42 +14,53 @@ class AppRadii {
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData get lightTheme {
+  static ThemeData get lightTheme => _buildTheme(AppPalette.light);
+
+  static ThemeData get darkTheme => _buildTheme(AppPalette.dark);
+
+  static ThemeData _buildTheme(AppPalette palette) {
+    final brightness = palette.isDark ? Brightness.dark : Brightness.light;
+    final onPrimary = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+
     return ThemeData(
       useMaterial3: true,
-      scaffoldBackgroundColor: AppColors.backgroundCanvas,
-      colorScheme: const ColorScheme.light(
-        primary: AppColors.primaryAction,
-        onPrimary: Colors.white,
-        surface: AppColors.surfaceCard,
-        onSurface: AppColors.textPrimary,
-        error: AppColors.deficitAlert,
+      brightness: brightness,
+      scaffoldBackgroundColor: palette.backgroundCanvas,
+      colorScheme: ColorScheme(
+        brightness: brightness,
+        primary: palette.primaryAction,
+        onPrimary: onPrimary,
+        secondary: palette.primaryAction,
+        onSecondary: onPrimary,
+        error: palette.deficitAlert,
         onError: Colors.white,
+        surface: palette.surfaceCard,
+        onSurface: palette.textPrimary,
       ),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         titleTextStyle: TextStyle(
-          color: AppColors.textPrimary,
+          color: palette.textPrimary,
           fontSize: 22,
           fontWeight: FontWeight.w700,
         ),
-        iconTheme: IconThemeData(color: AppColors.textPrimary),
+        iconTheme: IconThemeData(color: palette.textPrimary),
       ),
       cardTheme: CardThemeData(
-        color: AppColors.surfaceCard,
+        color: palette.surfaceCard,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.card),
-          side: const BorderSide(color: AppColors.surfaceBorder, width: 1),
+          side: BorderSide(color: palette.surfaceBorder, width: 1),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primaryAction,
-          foregroundColor: Colors.white,
+          backgroundColor: palette.primaryAction,
+          foregroundColor: onPrimary,
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.control),
@@ -63,8 +74,8 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primaryAction,
-          foregroundColor: Colors.white,
+          backgroundColor: palette.primaryAction,
+          foregroundColor: onPrimary,
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.control),
@@ -78,8 +89,8 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primaryAction,
-          side: const BorderSide(color: AppColors.surfaceBorder, width: 1.5),
+          foregroundColor: palette.primaryAction,
+          side: BorderSide(color: palette.surfaceBorder, width: 1.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
@@ -92,32 +103,47 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surfaceCard,
+        fillColor: palette.surfaceCard,
+        labelStyle: TextStyle(color: palette.textSecondary),
+        hintStyle: TextStyle(color: palette.textMuted),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
-          borderSide: const BorderSide(color: AppColors.surfaceBorder),
+          borderSide: BorderSide(color: palette.surfaceBorder),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
-          borderSide: const BorderSide(color: AppColors.surfaceBorder),
+          borderSide: BorderSide(color: palette.surfaceBorder),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
-          borderSide: const BorderSide(color: AppColors.primaryAction, width: 1.5),
+          borderSide: BorderSide(color: palette.primaryAction, width: 1.5),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.surfaceCard,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: palette.surfaceCard,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
+        shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
         ),
       ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: palette.surfaceCard,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: TextStyle(
+          color: palette.textPrimary,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
+        contentTextStyle: TextStyle(
+          color: palette.textSecondary,
+          fontSize: 14,
+        ),
+      ),
       chipTheme: ChipThemeData(
-        backgroundColor: AppColors.softContainer,
-        labelStyle: const TextStyle(
-          color: AppColors.softContainerText,
+        backgroundColor: palette.softContainer,
+        labelStyle: TextStyle(
+          color: palette.softContainerText,
           fontSize: 12,
           fontWeight: FontWeight.w600,
         ),
@@ -127,35 +153,35 @@ class AppTheme {
         ),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       ),
-      textTheme: const TextTheme(
+      textTheme: TextTheme(
         headlineLarge: TextStyle(
-          color: AppColors.textPrimary,
+          color: palette.textPrimary,
           fontWeight: FontWeight.w800,
-          fontFeatures: [FontFeature.tabularFigures()],
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
         headlineMedium: TextStyle(
-          color: AppColors.textPrimary,
+          color: palette.textPrimary,
           fontWeight: FontWeight.w700,
-          fontFeatures: [FontFeature.tabularFigures()],
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
         titleLarge: TextStyle(
-          color: AppColors.textPrimary,
+          color: palette.textPrimary,
           fontWeight: FontWeight.w700,
         ),
         titleMedium: TextStyle(
-          color: AppColors.textPrimary,
+          color: palette.textPrimary,
           fontWeight: FontWeight.w600,
         ),
         bodyLarge: TextStyle(
-          color: AppColors.textPrimary,
+          color: palette.textPrimary,
           fontSize: 16,
         ),
         bodyMedium: TextStyle(
-          color: AppColors.textSecondary,
+          color: palette.textSecondary,
           fontSize: 14,
         ),
         bodySmall: TextStyle(
-          color: AppColors.textMuted,
+          color: palette.textMuted,
           fontSize: 12,
         ),
       ),
