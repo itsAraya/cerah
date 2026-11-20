@@ -42,25 +42,21 @@ class HomeHeader extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Baseline(
-                    baseline: 38 * CerahLogoThemeSwitch.cloudBottomFactor,
-                    baselineType: TextBaseline.alphabetic,
-                    child: CerahLogoThemeSwitch(
-                      key: const Key('btn_logo_theme_toggle'),
-                      size: 38,
-                      tooltip: strings.isEn
-                          ? 'Toggle Light / Dark Theme'
-                          : 'Ganti Tema Terang / Gelap',
-                      onToggle: () {
-                        final isCurrentlyDark =
-                            Theme.of(context).brightness == Brightness.dark;
-                        ref
-                            .read(appPreferencesProvider.notifier)
-                            .toggleLightDark(
-                              isCurrentlyDark: isCurrentlyDark,
-                            );
-                      },
-                    ),
+                  CerahLogoThemeSwitch(
+                    key: const Key('btn_logo_theme_toggle'),
+                    size: 38,
+                    tooltip: strings.isEn
+                        ? 'Toggle Light / Dark Theme'
+                        : 'Ganti Tema Terang / Gelap',
+                    onToggle: () {
+                      final isCurrentlyDark =
+                          Theme.of(context).brightness == Brightness.dark;
+                      ref
+                          .read(appPreferencesProvider.notifier)
+                          .toggleLightDark(
+                            isCurrentlyDark: isCurrentlyDark,
+                          );
+                    },
                   ),
                   const SizedBox(width: 8),
                   Expanded(

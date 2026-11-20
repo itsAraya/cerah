@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 class CerahLogoThemeSwitch extends StatefulWidget {
@@ -124,12 +125,75 @@ class _CerahLogoThemeSwitchState extends State<CerahLogoThemeSwitch>
     );
 
     if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
-      return Tooltip(
-        message: widget.tooltip!,
-        child: logoWidget,
+      return _CloudBaselineBox(
+        baselineFactor: CerahLogoThemeSwitch.cloudBottomFactor,
+        child: Tooltip(
+          message: widget.tooltip!,
+          child: logoWidget,
+        ),
       );
     }
-    return logoWidget;
+    return _CloudBaselineBox(
+      baselineFactor: CerahLogoThemeSwitch.cloudBottomFactor,
+      child: logoWidget,
+    );
+  }
+}
+
+/// Mengekspos baseline alfabetis tepat pada posisi alas datar awan (`size.height * baselineFactor`)
+/// sehingga `Row(crossAxisAlignment: CrossAxisAlignment.baseline)` dapat menyelaraskan
+/// garis bawah datar awan sejajar presisi dengan baseline teks `"Cerah"`.
+class _CloudBaselineBox extends SingleChildRenderObjectWidget {
+  final double baselineFactor;
+
+  const _CloudBaselineBox({
+    required this.baselineFactor,
+    required super.child,
+  });
+
+  @override
+  RenderObject createRenderObject(BuildContext context) {
+    return _RenderCloudBaselineBox(baselineFactor);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderCloudBaselineBox renderObject,
+  ) {
+    renderObject.baselineFactor = baselineFactor;
+  }
+}
+
+class _RenderCloudBaselineBox extends RenderProxyBox {
+  double _baselineFactor;
+
+  _RenderCloudBaselineBox(this._baselineFactor);
+
+  set baselineFactor(double value) {
+    if (_baselineFactor == value) return;
+    _baselineFactor = value;
+    markNeedsLayout();
+  }
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) {
+    if (baseline != TextBaseline.alphabetic) {
+      return super.computeDistanceToActualBaseline(baseline);
+    }
+    return size.height * _baselineFactor;
+  }
+
+  @override
+  double? computeDryBaseline(
+    covariant BoxConstraints constraints,
+    TextBaseline baseline,
+  ) {
+    if (baseline != TextBaseline.alphabetic) {
+      return super.computeDryBaseline(constraints, baseline);
+    }
+    final childSize = getDryLayout(constraints);
+    return childSize.height * _baselineFactor;
   }
 }
 
