@@ -19,6 +19,7 @@ import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/widgets/cerah_snackbar.dart';
 import '../../scanner/domain/itemized_receipt_parser.dart';
 import '../domain/split_bill_calculator.dart';
 
@@ -380,26 +381,20 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
       _applyParsedReceiptText(recognizedRawText);
     } on PlatformException catch (e) {
       if (!mounted) return;
-      final palette = AppPalette.of(context);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('OCR error: ${e.message ?? e.code}'),
-            backgroundColor: palette.deficitAlert,
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        message: 'OCR error: ${e.message ?? e.code}',
+        tone: CerahSnackBarTone.error,
+        duration: const Duration(seconds: 3),
+      );
     } catch (_) {
       if (!mounted) return;
-      final palette = AppPalette.of(context);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(AppStrings.of(context).sharedReceiptGenericError),
-            backgroundColor: palette.deficitAlert,
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        message: AppStrings.of(context).sharedReceiptGenericError,
+        tone: CerahSnackBarTone.error,
+        duration: const Duration(seconds: 3),
+      );
     } finally {
       if (mounted) {
         setState(() => _isProcessingOcr = false);
@@ -467,16 +462,10 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
     });
 
     if (mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              strings.splitReceiptExtractedSnackbar(parsed.items.length),
-            ),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        message: strings.splitReceiptExtractedSnackbar(parsed.items.length),
+      );
     }
   }
 
@@ -634,15 +623,13 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
       );
 
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop(true);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(strings.splitSavedSnackbar(title)),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: strings.splitSavedSnackbar(title),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {

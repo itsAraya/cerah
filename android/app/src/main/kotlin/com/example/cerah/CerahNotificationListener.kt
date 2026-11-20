@@ -26,7 +26,10 @@ class CerahNotificationListener : NotificationListenerService() {
             "com.gojek.app",
             "id.dana",
             "com.shopee.id",
-            "com.bca",
+            "id.co.bri.brimo",
+            "com.grabtaxi.passenger",
+            "co.id.bankbsi.superapp",
+            "id.flip",
         )
 
         const val CHANNEL_ID = "cerah_tx_detection"

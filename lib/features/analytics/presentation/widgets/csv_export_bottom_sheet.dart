@@ -6,6 +6,7 @@ import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/cerah_snackbar.dart';
 import '../../domain/csv_export_service.dart';
 
 Future<void> showCsvExportBottomSheet(BuildContext context) {
@@ -337,7 +338,6 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
     setState(() => _isExporting = true);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final navigator = Navigator.of(context);
-    final palette = AppPalette.of(context);
     try {
       final exporter = ref.read(csvFileExporterProvider);
       final result = await exporter.exportCsvFile(
@@ -346,21 +346,20 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
       );
       if (!mounted) return;
       navigator.pop();
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          behavior: SnackBarBehavior.floating,
-        ),
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: result.message,
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _isExporting = false);
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text('Gagal mengekspor CSV: $e'),
-          backgroundColor: palette.deficitAlert,
-          behavior: SnackBarBehavior.floating,
-        ),
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: 'Gagal mengekspor CSV: $e',
+        tone: CerahSnackBarTone.error,
+        duration: const Duration(seconds: 3),
       );
     }
   }
@@ -371,28 +370,26 @@ class _CsvExportBottomSheetState extends ConsumerState<CsvExportBottomSheet> {
   }) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final navigator = Navigator.of(context);
-    final palette = AppPalette.of(context);
     try {
       final exporter = ref.read(csvFileExporterProvider);
       await exporter.copyCsvToClipboard(csvContent);
       if (!mounted) return;
       navigator.pop();
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message:
             'Teks CSV ($matchingCount transaksi) berhasil disalin ke Clipboard',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
+        icon: Icons.copy_rounded,
       );
     } catch (e) {
       if (!mounted) return;
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text('Gagal menyalin CSV: $e'),
-          backgroundColor: palette.deficitAlert,
-          behavior: SnackBarBehavior.floating,
-        ),
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: 'Gagal menyalin CSV: $e',
+        tone: CerahSnackBarTone.error,
+        duration: const Duration(seconds: 3),
       );
     }
   }

@@ -923,9 +923,9 @@ class AppStrings {
   String get simPresetSpaylaterDesc => isEn
       ? 'Expense Rp120.000 • Maps to Shopee PayLater'
       : 'Pengeluaran Rp120.000 • Terpetakan ke Shopee PayLater';
-  String get simPresetOtpBcaLabel =>
-      isEn ? 'BCA OTP (Must Reject)' : 'OTP BCA (Ditolak Otomatis)';
-  String get simPresetOtpBcaDesc => isEn
+  String get simPresetOtpBrimoLabel =>
+      isEn ? 'BRImo OTP (Must Reject)' : 'OTP BRImo BRI (Ditolak Otomatis)';
+  String get simPresetOtpBrimoDesc => isEn
       ? 'Verification code 482910 • Blocked by OTP Guard'
       : 'Kode verifikasi 482910 • Diblokir oleh OTP Guard';
   String get simBlockedBadge => isEn ? 'BLOCKED' : 'DIBLOKIR';

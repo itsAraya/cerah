@@ -140,6 +140,22 @@ class AppTheme {
           fontSize: 14,
         ),
       ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: palette.surfaceCard,
+        elevation: palette.isDark ? 10 : 6,
+        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: palette.surfaceBorder, width: 1.2),
+        ),
+        contentTextStyle: TextStyle(
+          color: palette.textPrimary,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
       chipTheme: ChipThemeData(
         backgroundColor: palette.softContainer,
         side: BorderSide.none,

@@ -12,6 +12,7 @@ import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/widgets/cerah_snackbar.dart';
 
 Future<void> showQuickAddTransactionSheet(
   BuildContext context, {
@@ -432,19 +433,15 @@ class _QuickAddTransactionSheetState
           );
 
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              strings.transactionSavedSnackbar(
-                CurrencyFormatter.formatRupiah(amount),
-              ),
-            ),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: strings.transactionSavedSnackbar(
+          CurrencyFormatter.formatRupiah(amount),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {

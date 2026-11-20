@@ -10,6 +10,7 @@ import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/widgets/cerah_snackbar.dart';
 import '../split_bill_screen.dart';
 import '../utils/pocket_ui_helpers.dart';
 
@@ -210,19 +211,15 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
       }
 
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              _isEditMode
-                  ? strings.pocketUpdatedSnackbar(name)
-                  : strings.pocketCreatedSnackbar(name),
-            ),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: _isEditMode
+            ? strings.pocketUpdatedSnackbar(name)
+            : strings.pocketCreatedSnackbar(name),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -243,15 +240,14 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
           .read(financeRepositoryProvider)
           .setPocketActive(pocket.id, false);
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(strings.pocketDeactivatedSnackbar(pocket.name)),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: strings.pocketDeactivatedSnackbar(pocket.name),
+        tone: CerahSnackBarTone.info,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -301,15 +297,15 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
     try {
       await ref.read(financeRepositoryProvider).deletePocket(pocket.id);
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(strings.pocketDeletedSnackbar(pocket.name)),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: strings.pocketDeletedSnackbar(pocket.name),
+        tone: CerahSnackBarTone.info,
+        icon: Icons.delete_outline_rounded,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {

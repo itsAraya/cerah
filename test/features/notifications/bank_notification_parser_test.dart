@@ -3,13 +3,21 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('BankNotificationParser — Whitelist & Security Guards', () {
-    test('Menolak packageName di luar whitelist atau whitelist kosong', () {
+    test('Menolak packageName di luar whitelist (termasuk com.bca) atau whitelist kosong',
+        () {
       final nonWhitelisted = BankNotificationParser.parse(
         packageName: 'com.whatsapp',
         title: 'Budi',
         body: 'Transfer ke Tahu Walik Rp15.000 berhasil',
       );
       expect(nonWhitelisted, isNull);
+
+      final removedBca = BankNotificationParser.parse(
+        packageName: 'com.bca',
+        title: 'myBCA Debit',
+        body: 'Debit Rp75.000 di Warteg Bahari.',
+      );
+      expect(removedBca, isNull);
 
       final emptyWhitelist = BankNotificationParser.parse(
         packageName: 'com.jago.digitalBanking',
@@ -24,8 +32,8 @@ void main() {
         () {
       const rejectedSamples = [
         (
-          'com.bca',
-          'Kode Verifikasi BCA',
+          'id.co.bri.brimo',
+          'Kode Verifikasi BRImo',
           'Jangan berikan kode OTP 482910 kepada siapa pun. Transaksi Rp150.000.',
         ),
         (
@@ -49,12 +57,12 @@ void main() {
           'Password baru diminta untuk tagihan Rp100.000.',
         ),
         (
-          'com.gojek.app',
-          'Promo GoPay Hari Ini!',
+          'com.grabtaxi.passenger',
+          'Promo GrabFood Hari Ini!',
           'Dapatkan promo cashback hingga Rp50.000 di kopi favoritmu!',
         ),
         (
-          'id.dana',
+          'id.flip',
           'Voucher Belanja',
           'Klaim voucher diskon Rp25.000 sebelum kehabisan.',
         ),
@@ -104,18 +112,59 @@ void main() {
       expect(result.type, equals('EXPENSE'));
     });
 
-    test('DANA -> fallback suggestedAccountId null, EXPENSE, merchant bersih', () {
-      final result = BankNotificationParser.parse(
+    test('DANA, BRImo BRI, Grab, BYOND by BSI, dan Flip didukung pada whitelist default',
+        () {
+      final dana = BankNotificationParser.parse(
         packageName: 'id.dana',
         title: 'Pembayaran DANA',
         body: 'Pembayaran sebesar Rp 35.000,- di Warung Mbak Yanti telah berhasil.',
       );
+      expect(dana, isNotNull);
+      expect(dana!.amount, equals(35000));
+      expect(dana.merchantOrNote, equals('Warung Mbak Yanti'));
+      expect(dana.suggestedAccountId, isNull);
+      expect(dana.type, equals('EXPENSE'));
 
-      expect(result, isNotNull);
-      expect(result!.amount, equals(35000));
-      expect(result.merchantOrNote, equals('Warung Mbak Yanti'));
-      expect(result.suggestedAccountId, isNull);
-      expect(result.type, equals('EXPENSE'));
+      final brimo = BankNotificationParser.parse(
+        packageName: 'id.co.bri.brimo',
+        title: 'BRImo',
+        body: 'Pembayaran QRIS Rp48.000 di Kedai Kopi Kenangan berhasil.',
+      );
+      expect(brimo, isNotNull);
+      expect(brimo!.amount, equals(48000));
+      expect(brimo.merchantOrNote, equals('Kedai Kopi Kenangan'));
+      expect(brimo.suggestedAccountId, isNull);
+      expect(brimo.type, equals('EXPENSE'));
+
+      final grab = BankNotificationParser.parse(
+        packageName: 'com.grabtaxi.passenger',
+        title: 'Grab',
+        body: 'Pembayaran Rp27.500 di GrabFood Ayam Geprek berhasil.',
+      );
+      expect(grab, isNotNull);
+      expect(grab!.amount, equals(27500));
+      expect(grab.merchantOrNote, equals('GrabFood Ayam Geprek'));
+      expect(grab.type, equals('EXPENSE'));
+
+      final byondBsi = BankNotificationParser.parse(
+        packageName: 'co.id.bankbsi.superapp',
+        title: 'BYOND by BSI',
+        body: 'Transfer ke Kakak sebesar Rp200.000,00 berhasil.',
+      );
+      expect(byondBsi, isNotNull);
+      expect(byondBsi!.amount, equals(200000));
+      expect(byondBsi.merchantOrNote, equals('Kakak'));
+      expect(byondBsi.type, equals('EXPENSE'));
+
+      final flip = BankNotificationParser.parse(
+        packageName: 'id.flip',
+        title: 'Flip',
+        body: 'Transfer ke Budi Santoso Rp150.000 berhasil.',
+      );
+      expect(flip, isNotNull);
+      expect(flip!.amount, equals(150000));
+      expect(flip.merchantOrNote, equals('Budi Santoso'));
+      expect(flip.type, equals('EXPENSE'));
     });
 
     test('Shopee SPayLater vs Shopee biasa memetakan account_shopee_paylater secara kondisional',
@@ -156,12 +205,12 @@ void main() {
       final topUp = BankNotificationParser.parse(
         packageName: 'com.gojek.app',
         title: 'Top Up GoPay',
-        body: 'Top up berhasil sebesar IDR 150,000.00 dari Bank BCA.',
+        body: 'Top up berhasil sebesar IDR 150,000.00 dari Bank BRI.',
       );
       expect(topUp, isNotNull);
       expect(topUp!.type, equals('INCOME'));
       expect(topUp.amount, equals(150000));
-      expect(topUp.merchantOrNote, equals('Bank BCA'));
+      expect(topUp.merchantOrNote, equals('Bank BRI'));
       expect(topUp.suggestedAccountId, equals('account_gopay'));
     });
 
@@ -184,8 +233,8 @@ void main() {
 
       // Mengabaikan nominal sisa saldo dan memilih nominal transaksi
       final withBalance = BankNotificationParser.parse(
-        packageName: 'com.bca',
-        title: 'myBCA Debit',
+        packageName: 'id.co.bri.brimo',
+        title: 'BRImo Debit',
         body: 'Debit Rp75.000 di Warteg Bahari. Sisa saldo Rp1.500.000.',
       );
       expect(withBalance, isNotNull);

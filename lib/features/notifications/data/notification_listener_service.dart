@@ -100,8 +100,23 @@ const List<WhitelistedFinanceApp> kSupportedFinanceApps = [
     mappedAccountId: 'account_shopee_paylater',
   ),
   WhitelistedFinanceApp(
-    packageName: 'com.bca',
-    displayName: 'BCA (myBCA / BCA mobile)',
+    packageName: 'id.co.bri.brimo',
+    displayName: 'BRImo BRI',
+    mappedAccountId: null,
+  ),
+  WhitelistedFinanceApp(
+    packageName: 'com.grabtaxi.passenger',
+    displayName: 'Grab',
+    mappedAccountId: null,
+  ),
+  WhitelistedFinanceApp(
+    packageName: 'co.id.bankbsi.superapp',
+    displayName: 'BYOND by BSI',
+    mappedAccountId: null,
+  ),
+  WhitelistedFinanceApp(
+    packageName: 'id.flip',
+    displayName: 'Flip',
     mappedAccountId: null,
   ),
 ];

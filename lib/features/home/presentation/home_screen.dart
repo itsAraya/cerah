@@ -6,6 +6,7 @@ import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/cerah_snackbar.dart';
 import '../../notifications/data/notification_listener_service.dart';
 import '../../scanner/data/share_intake_service.dart';
 import '../../transactions/presentation/widgets/quick_add_transaction_sheet.dart';
@@ -139,15 +140,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _showShareErrorSnackBar(String message) {
     if (!mounted) return;
-    final palette = AppPalette.of(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: palette.deficitAlert,
-        ),
-      );
+    showCerahSnackBar(
+      context,
+      message: message,
+      tone: CerahSnackBarTone.error,
+      duration: const Duration(seconds: 3),
+    );
   }
 
   Widget _buildShareLoadingBanner(AppPalette palette, AppStrings strings) {

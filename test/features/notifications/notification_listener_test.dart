@@ -233,13 +233,16 @@ void main() {
           findsOneWidget,
         );
 
-        // 1. Uji OTP BCA -> ditolak keras, sheet tidak terbuka
-        await tester.ensureVisible(find.byKey(const Key('sim_preset_otp_bca')));
-        await tester.tap(find.byKey(const Key('sim_preset_otp_bca')));
+        // 1. Uji OTP BRImo BRI -> ditolak keras, sheet tidak terbuka, dan SnackBar bertema Cerah floating
+        await tester.ensureVisible(find.byKey(const Key('sim_preset_otp_brimo')));
+        await tester.tap(find.byKey(const Key('sim_preset_otp_brimo')));
         await tester.pumpAndSettle();
 
         expect(find.byType(QuickAddTransactionSheet), findsNothing);
         expect(find.byKey(const Key('sim_rejected_banner')), findsOneWidget);
+        final otpSnackBar = tester.widget<SnackBar>(find.byType(SnackBar));
+        expect(otpSnackBar.behavior, equals(SnackBarBehavior.floating));
+        expect(otpSnackBar.shape, isA<RoundedRectangleBorder>());
 
         // 2. Uji GoPay -> membuka QuickAddTransactionSheet ter-prefill lalu tutup
         await tester.ensureVisible(find.byKey(const Key('sim_preset_gopay')));
@@ -302,7 +305,10 @@ void main() {
           'com.gojek.app',
           'id.dana',
           'com.shopee.id',
-          'com.bca',
+          'id.co.bri.brimo',
+          'com.grabtaxi.passenger',
+          'co.id.bankbsi.superapp',
+          'id.flip',
         ];
 
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -372,16 +378,20 @@ void main() {
         expect(invokedMethods, contains('requestPostNotificationPermission'));
         expect(invokedMethods, contains('openBatteryOptimizationSettings'));
 
-        // Toggle salah satu switch whitelist -> sinkron ke MethodChannel
+        // Toggle salah satu switch whitelist -> sinkron ke MethodChannel & tampilkan floating SnackBar Cerah
         await tester.ensureVisible(
-          find.byKey(const Key('switch_whitelist_id.dana')),
+          find.byKey(const Key('switch_whitelist_id.flip')),
         );
-        await tester.tap(find.byKey(const Key('switch_whitelist_id.dana')));
+        await tester.tap(find.byKey(const Key('switch_whitelist_id.flip')));
         await tester.pumpAndSettle();
 
         expect(invokedMethods, contains('setWhitelistedPackages'));
-        expect(savedWhitelist, isNot(contains('id.dana')));
-        expect(savedWhitelist, contains('com.jago.digitalBanking'));
+        expect(savedWhitelist, isNot(contains('id.flip')));
+        expect(savedWhitelist, contains('id.co.bri.brimo'));
+        expect(savedWhitelist, contains('com.grabtaxi.passenger'));
+        expect(savedWhitelist, contains('co.id.bankbsi.superapp'));
+        final savedSnackBar = tester.widget<SnackBar>(find.byType(SnackBar));
+        expect(savedSnackBar.behavior, equals(SnackBarBehavior.floating));
 
         await db.close();
       },
@@ -410,7 +420,10 @@ void main() {
                 'com.gojek.app',
                 'id.dana',
                 'com.shopee.id',
-                'com.bca',
+                'id.co.bri.brimo',
+                'com.grabtaxi.passenger',
+                'co.id.bankbsi.superapp',
+                'id.flip',
               ];
             default:
               return null;

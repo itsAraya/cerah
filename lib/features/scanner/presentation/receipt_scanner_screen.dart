@@ -10,6 +10,7 @@ import '../../../core/localization/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/widgets/cerah_snackbar.dart';
 import '../../transactions/presentation/widgets/quick_add_transaction_sheet.dart';
 import '../domain/receipt_ocr_parser.dart';
 
@@ -132,30 +133,21 @@ Metode Pembayaran: Saldo GoPay
       });
     } on PlatformException catch (e) {
       if (!mounted) return;
-      final palette = AppPalette.of(context);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              'Gagal mengakses kamera/galeri: ${e.message ?? e.code}',
-            ),
-            backgroundColor: palette.deficitAlert,
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        message: 'Gagal mengakses kamera/galeri: ${e.message ?? e.code}',
+        tone: CerahSnackBarTone.error,
+        duration: const Duration(seconds: 3),
+      );
     } catch (_) {
       if (!mounted) return;
-      final palette = AppPalette.of(context);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Gagal membaca teks dari gambar. Pastikan foto struk cukup jelas.',
-            ),
-            backgroundColor: palette.deficitAlert,
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        message:
+            'Gagal membaca teks dari gambar. Pastikan foto struk cukup jelas.',
+        tone: CerahSnackBarTone.error,
+        duration: const Duration(seconds: 3),
+      );
     } finally {
       if (mounted) {
         setState(() => _isProcessingOcr = false);

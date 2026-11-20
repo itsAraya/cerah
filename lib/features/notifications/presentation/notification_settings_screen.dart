@@ -6,6 +6,7 @@ import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/cerah_snackbar.dart';
 import '../../transactions/presentation/widgets/quick_add_transaction_sheet.dart';
 import '../data/notification_listener_service.dart';
 import '../domain/bank_notification_parser.dart';
@@ -84,14 +85,12 @@ class _NotificationSettingsScreenState
 
     if (!mounted) return;
     final strings = AppStrings.of(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(strings.whitelistSavedSnackbar),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    showCerahSnackBar(
+      context,
+      message: strings.whitelistSavedSnackbar,
+      tone: CerahSnackBarTone.info,
+      icon: Icons.notifications_active_outlined,
+    );
   }
 
   Future<void> _handleRequestPostNotification() async {
@@ -114,7 +113,6 @@ class _NotificationSettingsScreenState
 
     if (!mounted) return;
     final strings = AppStrings.of(context);
-    final palette = AppPalette.of(context);
 
     if (result == null) {
       final isOtpRejected = RegExp(
@@ -127,14 +125,13 @@ class _NotificationSettingsScreenState
           : strings.simUnrecognizedFeedback;
 
       setState(() => _lastRejectedSimulationMessage = message);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(message),
-            backgroundColor: palette.deficitAlert,
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        message: message,
+        tone: CerahSnackBarTone.error,
+        icon: Icons.shield_outlined,
+        duration: const Duration(seconds: 3),
+      );
       return;
     }
 
@@ -441,16 +438,16 @@ class _NotificationSettingsScreenState
           ),
           const SizedBox(height: 10),
           _SimulationPresetTile(
-            key: const Key('sim_preset_otp_bca'),
+            key: const Key('sim_preset_otp_brimo'),
             icon: Icons.lock_outline_rounded,
-            title: strings.simPresetOtpBcaLabel,
-            subtitle: strings.simPresetOtpBcaDesc,
+            title: strings.simPresetOtpBrimoLabel,
+            subtitle: strings.simPresetOtpBrimoDesc,
             badgeText: strings.simBlockedBadge,
             isRejectionTest: true,
             palette: palette,
             onTap: () => _runDesktopSimulation(
-              packageName: 'com.bca',
-              title: 'Kode Verifikasi BCA',
+              packageName: 'id.co.bri.brimo',
+              title: 'Kode Verifikasi BRImo',
               body:
                   'Jangan berikan kode OTP 482910 kepada siapa pun. Berlaku 5 menit.',
             ),

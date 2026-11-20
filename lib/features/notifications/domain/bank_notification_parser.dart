@@ -55,7 +55,10 @@ class BankNotificationParser {
     'com.gojek.app',
     'id.dana',
     'com.shopee.id',
-    'com.bca',
+    'id.co.bri.brimo',
+    'com.grabtaxi.passenger',
+    'co.id.bankbsi.superapp',
+    'id.flip',
   };
 
   /// Penjaga OTP, kredensial, dan notifikasi promosi non-transaksi.

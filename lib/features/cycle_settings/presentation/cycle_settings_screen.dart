@@ -8,6 +8,7 @@ import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/cerah_snackbar.dart';
 import '../../notifications/presentation/notification_settings_screen.dart';
 import 'widgets/live_simulation_preview_card.dart';
 
@@ -78,7 +79,6 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     if (validDuration == null || _isSaving) return;
 
     final strings = AppStrings.of(context);
-    final palette = AppPalette.of(context);
 
     setState(() => _isSaving = true);
     try {
@@ -94,32 +94,24 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
       );
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              _draftTriggerMode == 'FIXED_DATE'
-                  ? strings.cycleSavedFixedSnackbar(
-                      validDuration,
-                      _draftFixedDay,
-                    )
-                  : strings.cycleSavedEventSnackbar(validDuration),
-            ),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        message: _draftTriggerMode == 'FIXED_DATE'
+            ? strings.cycleSavedFixedSnackbar(
+                validDuration,
+                _draftFixedDay,
+              )
+            : strings.cycleSavedEventSnackbar(validDuration),
+      );
       Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(strings.failedToSaveSettings(e)),
-            backgroundColor: palette.deficitAlert,
-          ),
-        );
+      showCerahSnackBar(
+        context,
+        message: strings.failedToSaveSettings(e),
+        tone: CerahSnackBarTone.error,
+        duration: const Duration(seconds: 3),
+      );
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

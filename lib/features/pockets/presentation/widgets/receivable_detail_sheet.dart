@@ -11,6 +11,7 @@ import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/widgets/cerah_snackbar.dart';
 import '../split_bill_screen.dart';
 import '../utils/pocket_ui_helpers.dart';
 import 'pocket_form_bottom_sheet.dart';
@@ -90,14 +91,11 @@ class ReceivableDetailSheet extends ConsumerWidget {
     );
     await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(strings.billSummaryCopiedSnackbar),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    showCerahSnackBar(
+      context,
+      message: strings.billSummaryCopiedSnackbar,
+      icon: Icons.copy_rounded,
+    );
   }
 
   Future<void> _openSettleDialog(
@@ -134,19 +132,13 @@ class ReceivableDetailSheet extends ConsumerWidget {
         );
 
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            strings.settlementSavedSnackbar(
-              participant.name,
-              CurrencyFormatter.formatRupiah(paid),
-            ),
-          ),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    showCerahSnackBar(
+      context,
+      message: strings.settlementSavedSnackbar(
+        participant.name,
+        CurrencyFormatter.formatRupiah(paid),
+      ),
+    );
   }
 
   @override
