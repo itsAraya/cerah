@@ -41,10 +41,12 @@ class AppTheme {
         backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
+        titleSpacing: 4,
         titleTextStyle: TextStyle(
           color: palette.textPrimary,
-          fontSize: 22,
+          fontSize: 18.5,
           fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
         ),
         iconTheme: IconThemeData(color: palette.textPrimary),
       ),

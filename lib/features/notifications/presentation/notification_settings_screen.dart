@@ -186,7 +186,11 @@ class _NotificationSettingsScreenState
     return Scaffold(
       backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
-        title: Text(strings.notificationSettingsTitle),
+        title: Text(
+          strings.notificationSettingsTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       body: SafeArea(
         top: false,

@@ -16,6 +16,7 @@ import '../models/pocket_model.dart';
 import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
 import '../repositories/finance_repository.dart';
+import '../services/app_icon_service.dart';
 
 class CycleStatus {
   final int cycleDurationDays;
@@ -99,6 +100,10 @@ final notificationListenerServiceProvider =
   final service = NotificationListenerService();
   ref.onDispose(service.clearListener);
   return service;
+});
+
+final appIconServiceProvider = Provider<AppIconService>((ref) {
+  return AppIconService();
 });
 
 final analyticsEngineProvider = Provider<AnalyticsEngine>((ref) {

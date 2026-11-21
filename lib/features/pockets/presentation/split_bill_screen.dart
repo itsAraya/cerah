@@ -674,7 +674,11 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
       extendBody: true,
       backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
-        title: Text(strings.splitBillScreenTitle),
+        title: Text(
+          strings.splitBillScreenTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),

@@ -541,8 +541,7 @@ class AppStrings {
   // ===========================================================================
   // ANALYTICS DASHBOARD & CSV EXPORT
   // ===========================================================================
-  String get analyticsScreenTitle =>
-      isEn ? 'Analytics & Projections' : 'Analitik & Proyeksi';
+  String get analyticsScreenTitle => isEn ? 'Analytics' : 'Analitik';
   String get exportCsvTooltip => isEn ? 'Export CSV' : 'Ekspor CSV';
   String get currentNetWorthLabel =>
       isEn ? 'Current Net Worth' : 'Kekayaan Bersih Saat Ini';
@@ -736,8 +735,7 @@ class AppStrings {
   String get splitBillActionSubtitle => isEn
       ? 'Split equally or scan a ShopeeFood/GoFood receipt and track who has paid.'
       : 'Bagi rata atau scan struk ShopeeFood/GoFood & pantau siapa yang sudah bayar.';
-  String get splitBillScreenTitle =>
-      isEn ? 'Smart Split Bill' : 'Patungan / Split Bill';
+  String get splitBillScreenTitle => isEn ? 'Split Bill' : 'Patungan';
   String get splitModeEqualTab => isEn ? 'Split Equally' : 'Bagi Rata';
   String get splitModeReceiptTab =>
       isEn ? 'From Receipt' : 'Dari Struk / Pesanan';
@@ -914,9 +912,8 @@ class AppStrings {
   // ===========================================================================
   // NOTIFICATION LISTENER SETTINGS & SIMULATOR (TIKET 4.1)
   // ===========================================================================
-  String get notificationSettingsTitle => isEn
-      ? 'Bank Notification Detection'
-      : 'Deteksi Notifikasi Bank';
+  String get notificationSettingsTitle =>
+      isEn ? 'Bank Notifications' : 'Notifikasi Bank';
   String get notificationSettingsEntrySubtitle => isEn
       ? '100% local in RAM, zero raw text or OTP stored'
       : '100% lokal di RAM, nol penyimpanan teks mentah & OTP';

@@ -11,7 +11,9 @@ import 'core/localization/app_strings.dart';
 import 'core/preferences/app_preferences_provider.dart';
 import 'core/providers/finance_providers.dart';
 import 'core/repositories/finance_repository.dart';
+import 'core/services/app_icon_service.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/theme_circular_reveal.dart';
 import 'features/home/presentation/home_screen.dart';
 
 void main() async {
@@ -62,10 +64,20 @@ class CerahApp extends ConsumerWidget {
       locale: prefs.locale,
       supportedLocales: AppStrings.supportedLocales,
       localizationsDelegates: AppStrings.localizationsDelegates,
-      builder: DevicePreview.appBuilder,
+      builder: (context, child) {
+        return DevicePreview.appBuilder(
+          context,
+          AppIconThemeSynchronizer(
+            child: ThemeCircularRevealScope(
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        );
+      },
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: prefs.themeMode,
+      themeAnimationDuration: Duration.zero,
       home: const HomeScreen(),
     );
   }

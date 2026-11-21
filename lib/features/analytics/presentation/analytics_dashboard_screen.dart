@@ -104,7 +104,11 @@ class _AnalyticsDashboardScreenState
     return Scaffold(
       backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
-        title: Text(strings.analyticsScreenTitle),
+        title: Text(
+          strings.analyticsScreenTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),

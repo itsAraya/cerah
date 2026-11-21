@@ -91,7 +91,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Berada di AnalyticsDashboardScreen
-    expect(find.text('Analitik & Proyeksi'), findsOneWidget);
+    expect(find.text('Analitik'), findsOneWidget);
     expect(find.text('Kekayaan Bersih Saat Ini'), findsOneWidget);
     expect(find.text('Savings Rate: —'), findsOneWidget);
     expect(find.byKey(const Key('cashflow_chart_empty_state')), findsOneWidget);

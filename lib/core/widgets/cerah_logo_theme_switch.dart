@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'theme_circular_reveal.dart';
 
 class CerahLogoThemeSwitch extends StatefulWidget {
   /// Rasio posisi vertikal (`y / size.height`) tempat alas datar awan digambar.
@@ -91,14 +94,49 @@ class _CerahLogoThemeSwitchState extends State<CerahLogoThemeSwitch>
   void _handleTap() {
     final isCurrentlyDark = Theme.of(context).brightness == Brightness.dark;
     final targetIsDark = !isCurrentlyDark;
-    _pendingToggleTargetIsDark = targetIsDark;
-    _lastIsDark = targetIsDark;
-    _controller.animateTo(
-      targetIsDark ? 1.0 : 0.0,
-      duration: const Duration(milliseconds: 550),
-      curve: Curves.easeInOutCubic,
+    final reveal = ThemeCircularRevealScope.maybeOf(context);
+
+    void startLogoAnimationAndToggle() {
+      if (!mounted) return;
+      _pendingToggleTargetIsDark = targetIsDark;
+      _lastIsDark = targetIsDark;
+      _controller.animateTo(
+        targetIsDark ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 550),
+        curve: Curves.easeInOutCubic,
+      );
+      widget.onToggle();
+    }
+
+    if (reveal == null) {
+      startLogoAnimationAndToggle();
+      return;
+    }
+
+    if (reveal.isAnimating) {
+      return;
+    }
+
+    Offset globalOrigin = Offset.zero;
+    final renderObject = context.findRenderObject();
+    if (renderObject is RenderBox && renderObject.hasSize) {
+      // Titik pusat visual matahari / bulan di dalam kanvas CerahLogoPainter
+      final celestialLocal = Offset(
+        renderObject.size.width * 0.29,
+        renderObject.size.height * 0.43,
+      );
+      globalOrigin = renderObject.localToGlobal(celestialLocal);
+    }
+
+    // Panggil triggerThemeReveal terlebih dahulu sebelum animasi logo dimulai
+    // agar RepaintBoundary tidak langsung berstatus debugNeedsPaint == true.
+    unawaited(
+      reveal.triggerThemeReveal(
+        globalOrigin: globalOrigin,
+        toDark: targetIsDark,
+        onToggleTheme: startLogoAnimationAndToggle,
+      ),
     );
-    widget.onToggle();
   }
 
   @override

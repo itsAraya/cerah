@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:cerah/core/database/app_database.dart';
 import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/localization/app_strings.dart';
 import 'package:cerah/core/models/pocket_model.dart';
 import 'package:cerah/core/models/transaction_model.dart';
 import 'package:cerah/core/preferences/app_preferences_provider.dart';
@@ -10,8 +11,15 @@ import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:cerah/core/theme/app_colors.dart';
 import 'package:cerah/core/theme/app_theme.dart';
 import 'package:cerah/core/widgets/cerah_logo_theme_switch.dart';
+import 'package:cerah/core/widgets/theme_circular_reveal.dart';
+import 'package:cerah/features/analytics/presentation/analytics_dashboard_screen.dart';
+import 'package:cerah/features/cycle_settings/presentation/cycle_settings_screen.dart';
 import 'package:cerah/features/home/presentation/widgets/hero_safe_to_spend_card.dart';
 import 'package:cerah/features/home/presentation/widgets/home_header.dart';
+import 'package:cerah/features/notifications/data/notification_listener_service.dart';
+import 'package:cerah/features/notifications/presentation/notification_settings_screen.dart';
+import 'package:cerah/features/pockets/presentation/split_bill_screen.dart';
+import 'package:cerah/features/scanner/presentation/receipt_scanner_screen.dart';
 import 'package:cerah/main.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -544,5 +552,253 @@ void main() {
     // Unmount bersih tanpa ticker leak
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+      'ThemeCircularRevealScope triggers 650ms circular reveal from CerahLogoThemeSwitch, ignores double tap, respects disableAnimations, and disposes cleanly without ticker leaks',
+      (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    final prefsNotifier = AppPreferencesNotifier(
+      initialState: const AppPreferencesState(
+        themeMode: ThemeMode.light,
+        locale: Locale('id'),
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          recalculationEngineProvider.overrideWithValue(engine),
+          financeRepositoryProvider.overrideWithValue(repo),
+          currentTimeProvider.overrideWithValue(fixedNow),
+          appPreferencesProvider.overrideWith((ref) => prefsNotifier),
+        ],
+        child: const CerahApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ThemeCircularRevealScope), findsOneWidget);
+    expect(find.byKey(const Key('theme_circular_reveal_overlay')), findsNothing);
+
+    // Tap logo -> Light -> Dark memicu overlay Circular Reveal (clip + wave)
+    await tester.tap(find.byKey(const Key('btn_logo_theme_toggle')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+
+    expect(prefsNotifier.state.themeMode, equals(ThemeMode.dark));
+    expect(
+      find.byKey(const Key('theme_circular_reveal_overlay')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('theme_circular_reveal_clip')), findsOneWidget);
+    expect(find.byKey(const Key('theme_circular_reveal_wave')), findsOneWidget);
+
+    // Tap ganda saat animasi masih berjalan harus diabaikan (tema tetap dark)
+    await tester.tap(find.byKey(const Key('btn_logo_theme_toggle')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(prefsNotifier.state.themeMode, equals(ThemeMode.dark));
+
+    // Setelah animasi 650ms selesai, overlay & snapshot dibersihkan tuntas
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('theme_circular_reveal_overlay')), findsNothing);
+    expect(prefsNotifier.state.themeMode, equals(ThemeMode.dark));
+
+    // Tap kembali -> Dark -> Light juga memicu circular reveal & settle bersih
+    await tester.tap(find.byKey(const Key('btn_logo_theme_toggle')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(prefsNotifier.state.themeMode, equals(ThemeMode.light));
+    expect(
+      find.byKey(const Key('theme_circular_reveal_overlay')),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('theme_circular_reveal_overlay')), findsNothing);
+
+    // Unmount bersih tanpa ticker leak
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    // Uji mode aksesibilitas disableAnimations: langsung toggle tanpa overlay reveal
+    var toggleCount = 0;
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          home: ThemeCircularRevealScope(
+            child: Scaffold(
+              body: Center(
+                child: CerahLogoThemeSwitch(
+                  key: const Key('reduced_motion_logo'),
+                  onToggle: () => toggleCount++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('reduced_motion_logo')));
+    await tester.pump();
+    expect(toggleCount, equals(1));
+    expect(find.byKey(const Key('theme_circular_reveal_overlay')), findsNothing);
+    await tester.pumpAndSettle();
+
+    await db.close();
+  });
+
+  testWidgets(
+      'All AppBar titles fit cleanly with 0 overflow and 0 ellipsis truncation at 360x800 across ID/EN and Light/Dark themes',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    // Verifikasi standarisasi global appBarTheme di Light & Dark Theme
+    for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
+      expect(theme.appBarTheme.titleSpacing, equals(4));
+      expect(theme.appBarTheme.titleTextStyle?.fontSize, equals(18.5));
+      expect(theme.appBarTheme.titleTextStyle?.fontWeight, equals(FontWeight.w700));
+      expect(theme.appBarTheme.titleTextStyle?.letterSpacing, equals(-0.2));
+    }
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+    final desktopNotifService =
+        NotificationListenerService(debugIsAndroidOverride: false);
+
+    final screens = <({
+      Widget Function() builder,
+      String idTitle,
+      String enTitle,
+    })>[
+      (
+        builder: () => const NotificationSettingsScreen(),
+        idTitle: 'Notifikasi Bank',
+        enTitle: 'Bank Notifications',
+      ),
+      (
+        builder: () => const AnalyticsDashboardScreen(),
+        idTitle: 'Analitik',
+        enTitle: 'Analytics',
+      ),
+      (
+        builder: () => const CycleSettingsScreen(),
+        idTitle: 'Pengaturan',
+        enTitle: 'Settings',
+      ),
+      (
+        builder: () => const ReceiptScannerScreen(),
+        idTitle: 'Pindai Struk',
+        enTitle: 'Scan Receipt',
+      ),
+      (
+        builder: () => const SplitBillScreen(),
+        idTitle: 'Patungan',
+        enTitle: 'Split Bill',
+      ),
+    ];
+
+    for (final locale in [const Locale('id'), const Locale('en')]) {
+      for (final isDark in [false, true]) {
+        for (final entry in screens) {
+          final expectedTitle =
+              locale.languageCode == 'en' ? entry.enTitle : entry.idTitle;
+          final prefsNotifier = AppPreferencesNotifier(
+            initialState: AppPreferencesState(
+              themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+              locale: locale,
+            ),
+          );
+
+          // Simulasikan halaman hasil push agar leading BackButton (56dp) ikut terhitung
+          await tester.pumpWidget(
+            ProviderScope(
+              key: ValueKey('${locale.languageCode}_${isDark}_${entry.enTitle}'),
+              overrides: [
+                appDatabaseProvider.overrideWithValue(db),
+                recalculationEngineProvider.overrideWithValue(engine),
+                financeRepositoryProvider.overrideWithValue(repo),
+                currentTimeProvider.overrideWithValue(fixedNow),
+                transactionClockProvider.overrideWithValue(() => fixedNow),
+                notificationListenerServiceProvider
+                    .overrideWithValue(desktopNotifService),
+                appPreferencesProvider.overrideWith((_) => prefsNotifier),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.lightTheme,
+                darkTheme: AppTheme.darkTheme,
+                themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                locale: locale,
+                supportedLocales: AppStrings.supportedLocales,
+                localizationsDelegates: AppStrings.localizationsDelegates,
+                home: Navigator(
+                  pages: [
+                    const MaterialPage<void>(child: Scaffold()),
+                    MaterialPage<void>(child: entry.builder()),
+                  ],
+                  onDidRemovePage: (_) {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          final appBarTitleFinder = find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text(expectedTitle),
+          );
+          expect(
+            appBarTitleFinder,
+            findsOneWidget,
+            reason:
+                'Expected AppBar title "$expectedTitle" (${locale.languageCode}, dark=$isDark)',
+          );
+
+          // Verifikasi tidak ada override fontSize lokal & properti overflow aman terpasang
+          final titleWidget = tester.widget<Text>(appBarTitleFinder);
+          expect(titleWidget.style, isNull);
+          expect(titleWidget.maxLines, equals(1));
+          expect(titleWidget.overflow, equals(TextOverflow.ellipsis));
+
+          // Verifikasi ruang lebar slot AppBar pada 360x800 mencukupi tanpa elipsis
+          // (Cat: flutter_test memakai font Ahem 1.0em persegi per huruf, sehingga
+          // kita memverifikasi constraints.maxWidth slot aktual terhadap batas atas
+          // lebar font proporsional w700 18.5sp sebesar 0.62em/karakter + margin lega).
+          final titleElement = tester.element(appBarTitleFinder);
+          final renderBox = titleElement.renderObject! as RenderBox;
+          final availableSlotWidth = renderBox.constraints.maxWidth;
+          final defaultStyle = DefaultTextStyle.of(titleElement).style;
+          expect(defaultStyle.fontSize, equals(18.5));
+
+          final estimatedProportionalWidth =
+              expectedTitle.length * (18.5 * 0.62);
+          expect(
+            estimatedProportionalWidth + 24.0,
+            lessThanOrEqualTo(availableSlotWidth),
+            reason:
+                'AppBar title "$expectedTitle" too wide for 360x800 slot (est=$estimatedProportionalWidth, available=$availableSlotWidth)',
+          );
+        }
+      }
+    }
+
+    await db.close();
   });
 }

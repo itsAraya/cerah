@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
         private const val NOTIFICATION_CHANNEL = "com.cerah.app/notification_listener"
         private const val MEDIA_STORE_CHANNEL = "com.cerah.app/media_store"
         private const val PADDLE_OCR_CHANNEL = "com.cerah.app/paddle_ocr"
+        private const val APP_ICON_CHANNEL = "com.cerah.app/app_icon"
         private const val SHARED_FILE_PREFIX = "shared_receipt_"
         private const val ORPHAN_FILE_MAX_AGE_MS = 5 * 60 * 1000L // 5 menit
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 4101
@@ -38,12 +39,14 @@ class MainActivity : FlutterActivity() {
     private var notificationChannel: MethodChannel? = null
     private var mediaStoreChannel: MethodChannel? = null
     private var paddleOcrChannel: MethodChannel? = null
+    private var appIconChannel: MethodChannel? = null
     private var paddleOcrRunner: PaddleOnnxOcrRunner? = null
     private var ocrExecutor: ExecutorService? = null
 
     private var pendingSharedPayload: Map<String, String>? = null
     private var pendingDetectedTransaction: Map<String, Any?>? = null
     private var pendingPostNotificationResult: MethodChannel.Result? = null
+    private var pendingIconIsDark: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -174,6 +177,28 @@ class MainActivity : FlutterActivity() {
             }
         }
         paddleOcrChannel = pChannel
+
+        val iconChannel = MethodChannel(messenger, APP_ICON_CHANNEL)
+        iconChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "syncLauncherIcon" -> {
+                    val isDark = call.argument<Boolean>("isDark")
+                    if (isDark == null) {
+                        result.error("INVALID_ARGS", "Parameter isDark wajib diisi.", null)
+                        return@setMethodCallHandler
+                    }
+                    queueLauncherIconSync(isDark)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        appIconChannel = iconChannel
+    }
+
+    override fun onStop() {
+        applyPendingLauncherIconIfNeeded()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -206,12 +231,103 @@ class MainActivity : FlutterActivity() {
         mediaStoreChannel = null
         paddleOcrChannel?.setMethodCallHandler(null)
         paddleOcrChannel = null
+        appIconChannel?.setMethodCallHandler(null)
+        appIconChannel = null
         ocrExecutor?.shutdownNow()
         ocrExecutor = null
         paddleOcrRunner?.close()
         paddleOcrRunner = null
         pendingPostNotificationResult = null
         super.onDestroy()
+    }
+
+    private fun lightLauncherComponent(): ComponentName {
+        return ComponentName(
+            applicationContext,
+            "${applicationContext.packageName}.MainActivityLight",
+        )
+    }
+
+    private fun darkLauncherComponent(): ComponentName {
+        return ComponentName(
+            applicationContext,
+            "${applicationContext.packageName}.MainActivityDark",
+        )
+    }
+
+    private fun isLauncherIconAlreadyMatched(targetIsDark: Boolean): Boolean {
+        return try {
+            val pm = applicationContext.packageManager
+            val lightState = pm.getComponentEnabledSetting(lightLauncherComponent())
+            val darkState = pm.getComponentEnabledSetting(darkLauncherComponent())
+
+            // MainActivityLight default di manifest: android:enabled="true"
+            val lightActive =
+                lightState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                    lightState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            // MainActivityDark default di manifest: android:enabled="false"
+            val darkActive =
+                darkState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+
+            if (targetIsDark) {
+                darkActive && !lightActive
+            } else {
+                lightActive && !darkActive
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Strategi anti-force-close Xiaomi/MIUI/HyperOS:
+     * Simpan target di `pendingIconIsDark` tanpa memanggil `setComponentEnabledSetting`
+     * di tengah animasi/interaksi. Eksekusi ditunda aman ke `onStop()`.
+     */
+    private fun queueLauncherIconSync(isDark: Boolean) {
+        pendingIconIsDark = if (isLauncherIconAlreadyMatched(isDark)) {
+            null
+        } else {
+            isDark
+        }
+    }
+
+    private fun applyPendingLauncherIconIfNeeded() {
+        val targetIsDark = pendingIconIsDark ?: return
+        pendingIconIsDark = null
+
+        if (isLauncherIconAlreadyMatched(targetIsDark)) {
+            return
+        }
+
+        try {
+            val pm = applicationContext.packageManager
+            val componentToEnable = if (targetIsDark) {
+                darkLauncherComponent()
+            } else {
+                lightLauncherComponent()
+            }
+            val componentToDisable = if (targetIsDark) {
+                lightLauncherComponent()
+            } else {
+                darkLauncherComponent()
+            }
+
+            // Wajib enable alias target terlebih dahulu sebelum menonaktifkan alias lama
+            // agar aplikasi tidak pernah berada dalam kondisi 0 launcher icon aktif.
+            pm.setComponentEnabledSetting(
+                componentToEnable,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+            pm.setComponentEnabledSetting(
+                componentToDisable,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        } catch (_: Exception) {
+            // Abaikan tanpa logging sesuai aturan privasi & anti-crash OS
+        }
     }
 
     private fun saveImageToGallery(bytes: ByteArray, rawFileName: String): String {

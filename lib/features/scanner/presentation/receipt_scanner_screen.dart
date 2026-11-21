@@ -280,7 +280,11 @@ Admin Fee Rp2.500 Free
     return Scaffold(
       backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
-        title: Text(strings.scannerScreenTitle),
+        title: Text(
+          strings.scannerScreenTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(

@@ -226,7 +226,11 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
       extendBody: true,
       backgroundColor: palette.backgroundCanvas,
       appBar: AppBar(
-        title: Text(strings.isEn ? 'Settings' : 'Pengaturan'),
+        title: Text(
+          strings.isEn ? 'Settings' : 'Pengaturan',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
       body: cycleAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
