@@ -230,6 +230,7 @@ Completed Time 20-11-2026 14:30
           isNot(contains('transfer from')),
         );
         expect(result.detectedPaymentSource, equals('ShopeePay'));
+        expect(result.suggestedAccountId, equals('account_shopeepay'));
       },
     );
 
@@ -263,6 +264,7 @@ DPP: 10,991 PPN: 1,299
         );
         expect(result.merchantOrNote!.toLowerCase(), isNot(contains('disc')));
         expect(result.detectedPaymentSource, equals('ShopeePay'));
+        expect(result.suggestedAccountId, equals('account_shopeepay'));
       },
     );
 
@@ -320,6 +322,7 @@ Total Amount To Pay Rp11.500
         expect(result.merchantOrNote, equals('Yoggy Efani Yancandra'));
         expect(result.merchantOrNote!.toLowerCase(), isNot(equals('bca')));
         expect(result.detectedPaymentSource, equals('ShopeePay'));
+        expect(result.suggestedAccountId, equals('account_shopeepay'));
 
         // Variasi OCR ketika logo BCA terbaca di baris sendiri di bawah/samping Transfer To,
         // diikuti 2 baris nama penerima (nameLineIdx + 1)
@@ -344,6 +347,137 @@ Total Amount To Pay Rp11.500
           resultSeparate.merchantOrNote,
           equals('Yoggy Efani Yancandra'),
         );
+        expect(resultSeparate.suggestedAccountId, equals('account_shopeepay'));
+      },
+    );
+
+    test(
+      '10C. Kasus Nyata #5 Xiaomi 11T — Bukti Transfer ShopeePay (Aplikasi S ShopeePay + J ARYA ANDREAN PRATAMA + Bank Jago tujuan): memilih Rp30.000, Arya Andrean Pratama, account_shopeepay',
+      () {
+        const shopeePayJagoTargetText = '''
+Rp 30.000
+Aplikasi S ShopeePay
+Kirim Uang
+Ke Bank, E-Wallet Lain & Sesama ShopeePay
+Dapat Koin s.d. 100RB
+Transaction Status
+Sent to Bank
+22 Nov 2026, 03:30
+Received by Recipient
+22 Nov 2026, 03:30
+Transfer Details
+Transfer From      ARYA *******
+Transfer To        J ARYA ANDREAN PRATAMA
+                   Bank Jago: 101428955249
+Transaction Time   22 Nov 2026, 03:30
+Total Amount To Pay Rp30.000
+''';
+
+        final result = ReceiptOcrParser.parse(shopeePayJagoTargetText);
+
+        expect(result.amount, equals(30000));
+        expect(result.merchantOrNote, equals('Arya Andrean Pratama'));
+        expect(
+          result.merchantOrNote!.toLowerCase(),
+          isNot(contains('shopeepay')),
+        );
+        expect(result.suggestedAccountId, equals('account_shopeepay'));
+        expect(result.detectedPaymentSource, equals('ShopeePay'));
+
+        // Variasi prefix ikon logo OCR 1 karakter/simbol (`3 `, `• J `) & banner promo `O ShopeePay` / `© ShopeePay` / `Reward Claimed`
+        const digitIconVariant = '''
+Rp 30.000
+O ShopeePay
+Reward Claimed
+Get Reward
+Transfer To 3 ARYA ANDREAN PRATAMA
+Bank Jago: 101428955249
+Total Amount To Pay Rp30.000
+''';
+        final digitResult = ReceiptOcrParser.parse(digitIconVariant);
+        expect(digitResult.amount, equals(30000));
+        expect(digitResult.merchantOrNote, equals('Arya Andrean Pratama'));
+        expect(digitResult.suggestedAccountId, equals('account_shopeepay'));
+
+        const bulletIconVariant = '''
+Rp 30.000
+© ShopeePay
+Transfer To • J ARYA ANDREAN PRATAMA
+Bank Jago: 101428955249
+Total Amount To Pay Rp30.000
+''';
+        final bulletResult = ReceiptOcrParser.parse(bulletIconVariant);
+        expect(bulletResult.merchantOrNote, equals('Arya Andrean Pratama'));
+        expect(bulletResult.suggestedAccountId, equals('account_shopeepay'));
+
+        // Anti-regresi inisial bertitik: `M. Rizki Pratama` tidak boleh terpotong `M.`
+        const dottedInitialVariant = '''
+Rp 50.000
+Aplikasi S ShopeePay
+Transfer To M. Rizki Pratama
+Bank Jago: 101428955249
+Total Amount To Pay Rp50.000
+''';
+        final dottedResult = ReceiptOcrParser.parse(dottedInitialVariant);
+        expect(dottedResult.merchantOrNote, equals('M. Rizki Pratama'));
+        expect(dottedResult.suggestedAccountId, equals('account_shopeepay'));
+
+        // Banner promo ShopeePay tanpa Transfer To tidak boleh salah dibaca sebagai merchant `S ShopeePay`
+        const bannerOnlyText = '''
+Rp 30.000
+S ShopeePay
+O ShopeePay
+© ShopeePay
+Kirim Uang
+Dapat Koin s.d. 100RB
+Reward Claimed
+Get Reward
+''';
+        final bannerResult = ReceiptOcrParser.parse(bannerOnlyText);
+        expect(bannerResult.merchantOrNote, isNull);
+        expect(bannerResult.suggestedAccountId, equals('account_shopeepay'));
+      },
+    );
+
+    test(
+      '10D. Pemetaan sumber pembayaran OCR ke seluruh 10 akun DatabaseSeeder & anti-tertukar bank tujuan',
+      () {
+        const samples = <(String, String)>[
+          (
+            'DANA\nTujuan: Warung Bu Ani\nTotal Bayar Rp 25.000',
+            'account_dana',
+          ),
+          (
+            'BRImo\nTujuan: Toko Roti\nTotal Pembayaran Rp 40.000',
+            'account_brimo',
+          ),
+          (
+            'BYOND by BSI\nTujuan: Kantin Kampus\nTotal Transaksi Rp 18.000',
+            'account_bsi',
+          ),
+          (
+            'Grab\nMerchant: Ayam Geprek\nTotal Bayar Rp 32.000',
+            'account_grab',
+          ),
+          (
+            'Flip\nTujuan: Budi Santoso\nTotal Transfer Rp 150.000',
+            'account_flip',
+          ),
+          // Bank Jago mengirim ke ShopeePay tujuan -> sumber dana tetap Bank Jago
+          (
+            'Bank Jago\nTransfer To ShopeePay\nShopeePay: 081234567890\nTotal Transaksi Rp 75.000',
+            'account_bank_jago',
+          ),
+        ];
+
+        for (final (text, expectedAccountId) in samples) {
+          final parsed = ReceiptOcrParser.parse(text);
+          expect(
+            parsed.suggestedAccountId,
+            equals(expectedAccountId),
+            reason: 'Seharusnya memetakan "$text" ke $expectedAccountId',
+          );
+        }
       },
     );
 

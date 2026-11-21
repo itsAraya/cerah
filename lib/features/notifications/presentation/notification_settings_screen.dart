@@ -746,13 +746,21 @@ class _NotificationSettingsScreenState
     required AppStrings strings,
   }) {
     final isEnabled = _whitelistedPackages.contains(app.packageName);
-    final accountBadgeText = switch (app.mappedAccountId) {
-      'account_bank_jago' => strings.mappedAccountLabel('Bank Jago'),
-      'account_gopay' => strings.mappedAccountLabel('GoPay'),
-      'account_shopee_paylater' =>
-        strings.mappedAccountLabel('Shopee PayLater'),
-      _ => strings.mappedDefaultAccountLabel,
-    };
+    final accountBadgeText = app.packageName == 'com.shopee.id'
+        ? strings.mappedAccountLabel('ShopeePay / Shopee PayLater')
+        : switch (app.mappedAccountId) {
+            'account_bank_jago' => strings.mappedAccountLabel('Bank Jago'),
+            'account_gopay' => strings.mappedAccountLabel('GoPay'),
+            'account_dana' => strings.mappedAccountLabel('DANA'),
+            'account_shopeepay' => strings.mappedAccountLabel('ShopeePay'),
+            'account_shopee_paylater' =>
+              strings.mappedAccountLabel('Shopee PayLater'),
+            'account_brimo' => strings.mappedAccountLabel('BRImo BRI'),
+            'account_grab' => strings.mappedAccountLabel('Grab'),
+            'account_bsi' => strings.mappedAccountLabel('BYOND by BSI'),
+            'account_flip' => strings.mappedAccountLabel('Flip'),
+            _ => strings.mappedDefaultAccountLabel,
+          };
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

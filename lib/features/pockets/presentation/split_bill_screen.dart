@@ -1858,12 +1858,14 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
             _SectionLabel(strings.splitPaymentAccountLabel, palette: palette),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: liquidAccounts.map((acc) {
                 final isSelected = effectiveAccountId == acc.id;
                 return ChoiceChip(
                   key: Key('split_account_${acc.id}'),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   side: BorderSide.none,
                   showCheckmark: false,
                   label: Text(acc.name),

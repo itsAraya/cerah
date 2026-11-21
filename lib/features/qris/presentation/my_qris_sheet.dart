@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/localization/app_strings.dart';
 import '../../../core/preferences/app_preferences_provider.dart';
 import '../../../core/providers/finance_providers.dart';
+import '../../../core/services/screen_brightness_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -15,34 +18,54 @@ Future<void> showMyQrisSheet(
   String? billTitle,
   int? billAmount,
   String? shareCaption,
-}) {
+}) async {
   final palette = AppPalette.of(context);
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: palette.surfaceCard,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
-    ),
-    builder: (context) => MyQrisSheet(
-      billTitle: billTitle,
-      billAmount: billAmount,
-      shareCaption: shareCaption,
-    ),
-  );
+  final brightnessService = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(screenBrightnessServiceProvider);
+  var brightnessRestored = false;
+
+  void restoreBrightnessOnce() {
+    if (brightnessRestored) return;
+    brightnessRestored = true;
+    unawaited(brightnessService.restoreBrightness());
+  }
+
+  try {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: palette.surfaceCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadii.sheet)),
+      ),
+      builder: (context) => MyQrisSheet(
+        billTitle: billTitle,
+        billAmount: billAmount,
+        shareCaption: shareCaption,
+        onRestoreBrightness: restoreBrightnessOnce,
+      ),
+    );
+  } finally {
+    restoreBrightnessOnce();
+  }
 }
 
 class MyQrisSheet extends ConsumerStatefulWidget {
   final String? billTitle;
   final int? billAmount;
   final String? shareCaption;
+  final VoidCallback? onRestoreBrightness;
 
   const MyQrisSheet({
     super.key,
     this.billTitle,
     this.billAmount,
     this.shareCaption,
+    this.onRestoreBrightness,
   });
 
   @override
@@ -50,6 +73,8 @@ class MyQrisSheet extends ConsumerStatefulWidget {
 }
 
 class _MyQrisSheetState extends ConsumerState<MyQrisSheet> {
+  late final ScreenBrightnessService _brightnessService;
+  bool _brightnessRestored = false;
   MyQrisImageData? _qrisData;
   bool _isLoading = true;
   bool _isBusy = false;
@@ -58,7 +83,25 @@ class _MyQrisSheetState extends ConsumerState<MyQrisSheet> {
   @override
   void initState() {
     super.initState();
+    _brightnessService = ref.read(screenBrightnessServiceProvider);
+    unawaited(_brightnessService.boostForQris());
     _loadImage();
+  }
+
+  void _restoreBrightnessOnce() {
+    if (_brightnessRestored) return;
+    _brightnessRestored = true;
+    if (widget.onRestoreBrightness != null) {
+      widget.onRestoreBrightness!();
+    } else {
+      unawaited(_brightnessService.restoreBrightness());
+    }
+  }
+
+  @override
+  void dispose() {
+    _restoreBrightnessOnce();
+    super.dispose();
   }
 
   Future<void> _loadImage() async {

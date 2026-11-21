@@ -8,13 +8,16 @@ import 'package:cerah/core/models/receivable_participant_model.dart';
 import 'package:cerah/core/preferences/app_preferences_provider.dart';
 import 'package:cerah/core/providers/finance_providers.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
+import 'package:cerah/core/services/screen_brightness_service.dart';
 import 'package:cerah/core/theme/app_theme.dart';
 import 'package:cerah/features/cycle_settings/presentation/cycle_settings_screen.dart';
 import 'package:cerah/features/home/presentation/home_screen.dart';
+import 'package:cerah/features/pockets/presentation/split_bill_screen.dart';
 import 'package:cerah/features/pockets/presentation/widgets/receivable_detail_sheet.dart';
 import 'package:cerah/features/qris/data/my_qris_service.dart';
 import 'package:cerah/features/qris/presentation/my_qris_sheet.dart';
 import 'package:cerah/features/scanner/presentation/receipt_scanner_screen.dart';
+import 'package:cerah/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -40,6 +43,7 @@ void main() {
 
   const fixedNow = 1700000000000;
   const mediaStoreChannel = MethodChannel(MyQrisService.mediaStoreChannelName);
+  const brightnessChannel = MethodChannel(ScreenBrightnessService.channelName);
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -48,6 +52,8 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(mediaStoreChannel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(brightnessChannel, null);
   });
 
   Future<(AppDatabase, FinanceRepository)> createSeededRepo() async {
@@ -448,6 +454,304 @@ void main() {
             await tester.tap(find.byKey(const Key('btn_sample_mechin')));
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
+          }
+        }
+
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      '4. Auto-Brightness MyQrisSheet: setBrightness(1.0) saat dibuka & resetBrightness() tepat sekali saat ditutup (Android), serta aman di non-Android',
+      (tester) async {
+        final (db, repo) = await createSeededRepo();
+        final tempDocs = Directory.systemTemp.createTempSync('cerah_qris_br_');
+        addTearDown(() {
+          if (tempDocs.existsSync()) tempDocs.deleteSync(recursive: true);
+        });
+
+        final brightnessCalls = <(String, Object?)>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(brightnessChannel, (call) async {
+          brightnessCalls.add((call.method, call.arguments));
+          return true;
+        });
+
+        final mockQrisService = MyQrisService(
+          debugIsAndroidOverride: false,
+          customDocumentsDirProvider: () async => tempDocs,
+          customAssetLoader: () async => _kSamplePngBytes,
+        );
+
+        // A. Mode Android: boost 1.0 saat dibuka, restore tepat 1x saat ditutup lewat pop
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              financeRepositoryProvider.overrideWithValue(repo),
+              myQrisServiceProvider.overrideWithValue(mockQrisService),
+              screenBrightnessServiceProvider.overrideWithValue(
+                const ScreenBrightnessService(debugIsAndroidOverride: true),
+              ),
+              currentTimeProvider.overrideWithValue(fixedNow),
+              transactionClockProvider.overrideWithValue(() => fixedNow),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              locale: const Locale('id'),
+              localizationsDelegates: AppStrings.localizationsDelegates,
+              supportedLocales: AppStrings.supportedLocales,
+              home: const HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(brightnessCalls, isEmpty);
+
+        await tester.tap(find.byKey(const Key('btn_my_qris')));
+        await tester.pumpAndSettle();
+        expect(find.byType(MyQrisSheet), findsOneWidget);
+
+        expect(brightnessCalls.length, equals(1));
+        expect(brightnessCalls.first.$1, equals('setBrightness'));
+        expect(
+          (brightnessCalls.first.$2! as Map<Object?, Object?>)['brightness'],
+          equals(1.0),
+        );
+
+        // Tutup sheet -> resetBrightness wajib terpanggil tepat 1 kali (tidak ganda)
+        Navigator.of(tester.element(find.byType(MyQrisSheet))).pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(MyQrisSheet), findsNothing);
+        expect(brightnessCalls.length, equals(2));
+        expect(brightnessCalls[1].$1, equals('resetBrightness'));
+
+        // B. Mode non-Android: tidak memanggil channel sama sekali
+        brightnessCalls.clear();
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              financeRepositoryProvider.overrideWithValue(repo),
+              myQrisServiceProvider.overrideWithValue(mockQrisService),
+              screenBrightnessServiceProvider.overrideWithValue(
+                const ScreenBrightnessService(debugIsAndroidOverride: false),
+              ),
+              currentTimeProvider.overrideWithValue(fixedNow),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              locale: const Locale('id'),
+              localizationsDelegates: AppStrings.localizationsDelegates,
+              supportedLocales: AppStrings.supportedLocales,
+              home: const HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('btn_my_qris')));
+        await tester.pumpAndSettle();
+        Navigator.of(tester.element(find.byType(MyQrisSheet))).pop();
+        await tester.pumpAndSettle();
+        expect(brightnessCalls, isEmpty);
+
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      '5. Regression 360x800 dengan 10 akun & 16 kategori: 0 overflow pada QuickAddTransactionSheet (Expense/Income/Transfer), SplitBillScreen, & ReceivableDetailSheet (ID/EN & Light/Dark)',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final (db, repo) = await createSeededRepo();
+        // Pastikan 10 akun & 16 kategori aktif di DB test
+        expect((await repo.getAccounts()).length, equals(10));
+        expect((await repo.getCategories()).length, equals(16));
+
+        // Siapkan 1 pocket piutang untuk menguji dialog pelunasan ReceivableDetailSheet dengan 9 akun LIQUID
+        await repo.saveSplitBillReceivable(
+          title: 'Patungan Kopi',
+          icon: 'handshake',
+          participants: const [
+            ReceivableParticipantModel(
+              id: 'rp_360_me',
+              pocketId: '',
+              name: 'Aku',
+              shareAmount: 15000,
+              paidAmount: 0,
+              isMe: true,
+              createdAt: fixedNow,
+            ),
+            ReceivableParticipantModel(
+              id: 'rp_360_andi',
+              pocketId: '',
+              name: 'Andi',
+              shareAmount: 15000,
+              paidAmount: 0,
+              isMe: false,
+              createdAt: fixedNow + 1,
+            ),
+          ],
+          recordExpenseNow: false,
+          totalBillAmount: 30000,
+          timestamp: fixedNow,
+        );
+        final receivablePocket = (await repo.getPockets()).firstWhere(
+          (p) => p.behaviorType == PocketModel.behaviorDebtReceivable,
+        );
+
+        for (final locale in [const Locale('id'), const Locale('en')]) {
+          for (final isDark in [false, true]) {
+            SharedPreferences.setMockInitialValues({});
+            final prefs = await SharedPreferences.getInstance();
+            final notifier = AppPreferencesNotifier(
+              initialState: AppPreferencesState(
+                themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                locale: locale,
+              ),
+              prefs: prefs,
+            );
+
+            // A. QuickAddTransactionSheet (10 akun & 16 kategori di tab Expense, Income, dan Transfer)
+            await tester.pumpWidget(
+              ProviderScope(
+                key: UniqueKey(),
+                overrides: [
+                  appDatabaseProvider.overrideWithValue(db),
+                  financeRepositoryProvider.overrideWithValue(repo),
+                  appPreferencesProvider.overrideWith((_) => notifier),
+                  currentTimeProvider.overrideWithValue(fixedNow),
+                ],
+                child: MaterialApp(
+                  theme: AppTheme.lightTheme,
+                  darkTheme: AppTheme.darkTheme,
+                  themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                  locale: locale,
+                  localizationsDelegates: AppStrings.localizationsDelegates,
+                  supportedLocales: AppStrings.supportedLocales,
+                  home: Scaffold(
+                    body: Builder(
+                      builder: (context) => Center(
+                        child: FilledButton(
+                          key: const Key('open_quick_add_360'),
+                          onPressed: () => showQuickAddTransactionSheet(context),
+                          child: const Text('Open QuickAdd'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            await tester.tap(find.byKey(const Key('open_quick_add_360')));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.byKey(const Key('chip_account_account_shopeepay')), findsOneWidget);
+            expect(find.byKey(const Key('chip_account_account_flip')), findsOneWidget);
+
+            // Pindah ke tab Transfer (menampilkan 2 daftar Wrap 10 akun)
+            await tester.tap(find.byKey(const Key('tab_type_transfer')));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.byKey(const Key('chip_dest_account_account_bsi')), findsOneWidget);
+
+            Navigator.of(tester.element(find.byType(QuickAddTransactionSheet))).pop();
+            await tester.pumpAndSettle();
+
+            // B. SplitBillScreen dengan 9 akun LIQUID
+            final splitNotifier = AppPreferencesNotifier(
+              initialState: AppPreferencesState(
+                themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                locale: locale,
+              ),
+              prefs: prefs,
+            );
+            await tester.pumpWidget(
+              ProviderScope(
+                key: UniqueKey(),
+                overrides: [
+                  appDatabaseProvider.overrideWithValue(db),
+                  financeRepositoryProvider.overrideWithValue(repo),
+                  appPreferencesProvider.overrideWith((_) => splitNotifier),
+                  currentTimeProvider.overrideWithValue(fixedNow),
+                ],
+                child: MaterialApp(
+                  theme: AppTheme.lightTheme,
+                  darkTheme: AppTheme.darkTheme,
+                  themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                  locale: locale,
+                  localizationsDelegates: AppStrings.localizationsDelegates,
+                  supportedLocales: AppStrings.supportedLocales,
+                  home: const SplitBillScreen(),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
+            // C. ReceivableDetailSheet + dialog pelunasan 9 akun LIQUID
+            final recNotifier = AppPreferencesNotifier(
+              initialState: AppPreferencesState(
+                themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                locale: locale,
+              ),
+              prefs: prefs,
+            );
+            await tester.pumpWidget(
+              ProviderScope(
+                key: UniqueKey(),
+                overrides: [
+                  appDatabaseProvider.overrideWithValue(db),
+                  financeRepositoryProvider.overrideWithValue(repo),
+                  appPreferencesProvider.overrideWith((_) => recNotifier),
+                  currentTimeProvider.overrideWithValue(fixedNow),
+                ],
+                child: MaterialApp(
+                  theme: AppTheme.lightTheme,
+                  darkTheme: AppTheme.darkTheme,
+                  themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                  locale: locale,
+                  localizationsDelegates: AppStrings.localizationsDelegates,
+                  supportedLocales: AppStrings.supportedLocales,
+                  home: Scaffold(
+                    body: Builder(
+                      builder: (context) => Center(
+                        child: FilledButton(
+                          key: const Key('open_rec_360'),
+                          onPressed: () => showReceivableDetailSheet(
+                            context,
+                            pocket: receivablePocket,
+                          ),
+                          child: const Text('Open Rec'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.byKey(const Key('open_rec_360')));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
+            // Buka dialog pelunasan (menampilkan 9 chip akun LIQUID di dalam AlertDialog)
+            final fullBtn = find.byKey(const Key('btn_settle_full_rp_360_andi'));
+            await tester.ensureVisible(fullBtn);
+            await tester.tap(fullBtn);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.byKey(const Key('settle_account_account_bsi')), findsOneWidget);
           }
         }
 

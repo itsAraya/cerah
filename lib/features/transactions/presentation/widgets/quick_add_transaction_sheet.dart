@@ -946,8 +946,8 @@ class _QuickAddTransactionSheetState
             ),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: visibleSourceAccounts.map((acc) {
                 final isSelected = _selectedAccountId == acc.id;
                 final isLiability = acc.type == 'LIABILITY';
@@ -955,6 +955,8 @@ class _QuickAddTransactionSheetState
                     palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                 return ChoiceChip(
                   key: Key('chip_account_${acc.id}'),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   side: BorderSide.none,
                   label: Text(
                     isLiability ? '${acc.name} (PayLater)' : acc.name,
@@ -1051,8 +1053,8 @@ class _QuickAddTransactionSheetState
               ),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: destinationAccounts.map((acc) {
                   final isSelected = _selectedDestinationAccountId == acc.id;
                   final isLiability = acc.type == 'LIABILITY';
@@ -1066,6 +1068,8 @@ class _QuickAddTransactionSheetState
                       : acc.name;
                   return ChoiceChip(
                     key: Key('chip_dest_account_${acc.id}'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide.none,
                     label: Text(
                       label,

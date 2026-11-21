@@ -17,6 +17,7 @@ import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
 import '../repositories/finance_repository.dart';
 import '../services/app_icon_service.dart';
+import '../services/screen_brightness_service.dart';
 
 class CycleStatus {
   final int cycleDurationDays;
@@ -104,6 +105,11 @@ final notificationListenerServiceProvider =
 
 final appIconServiceProvider = Provider<AppIconService>((ref) {
   return AppIconService();
+});
+
+final screenBrightnessServiceProvider =
+    Provider<ScreenBrightnessService>((ref) {
+  return const ScreenBrightnessService();
 });
 
 final analyticsEngineProvider = Provider<AnalyticsEngine>((ref) {

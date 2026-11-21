@@ -902,12 +902,14 @@ class _SettleParticipantDialogState extends State<_SettleParticipantDialog> {
             ),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: widget.liquidAccounts.map((acc) {
                 final selected = _selectedAccountId == acc.id;
                 return ChoiceChip(
                   key: Key('settle_account_${acc.id}'),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   side: BorderSide.none,
                   showCheckmark: false,
                   label: Text(acc.name),

@@ -383,6 +383,17 @@ void main() {
         );
         expect(find.byKey(const Key('android_whitelist_card')), findsOneWidget);
 
+        // Pastikan setiap aplikasi whitelist menampilkan badge nama akun spesifik (tidak lagi generik Default Account)
+        expect(find.text('Akun: Bank Jago'), findsOneWidget);
+        expect(find.text('Akun: GoPay'), findsOneWidget);
+        expect(find.text('Akun: DANA'), findsOneWidget);
+        expect(find.text('Akun: ShopeePay / Shopee PayLater'), findsOneWidget);
+        expect(find.text('Akun: BRImo BRI'), findsOneWidget);
+        expect(find.text('Akun: Grab'), findsOneWidget);
+        expect(find.text('Akun: BYOND by BSI'), findsOneWidget);
+        expect(find.text('Akun: Flip'), findsOneWidget);
+        expect(find.text('Akun Default'), findsNothing);
+
         // Tekan tombol pengaturan akses, izin notifikasi 13+, dan baterai
         await tester.tap(find.byKey(const Key('btn_open_notif_access_settings')));
         await tester.tap(find.byKey(const Key('btn_request_post_notifications')));

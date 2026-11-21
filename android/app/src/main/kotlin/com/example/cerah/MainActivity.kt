@@ -13,6 +13,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -30,6 +31,7 @@ class MainActivity : FlutterActivity() {
         private const val MEDIA_STORE_CHANNEL = "com.cerah.app/media_store"
         private const val PADDLE_OCR_CHANNEL = "com.cerah.app/paddle_ocr"
         private const val APP_ICON_CHANNEL = "com.cerah.app/app_icon"
+        private const val SCREEN_BRIGHTNESS_CHANNEL = "com.cerah.app/screen_brightness"
         private const val SHARED_FILE_PREFIX = "shared_receipt_"
         private const val ORPHAN_FILE_MAX_AGE_MS = 5 * 60 * 1000L // 5 menit
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 4101
@@ -40,6 +42,7 @@ class MainActivity : FlutterActivity() {
     private var mediaStoreChannel: MethodChannel? = null
     private var paddleOcrChannel: MethodChannel? = null
     private var appIconChannel: MethodChannel? = null
+    private var screenBrightnessChannel: MethodChannel? = null
     private var paddleOcrRunner: PaddleOnnxOcrRunner? = null
     private var ocrExecutor: ExecutorService? = null
 
@@ -194,6 +197,45 @@ class MainActivity : FlutterActivity() {
             }
         }
         appIconChannel = iconChannel
+
+        val brightnessChannel = MethodChannel(messenger, SCREEN_BRIGHTNESS_CHANNEL)
+        brightnessChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setBrightness" -> {
+                    val rawBrightness = call.argument<Number>("brightness")?.toFloat()
+                    if (rawBrightness == null || rawBrightness.isNaN()) {
+                        result.error("INVALID_ARGS", "Parameter brightness wajib diisi.", null)
+                        return@setMethodCallHandler
+                    }
+                    val clamped = rawBrightness.coerceIn(0f, 1f)
+                    runOnUiThread {
+                        try {
+                            val params = window.attributes
+                            params.screenBrightness = clamped
+                            window.attributes = params
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                }
+                "resetBrightness" -> {
+                    runOnUiThread {
+                        try {
+                            val params = window.attributes
+                            params.screenBrightness =
+                                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            window.attributes = params
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+        screenBrightnessChannel = brightnessChannel
     }
 
     override fun onStop() {
@@ -233,6 +275,8 @@ class MainActivity : FlutterActivity() {
         paddleOcrChannel = null
         appIconChannel?.setMethodCallHandler(null)
         appIconChannel = null
+        screenBrightnessChannel?.setMethodCallHandler(null)
+        screenBrightnessChannel = null
         ocrExecutor?.shutdownNow()
         ocrExecutor = null
         paddleOcrRunner?.close()

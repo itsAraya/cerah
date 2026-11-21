@@ -490,15 +490,20 @@ class CerahNotificationListener : NotificationListenerService() {
         return when (packageName.trim().lowercase(Locale.ROOT)) {
             "com.jago.digitalbanking" -> "account_bank_jago"
             "com.gojek.app" -> "account_gopay"
+            "id.dana" -> "account_dana"
             "com.shopee.id" -> {
                 if (Regex("""\b(spaylater|paylater|shopee\s*paylater)\b""", RegexOption.IGNORE_CASE)
                         .containsMatchIn(combinedText)
                 ) {
                     "account_shopee_paylater"
                 } else {
-                    null
+                    "account_shopeepay"
                 }
             }
+            "id.co.bri.brimo" -> "account_brimo"
+            "com.grabtaxi.passenger" -> "account_grab"
+            "co.id.bankbsi.superapp" -> "account_bsi"
+            "id.flip" -> "account_flip"
             else -> null
         }
     }

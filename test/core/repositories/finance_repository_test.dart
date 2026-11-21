@@ -37,7 +37,7 @@ void main() {
   });
 
   group('FinanceRepository Seeding & Initialization', () {
-    test('initialize seeds 4 accounts, categories, cycle settings, and 0 pockets', () async {
+    test('initialize seeds 10 accounts, 16 categories, cycle settings, and 0 pockets', () async {
       await repository.initialize(currentTimestamp: 1700000000000);
 
       final cycleSettings = await repository.getCycleSettings();
@@ -47,11 +47,17 @@ void main() {
       expect(cycleSettings.activeCycleEnd, equals(1700000000000 + (14 * 86400000)));
 
       final accounts = await repository.getAccounts();
-      expect(accounts.length, equals(4));
-      expect(accounts.any((a) => a.id == 'account_bank_jago' && a.type == 'LIQUID' && a.isDefaultPayment), isTrue);
-      expect(accounts.any((a) => a.id == 'account_gopay' && a.type == 'LIQUID'), isTrue);
+      expect(accounts.length, equals(10));
+      expect(accounts.any((a) => a.id == 'account_bank_jago' && a.name == 'Bank Jago' && a.type == 'LIQUID' && a.isDefaultPayment), isTrue);
+      expect(accounts.any((a) => a.id == 'account_gopay' && a.name == 'GoPay' && a.type == 'LIQUID'), isTrue);
       expect(accounts.any((a) => a.id == 'account_tunai' && a.name == 'Tunai' && a.type == 'LIQUID'), isTrue);
-      expect(accounts.any((a) => a.id == 'account_shopee_paylater' && a.type == 'LIABILITY'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_shopee_paylater' && a.name == 'Shopee PayLater' && a.type == 'LIABILITY'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_shopeepay' && a.name == 'ShopeePay' && a.type == 'LIQUID'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_dana' && a.name == 'DANA' && a.type == 'LIQUID'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_brimo' && a.name == 'BRImo BRI' && a.type == 'LIQUID'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_grab' && a.name == 'Grab' && a.type == 'LIQUID'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_bsi' && a.name == 'BYOND by BSI' && a.type == 'LIQUID'), isTrue);
+      expect(accounts.any((a) => a.id == 'account_flip' && a.name == 'Flip' && a.type == 'LIQUID'), isTrue);
 
       final pockets = await repository.getPockets();
       expect(pockets, isEmpty);
@@ -64,8 +70,8 @@ void main() {
       expect(categories.any((c) => c.id == 'cat_bonus' && c.icon == 'card_giftcard' && c.type == 'INCOME'), isTrue);
     });
 
-    test('initialize is idempotent and backfills 10 new categories via INSERT OR IGNORE for existing users', () async {
-      // Simulasi user lama yang sudah punya cycleSettings dan hanya 6 kategori awal
+    test('initialize is idempotent and backfills 6 new accounts & 10 new categories via INSERT OR IGNORE for existing users without overwriting balances', () async {
+      // Simulasi user lama yang sudah punya cycleSettings, 4 akun awal (dengan saldo eksisting), dan 1 kategori awal
       await db.into(db.cycleSettings).insert(
             CycleSettingsCompanion.insert(
               id: const Value(1),
@@ -75,6 +81,38 @@ void main() {
               activeCycleEnd: 1700000000000 + (14 * 86400000),
             ),
           );
+      await db.batch((batch) {
+        batch.insertAll(db.accounts, [
+          const AccountsCompanion(
+            id: Value('account_bank_jago'),
+            name: Value('Bank Jago'),
+            type: Value('LIQUID'),
+            balance: Value(750000),
+            isDefaultPayment: Value(true),
+          ),
+          const AccountsCompanion(
+            id: Value('account_gopay'),
+            name: Value('GoPay'),
+            type: Value('LIQUID'),
+            balance: Value(125000),
+            isDefaultPayment: Value(false),
+          ),
+          const AccountsCompanion(
+            id: Value('account_tunai'),
+            name: Value('Tunai'),
+            type: Value('LIQUID'),
+            balance: Value(50000),
+            isDefaultPayment: Value(false),
+          ),
+          const AccountsCompanion(
+            id: Value('account_shopee_paylater'),
+            name: Value('Shopee PayLater'),
+            type: Value('LIABILITY'),
+            balance: Value(200000),
+            isDefaultPayment: Value(false),
+          ),
+        ]);
+      });
       await db.into(db.categories).insert(
             CategoriesCompanion.insert(
               id: 'cat_makan',
@@ -87,11 +125,23 @@ void main() {
       final seededFresh = await repository.initialize();
       expect(seededFresh, isFalse, reason: 'Existing DB returns false for fresh seed');
 
+      final accounts = await repository.getAccounts();
+      expect(accounts.length, equals(10), reason: 'All 10 default accounts are ensured via INSERT OR IGNORE');
+      expect(accounts.firstWhere((a) => a.id == 'account_bank_jago').balance, equals(750000), reason: 'Existing balance must remain untouched');
+      expect(accounts.firstWhere((a) => a.id == 'account_shopee_paylater').balance, equals(200000), reason: 'Existing liability balance must remain untouched');
+      expect(accounts.any((a) => a.id == 'account_shopeepay' && a.balance == 0), isTrue);
+      expect(accounts.any((a) => a.id == 'account_dana' && a.balance == 0), isTrue);
+      expect(accounts.any((a) => a.id == 'account_brimo' && a.balance == 0), isTrue);
+      expect(accounts.any((a) => a.id == 'account_grab' && a.balance == 0), isTrue);
+      expect(accounts.any((a) => a.id == 'account_bsi' && a.balance == 0), isTrue);
+      expect(accounts.any((a) => a.id == 'account_flip' && a.balance == 0), isTrue);
+
       final categories = await repository.getCategories();
       expect(categories.length, equals(16), reason: 'All 16 default categories are ensured via INSERT OR IGNORE');
 
-      // Panggil sekali lagi -> tetap 16 tanpa duplikasi
+      // Panggil sekali lagi -> tetap 10 akun & 16 kategori tanpa duplikasi
       await repository.initialize();
+      expect((await repository.getAccounts()).length, equals(10));
       expect((await repository.getCategories()).length, equals(16));
     });
   });

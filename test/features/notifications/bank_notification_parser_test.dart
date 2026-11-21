@@ -112,7 +112,7 @@ void main() {
       expect(result.type, equals('EXPENSE'));
     });
 
-    test('DANA, BRImo BRI, Grab, BYOND by BSI, dan Flip didukung pada whitelist default',
+    test('DANA, BRImo BRI, Grab, BYOND by BSI, dan Flip didukung & terpetakan ke ID akun spesifik masing-masing',
         () {
       final dana = BankNotificationParser.parse(
         packageName: 'id.dana',
@@ -122,7 +122,7 @@ void main() {
       expect(dana, isNotNull);
       expect(dana!.amount, equals(35000));
       expect(dana.merchantOrNote, equals('Warung Mbak Yanti'));
-      expect(dana.suggestedAccountId, isNull);
+      expect(dana.suggestedAccountId, equals('account_dana'));
       expect(dana.type, equals('EXPENSE'));
 
       final brimo = BankNotificationParser.parse(
@@ -133,7 +133,7 @@ void main() {
       expect(brimo, isNotNull);
       expect(brimo!.amount, equals(48000));
       expect(brimo.merchantOrNote, equals('Kedai Kopi Kenangan'));
-      expect(brimo.suggestedAccountId, isNull);
+      expect(brimo.suggestedAccountId, equals('account_brimo'));
       expect(brimo.type, equals('EXPENSE'));
 
       final grab = BankNotificationParser.parse(
@@ -144,6 +144,7 @@ void main() {
       expect(grab, isNotNull);
       expect(grab!.amount, equals(27500));
       expect(grab.merchantOrNote, equals('GrabFood Ayam Geprek'));
+      expect(grab.suggestedAccountId, equals('account_grab'));
       expect(grab.type, equals('EXPENSE'));
 
       final byondBsi = BankNotificationParser.parse(
@@ -154,6 +155,7 @@ void main() {
       expect(byondBsi, isNotNull);
       expect(byondBsi!.amount, equals(200000));
       expect(byondBsi.merchantOrNote, equals('Kakak'));
+      expect(byondBsi.suggestedAccountId, equals('account_bsi'));
       expect(byondBsi.type, equals('EXPENSE'));
 
       final flip = BankNotificationParser.parse(
@@ -164,10 +166,11 @@ void main() {
       expect(flip, isNotNull);
       expect(flip!.amount, equals(150000));
       expect(flip.merchantOrNote, equals('Budi Santoso'));
+      expect(flip.suggestedAccountId, equals('account_flip'));
       expect(flip.type, equals('EXPENSE'));
     });
 
-    test('Shopee SPayLater vs Shopee biasa memetakan account_shopee_paylater secara kondisional',
+    test('Shopee SPayLater -> account_shopee_paylater, sedangkan Shopee non-PayLater -> account_shopeepay',
         () {
       final spaylater = BankNotificationParser.parse(
         packageName: 'com.shopee.id',
@@ -186,7 +189,7 @@ void main() {
         body: 'Pembayaran Rp45.000 di Toko Buku berhasil.',
       );
       expect(nonPaylater, isNotNull);
-      expect(nonPaylater!.suggestedAccountId, isNull);
+      expect(nonPaylater!.suggestedAccountId, equals('account_shopeepay'));
     });
 
     test('Deteksi INCOME untuk transfer masuk, top up berhasil, dan kredit', () {

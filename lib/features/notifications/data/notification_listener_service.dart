@@ -92,32 +92,32 @@ const List<WhitelistedFinanceApp> kSupportedFinanceApps = [
   WhitelistedFinanceApp(
     packageName: 'id.dana',
     displayName: 'DANA',
-    mappedAccountId: null,
+    mappedAccountId: 'account_dana',
   ),
   WhitelistedFinanceApp(
     packageName: 'com.shopee.id',
     displayName: 'Shopee / SPayLater',
-    mappedAccountId: 'account_shopee_paylater',
+    mappedAccountId: 'account_shopeepay',
   ),
   WhitelistedFinanceApp(
     packageName: 'id.co.bri.brimo',
     displayName: 'BRImo BRI',
-    mappedAccountId: null,
+    mappedAccountId: 'account_brimo',
   ),
   WhitelistedFinanceApp(
     packageName: 'com.grabtaxi.passenger',
     displayName: 'Grab',
-    mappedAccountId: null,
+    mappedAccountId: 'account_grab',
   ),
   WhitelistedFinanceApp(
     packageName: 'co.id.bankbsi.superapp',
     displayName: 'BYOND by BSI',
-    mappedAccountId: null,
+    mappedAccountId: 'account_bsi',
   ),
   WhitelistedFinanceApp(
     packageName: 'id.flip',
     displayName: 'Flip',
-    mappedAccountId: null,
+    mappedAccountId: 'account_flip',
   ),
 ];
 

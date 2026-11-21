@@ -387,10 +387,12 @@ void main() {
 
       await tester.enterText(amountInput, '32500');
       await tester.enterText(merchantInput, 'Mechin Petshop Sleman');
+      await tester.pumpAndSettle();
 
       // Ubah akun menjadi GoPay
       final gopayAccountChip = find.byKey(const Key('ocr_account_account_gopay'));
       await tester.ensureVisible(gopayAccountChip);
+      await tester.pumpAndSettle();
       await tester.tap(gopayAccountChip);
       await tester.pumpAndSettle();
 

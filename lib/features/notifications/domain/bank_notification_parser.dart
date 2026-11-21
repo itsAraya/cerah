@@ -281,13 +281,23 @@ class BankNotificationParser {
         return 'account_bank_jago';
       case 'com.gojek.app':
         return 'account_gopay';
+      case 'id.dana':
+        return 'account_dana';
       case 'com.shopee.id':
         if (RegExp(r'\b(spaylater|paylater|shopee\s*paylater)\b',
                 caseSensitive: false)
             .hasMatch(combinedText)) {
           return 'account_shopee_paylater';
         }
-        return null;
+        return 'account_shopeepay';
+      case 'id.co.bri.brimo':
+        return 'account_brimo';
+      case 'com.grabtaxi.passenger':
+        return 'account_grab';
+      case 'co.id.bankbsi.superapp':
+        return 'account_bsi';
+      case 'id.flip':
+        return 'account_flip';
       default:
         return null;
     }

@@ -81,15 +81,28 @@ class ReceiptOcrParser {
     caseSensitive: false,
   );
 
-  /// Pola baris yang hanya berisi kode bank + nomor rekening (misal: `BCA: 2670416910`, `Bank Mandiri: 1140032530217`).
+  /// Pola baris yang hanya berisi kode bank + nomor rekening (misal: `BCA: 2670416910`, `Bank Mandiri: 1140032530217`, `Bank Jago: 101428955249`).
   static final RegExp _bankAccountLineRegex = RegExp(
-    r'^(?:bank\s+)?(?:bca|bri|bni|mandiri|bsi|btn|cimb(?:\s+niaga)?|permata|danamon|seabank|jago|gopay|go-pay|dana|ovo|shopeepay|linkaja|flip)\b\s*[:\-]?\s*[\d*\s\-]{4,}$',
+    r'^(?:bank\s+)?(?:bca|bri|brimo|bni|mandiri|bsi|byond(?:\s+by\s+bsi)?|btn|cimb(?:\s+niaga)?|permata|danamon|seabank|jago|gopay|go-pay|dana|ovo|shopeepay|linkaja|grab(?:pay)?|flip)\b\s*[:\-]?\s*[\d*\s\-]{4,}$',
+    caseSensitive: false,
+  );
+
+  /// Pola umum baris rekening tujuan `<Nama Bank>: <6+ digit>` untuk menyaring baris tujuan transfer pada deteksi sumber dana.
+  static final RegExp _genericAccountNumberLineRegex = RegExp(
+    r'^(?:bank\s+)?[a-z][a-z\s\-]{1,24}:\s*[\d*\s\-]{6,}$',
+    caseSensitive: false,
+  );
+
+  /// Baris banner promo / nama brand e-wallet yang TIDAK PERNAH boleh menjadi merchant,
+  /// termasuk variasi yang diawali 1 huruf/simbol ikon OCR (`S ShopeePay`, `O ShopeePay`, `© ShopeePay`).
+  static final RegExp _promoOrWalletBannerMerchantRegex = RegExp(
+    r'(\b(shopeepay|kirim\s+uang|dapat\s+koin|aplikasi|sesama\s+shopeepay|reward\s+claimed|get\s+reward)\b|ke\s+bank\s*,\s*e-?wallet)',
     caseSensitive: false,
   );
 
   /// Pola prefix logo/nama bank di depan nama penerima pada baris `Transfer To` (misal: `[logo BCA] YOGGY EFANI`, `• BCA YOGGY EFANI`, `BCA YOGGY EFANI`).
   static final RegExp _leadingBankLogoPrefixRegex = RegExp(
-    r'^(?:(?:\[\s*(?:logo\s+)?[a-z0-9\s]+\s*\]|\(\s*(?:logo\s+)?[a-z0-9\s]+\s*\)|[:\-•*#|]+)\s*)*(?:(?:logo\s+)?(?:bank\s+)?(?:bca|bri|bni|mandiri|bsi|btn|cimb(?:\s+niaga)?|permata|danamon|seabank|jago|gopay|go-pay|dana|ovo|shopeepay|linkaja|flip)\b[\s:•\-|]+)?',
+    r'^(?:(?:\[\s*(?:logo\s+)?[a-z0-9\s]+\s*\]|\(\s*(?:logo\s+)?[a-z0-9\s]+\s*\)|[:\-•*#|]+)\s*)*(?:(?:logo\s+)?(?:bank\s+)?(?:bca|bri|brimo|bni|mandiri|bsi|byond|btn|cimb(?:\s+niaga)?|permata|danamon|seabank|jago|gopay|go-pay|dana|ovo|shopeepay|linkaja|grab|flip)\b[\s:•\-|]+)?',
     caseSensitive: false,
   );
 
@@ -489,30 +502,50 @@ class ReceiptOcrParser {
 
   /// Membersihkan kandidat penerima di kanan/bawah label `Transfer To` / `Penerima`:
   /// - Menghapus prefix logo/nama bank (`[logo BCA]`, `[BCA]`, `• BCA`, `BCA `) di depan nama orang.
-  /// - Menolak baris yang hanya berisi kode bank atau format nomor rekening (`BCA: 2670416910`).
+  /// - Menghapus awalan 1 karakter/simbol ikon OCR logo bank tanpa titik (misal `J ARYA ANDREAN PRATAMA`,
+  ///   `3 ARYA ANDREAN PRATAMA`, `• J ARYA ANDREAN PRATAMA`) sambil menjaga inisial bertitik (`M. Rizki Pratama`).
+  /// - Menolak baris yang hanya berisi kode bank atau format nomor rekening (`BCA: 2670416910`, `Bank Jago: 101428955249`).
   static String? _cleanRecipientCandidate(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
-    if (_bankAccountLineRegex.hasMatch(trimmed)) return null;
+    if (_bankAccountLineRegex.hasMatch(trimmed) ||
+        _genericAccountNumberLineRegex.hasMatch(trimmed)) {
+      return null;
+    }
 
     var stripped = trimmed;
-    // Hapus tag kurung siku/bulat logo bank di awal seperti `[logo BCA]` atau `[BCA]`
+    // 1. Hapus tag kurung siku/bulat logo bank di awal seperti `[logo BCA]` atau `[BCA]`
     stripped = stripped
         .replaceFirst(
           RegExp(
-            r'^(?:[:\-•*#|]+\s*)*(?:\[\s*(?:logo\s+)?[a-z0-9\s]+\s*\]|\(\s*(?:logo\s+)?[a-z0-9\s]+\s*\))\s*',
+            r'^(?:[:\-•·●○◦▪▫■□◆◇★☆©®™@#*|]+\s*)*(?:\[\s*(?:logo\s+)?[a-z0-9\s]+\s*\]|\(\s*(?:logo\s+)?[a-z0-9\s]+\s*\))\s*',
             caseSensitive: false,
           ),
           '',
         )
         .trim();
 
-    if (_bankAccountLineRegex.hasMatch(stripped)) return null;
+    if (_bankAccountLineRegex.hasMatch(stripped) ||
+        _genericAccountNumberLineRegex.hasMatch(stripped)) {
+      return null;
+    }
 
-    // Jika diawali kode bank pendek diikuti nama penerima alfabetis (misal `BCA YOGGY EFANI` atau `• BCA YOGGY EFANI`),
+    // 2. Hapus simbol/bullet dekoratif OCR di awal (`• `, `© `, `- `, dll.)
+    stripped = stripped
+        .replaceFirst(RegExp(r'^[•·●○◦▪▫■□◆◇★☆©®™@#*\-|:\s]+'), '')
+        .trim();
+
+    if (_bankAccountLineRegex.hasMatch(stripped) ||
+        _genericAccountNumberLineRegex.hasMatch(stripped)) {
+      return null;
+    }
+
+    // 3. Jika diawali kode bank pendek diikuti nama penerima alfabetis (misal `BCA YOGGY EFANI` atau `Bank Jago ARYA`),
     // hapus prefix bank tersebut agar tersisa nama penerima.
     final bankPrefixMatch = _leadingBankLogoPrefixRegex.firstMatch(stripped);
-    if (bankPrefixMatch != null && bankPrefixMatch.end < stripped.length) {
+    if (bankPrefixMatch != null &&
+        bankPrefixMatch.end > 0 &&
+        bankPrefixMatch.end < stripped.length) {
       final remainder = stripped.substring(bankPrefixMatch.end).trim();
       if (RegExp(r'^[A-Za-z]{2,}').hasMatch(remainder) &&
           !RegExp(r'^\d').hasMatch(remainder)) {
@@ -520,7 +553,22 @@ class ReceiptOcrParser {
       }
     }
 
-    if (_bankAccountLineRegex.hasMatch(stripped)) return null;
+    // 4. Hapus awalan 1 karakter tunggal hasil bacaan ikon logo bank (tanpa diakhiri titik `.`)
+    // yang diikuti nama alfabetis valid (`J ARYA ANDREAN PRATAMA`, `3 ARYA ANDREAN PRATAMA`),
+    // tanpa merusak inisial bertitik seperti `M. Rizki Pratama`.
+    final singleIconPrefixMatch =
+        RegExp(r'^([^\s.])\s+([A-Za-z]{2,}.*)$').firstMatch(stripped);
+    if (singleIconPrefixMatch != null) {
+      final remainder = singleIconPrefixMatch.group(2)!.trim();
+      if (!RegExp(r'^\d').hasMatch(remainder)) {
+        stripped = remainder;
+      }
+    }
+
+    if (_bankAccountLineRegex.hasMatch(stripped) ||
+        _genericAccountNumberLineRegex.hasMatch(stripped)) {
+      return null;
+    }
     return _cleanMerchantText(stripped);
   }
 
@@ -574,6 +622,9 @@ class ReceiptOcrParser {
     // Lewati garis pemisah atau baris tanpa cukup huruf
     if (!RegExp(r'[a-zA-Z]{3,}').hasMatch(trimmed)) return true;
 
+    // Blokir baris banner promo / brand e-wallet (termasuk `Aplikasi S ShopeePay`, `S ShopeePay`, `O ShopeePay`, `© ShopeePay`)
+    if (_promoOrWalletBannerMerchantRegex.hasMatch(trimmed)) return true;
+
     // Lewati baris label pengirim / sumber dana / metadata perusahaan & alamat / banner aplikasi
     final metadataPrefixRegex = RegExp(
       r'^(pt\.?\s|cv\.?\s|jl\.?\s|jalan\s|npwp\b|telp\b|telepon\b|sms\/wa\b|wa\b|bon\b|kasir\b|cashier\b|sale\s+time\b|completed\s+time\b|transaction\s+time\b|transaction\s+status\b|transfer\s+details\b|aplikasi\s+shopeepay\b|kirim\s+uang\b|customer\b|tgl\b|tanggal\b|waktu\b|transfer\s+from\b|source\s+of\s+fund\b|sumber\s+dana\b|bank\s+jago\b|jago\b|gopay\b|go-pay\b|shopeepay\b|shopee\s*paylater\b|spaylater\b|served\s+by\b|order\s+sn\b|reference\s+details?\b|no\.?\s*ref\b|id\s+transaksi\b|struk\b|bukti\s+transaksi\b|transaksi\s+berhasil\b|pembayaran\s+berhasil\b|transfer\s+berhasil\b|berhasil\b|successful\b|rincian\s+pembayaran\b|rincian\s+transaksi\b|detail\s+transaksi\b|terima\s+kasih\b|download\b|app\s+store\b|google\s+play\b)',
@@ -605,11 +656,14 @@ class ReceiptOcrParser {
   }
 
   static String? _cleanMerchantText(String raw) {
-    if (_bankAccountLineRegex.hasMatch(raw.trim())) {
+    final trimmedRaw = raw.trim();
+    if (_bankAccountLineRegex.hasMatch(trimmedRaw) ||
+        _genericAccountNumberLineRegex.hasMatch(trimmedRaw) ||
+        _promoOrWalletBannerMerchantRegex.hasMatch(trimmedRaw)) {
       return null;
     }
 
-    var cleaned = raw
+    var cleaned = trimmedRaw
         // Hapus nomor rekening panjang (>= 8 digit) atau tanda bintang masking `*******`
         .replaceAll(RegExp(r'\b\d{8,}\b'), '')
         .replaceAll(RegExp(r'\*{3,}'), '')
@@ -619,6 +673,11 @@ class ReceiptOcrParser {
 
     if (cleaned.length < 2) return null;
     if (!RegExp(r'[a-zA-Z]{2,}').hasMatch(cleaned)) return null;
+
+    // Blokir banner promo / e-wallet termasuk variasi berawalan ikon OCR 1 karakter (`S ShopeePay`, `O ShopeePay`, `© ShopeePay`)
+    if (_promoOrWalletBannerMerchantRegex.hasMatch(cleaned)) {
+      return null;
+    }
 
     // Blacklist keras label non-merchant & nama bank/e-wallet standalone
     if (_blacklistedMerchantExactRegex.hasMatch(cleaned)) {
@@ -651,11 +710,32 @@ class ReceiptOcrParser {
     return cleaned;
   }
 
-  /// Mendeteksi sumber pembayaran & memetakan ke ID akun di `DatabaseSeeder` jika cocok.
+  /// Mendeteksi sumber pembayaran & memetakan ke seluruh 10 ID akun di `DatabaseSeeder`.
+  ///
+  /// Menyaring baris tujuan transfer (`Transfer To`, `Penerima`, `Bank Tujuan`, serta baris rekening
+  /// `<Bank>: <6+ digit>` seperti `Bank Jago: 101428955249` / `Bank Mandiri: 1140032530217`) agar
+  /// bank tujuan tidak tertukar dengan sumber dana sebenarnya (misal ShopeePay).
   static _PaymentHint? _detectPaymentHint(String fullText) {
-    final lower = fullText.toLowerCase();
+    final destinationLineRegex = RegExp(
+      r'^\s*(?:bank\s+tujuan|transfer\s+to|penerima|nama\s+penerima|tujuan|dikirim\s+ke|recipient)\b',
+      caseSensitive: false,
+    );
 
-    if (RegExp(r'\b(shopee\s*paylater|spaylater)\b').hasMatch(lower)) {
+    final sourceContextLines = fullText
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) {
+          if (l.isEmpty) return false;
+          if (destinationLineRegex.hasMatch(l)) return false;
+          if (_bankAccountLineRegex.hasMatch(l)) return false;
+          if (_genericAccountNumberLineRegex.hasMatch(l)) return false;
+          return true;
+        })
+        .join('\n')
+        .toLowerCase();
+
+    if (RegExp(r'\b(shopee\s*paylater|spaylater)\b')
+        .hasMatch(sourceContextLines)) {
       return const _PaymentHint(
         accountId: 'account_shopee_paylater',
         accountLabel: 'Shopee PayLater',
@@ -663,23 +743,15 @@ class ReceiptOcrParser {
       );
     }
 
-    if (RegExp(r'\bshopeepay\b').hasMatch(lower)) {
+    if (RegExp(r'\bshopeepay\b').hasMatch(sourceContextLines)) {
       return const _PaymentHint(
-        accountId: null,
+        accountId: 'account_shopeepay',
         accountLabel: 'ShopeePay',
         paymentSourceLabel: 'ShopeePay',
       );
     }
 
-    if (RegExp(r'\b(bank\s+jago|kantong\s+.*jago|jago)\b').hasMatch(lower)) {
-      return const _PaymentHint(
-        accountId: 'account_bank_jago',
-        accountLabel: 'Bank Jago',
-        paymentSourceLabel: 'Bank Jago',
-      );
-    }
-
-    if (RegExp(r'\b(gopay|go-pay)\b').hasMatch(lower)) {
+    if (RegExp(r'\b(gopay|go-pay)\b').hasMatch(sourceContextLines)) {
       return const _PaymentHint(
         accountId: 'account_gopay',
         accountLabel: 'GoPay',
@@ -687,16 +759,58 @@ class ReceiptOcrParser {
       );
     }
 
-    if (RegExp(r'\bdana\b').hasMatch(lower) &&
-        !RegExp(r'\bsumber\s+dana\b').hasMatch(lower)) {
+    if (RegExp(r'\b(bank\s+jago|kantong\s+.*jago|jago)\b')
+        .hasMatch(sourceContextLines)) {
       return const _PaymentHint(
-        accountId: null,
+        accountId: 'account_bank_jago',
+        accountLabel: 'Bank Jago',
+        paymentSourceLabel: 'Bank Jago',
+      );
+    }
+
+    final withoutSumberDana =
+        sourceContextLines.replaceAll(RegExp(r'\bsumber\s+dana\b'), ' ');
+    if (RegExp(r'\bdana\b').hasMatch(withoutSumberDana)) {
+      return const _PaymentHint(
+        accountId: 'account_dana',
         accountLabel: 'DANA',
         paymentSourceLabel: 'DANA',
       );
     }
 
-    if (RegExp(r'\bkartu\s+debit\b').hasMatch(lower)) {
+    if (RegExp(r'\b(brimo|bri)\b').hasMatch(sourceContextLines)) {
+      return const _PaymentHint(
+        accountId: 'account_brimo',
+        accountLabel: 'BRImo BRI',
+        paymentSourceLabel: 'BRImo BRI',
+      );
+    }
+
+    if (RegExp(r'\b(byond|bsi)\b').hasMatch(sourceContextLines)) {
+      return const _PaymentHint(
+        accountId: 'account_bsi',
+        accountLabel: 'BYOND by BSI',
+        paymentSourceLabel: 'BYOND by BSI',
+      );
+    }
+
+    if (RegExp(r'\b(grabpay|grabfood|grab)\b').hasMatch(sourceContextLines)) {
+      return const _PaymentHint(
+        accountId: 'account_grab',
+        accountLabel: 'Grab',
+        paymentSourceLabel: 'Grab',
+      );
+    }
+
+    if (RegExp(r'\bflip\b').hasMatch(sourceContextLines)) {
+      return const _PaymentHint(
+        accountId: 'account_flip',
+        accountLabel: 'Flip',
+        paymentSourceLabel: 'Flip',
+      );
+    }
+
+    if (RegExp(r'\bkartu\s+debit\b').hasMatch(sourceContextLines)) {
       return const _PaymentHint(
         accountId: null,
         accountLabel: 'Kartu Debit',
@@ -704,7 +818,7 @@ class ReceiptOcrParser {
       );
     }
 
-    if (RegExp(r'\b(tunai|cash)\b').hasMatch(lower)) {
+    if (RegExp(r'\b(tunai|cash)\b').hasMatch(sourceContextLines)) {
       return const _PaymentHint(
         accountId: 'account_tunai',
         accountLabel: 'Tunai',
@@ -712,22 +826,6 @@ class ReceiptOcrParser {
       );
     }
 
-    // Bank sumber dana (hindari salah tangkap "Bank Tujuan: BCA" / rekening penerima)
-    final sourceContextLines = fullText
-        .split('\n')
-        .where((l) => !RegExp(r'\b(bank\s+tujuan|transfer\s+to|penerima)\b',
-                caseSensitive: false)
-            .hasMatch(l))
-        .join('\n')
-        .toLowerCase();
-
-    if (RegExp(r'\b(bri|brimo)\b').hasMatch(sourceContextLines)) {
-      return const _PaymentHint(
-        accountId: null,
-        accountLabel: 'BRI',
-        paymentSourceLabel: 'BRI',
-      );
-    }
     if (RegExp(r'\bbca\b').hasMatch(sourceContextLines)) {
       return const _PaymentHint(
         accountId: null,

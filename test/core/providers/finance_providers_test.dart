@@ -34,11 +34,11 @@ void main() {
     container.listen(dailySpendingLimitProvider, (previous, next) {});
     container.listen(activeCycleStatusProvider, (previous, next) {});
 
-    // Initial state check: 4 accounts, 0 pockets
+    // Initial state check: 10 accounts, 0 pockets
     final initialAccounts = await container.read(accountsStreamProvider.future);
     final initialPockets = await container.read(pocketsStreamProvider.future);
     await container.read(cycleSettingsStreamProvider.future);
-    expect(initialAccounts.length, equals(4));
+    expect(initialAccounts.length, equals(10));
     expect(initialPockets, isEmpty);
 
     expect(container.read(mainSafeToSpendProvider).value, equals(0));

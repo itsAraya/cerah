@@ -7,6 +7,82 @@ class DatabaseSeeder {
 
   const DatabaseSeeder(this._db);
 
+  static const List<AccountsCompanion> defaultAccounts = [
+    // 4 Akun Bawaan Awal (ID tetap utuh agar riwayat transaksi lama tidak rusak)
+    AccountsCompanion(
+      id: Value('account_bank_jago'),
+      name: Value('Bank Jago'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(true),
+    ),
+    AccountsCompanion(
+      id: Value('account_gopay'),
+      name: Value('GoPay'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+    AccountsCompanion(
+      id: Value('account_tunai'),
+      name: Value('Tunai'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+    AccountsCompanion(
+      id: Value('account_shopee_paylater'),
+      name: Value('Shopee PayLater'),
+      type: Value('LIABILITY'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+
+    // 6 Akun LIQUID Tambahan yang tersinkronisasi dengan Whitelist Notifikasi Bank
+    AccountsCompanion(
+      id: Value('account_shopeepay'),
+      name: Value('ShopeePay'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+    AccountsCompanion(
+      id: Value('account_dana'),
+      name: Value('DANA'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+    AccountsCompanion(
+      id: Value('account_brimo'),
+      name: Value('BRImo BRI'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+    AccountsCompanion(
+      id: Value('account_grab'),
+      name: Value('Grab'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+    AccountsCompanion(
+      id: Value('account_bsi'),
+      name: Value('BYOND by BSI'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+    AccountsCompanion(
+      id: Value('account_flip'),
+      name: Value('Flip'),
+      type: Value('LIQUID'),
+      balance: Value(0),
+      isDefaultPayment: Value(false),
+    ),
+  ];
+
   static const List<CategoriesCompanion> defaultCategories = [
     // 6 Kategori Bawaan Awal (ID tetap utuh agar riwayat transaksi lama tidak rusak)
     CategoriesCompanion(
@@ -111,6 +187,18 @@ class DatabaseSeeder {
     ),
   ];
 
+  /// Memastikan seluruh 10 akun finance bawaan terdaftar secara idempotent (`INSERT OR IGNORE`)
+  /// baik pada instalasi baru maupun database pengguna lama tanpa menimpa saldo eksisting.
+  Future<void> ensureDefaultAccounts() async {
+    await _db.batch((batch) {
+      batch.insertAll(
+        _db.accounts,
+        defaultAccounts,
+        mode: InsertMode.insertOrIgnore,
+      );
+    });
+  }
+
   /// Memastikan seluruh 16 kategori bawaan terdaftar secara idempotent (`INSERT OR IGNORE`)
   /// baik pada instalasi baru maupun database pengguna lama.
   Future<void> ensureDefaultCategories() async {
@@ -124,11 +212,12 @@ class DatabaseSeeder {
   }
 
   /// Menjalankan seeding data awal jika database masih kosong, serta selalu memastikan
-  /// kategori bawaan terbaru ditambahkan secara idempotent (`INSERT OR IGNORE`) untuk user eksisting.
+  /// akun & kategori bawaan terbaru ditambahkan secara idempotent (`INSERT OR IGNORE`) untuk user eksisting.
   Future<bool> seedIfNeeded({int? currentTimestamp}) async {
     final existingSettings = await _db.select(_db.cycleSettings).get();
     if (existingSettings.isNotEmpty) {
-      // Tetap jalankan INSERT OR IGNORE di luar early-return agar user lama otomatis mendapat kategori baru
+      // Tetap jalankan INSERT OR IGNORE di luar early-return agar user lama otomatis mendapat akun & kategori baru
+      await ensureDefaultAccounts();
       await ensureDefaultCategories();
       return false;
     }
@@ -149,38 +238,13 @@ class DatabaseSeeder {
             ),
           );
 
-      // 2. Accounts (Bank Jago, GoPay, Tunai, Shopee PayLater)
+      // 2. Accounts (10 akun bawaan dengan INSERT OR IGNORE)
       await _db.batch((batch) {
-        batch.insertAll(_db.accounts, [
-          const AccountsCompanion(
-            id: Value('account_bank_jago'),
-            name: Value('Bank Jago'),
-            type: Value('LIQUID'),
-            balance: Value(0),
-            isDefaultPayment: Value(true),
-          ),
-          const AccountsCompanion(
-            id: Value('account_gopay'),
-            name: Value('GoPay'),
-            type: Value('LIQUID'),
-            balance: Value(0),
-            isDefaultPayment: Value(false),
-          ),
-          const AccountsCompanion(
-            id: Value('account_tunai'),
-            name: Value('Tunai'),
-            type: Value('LIQUID'),
-            balance: Value(0),
-            isDefaultPayment: Value(false),
-          ),
-          const AccountsCompanion(
-            id: Value('account_shopee_paylater'),
-            name: Value('Shopee PayLater'),
-            type: Value('LIABILITY'),
-            balance: Value(0),
-            isDefaultPayment: Value(false),
-          ),
-        ]);
+        batch.insertAll(
+          _db.accounts,
+          defaultAccounts,
+          mode: InsertMode.insertOrIgnore,
+        );
 
         // 3. Pockets sengaja dibiarkan kosong saat awal instalasi agar user
         // membuat Custom Pockets sendiri. Cadangan PayLater akan dibuat otomatis
