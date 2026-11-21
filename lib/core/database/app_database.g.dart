@@ -896,6 +896,45 @@ class $PocketsTable extends Pockets with TableInfo<$PocketsTable, Pocket> {
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _billingPeriodValueMeta =
+      const VerificationMeta('billingPeriodValue');
+  @override
+  late final GeneratedColumn<int> billingPeriodValue = GeneratedColumn<int>(
+    'billing_period_value',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _billingPeriodUnitMeta = const VerificationMeta(
+    'billingPeriodUnit',
+  );
+  @override
+  late final GeneratedColumn<String> billingPeriodUnit =
+      GeneratedColumn<String>(
+        'billing_period_unit',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('MONTH'),
+      );
+  static const VerificationMeta _isRecurringMeta = const VerificationMeta(
+    'isRecurring',
+  );
+  @override
+  late final GeneratedColumn<bool> isRecurring = GeneratedColumn<bool>(
+    'is_recurring',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_recurring" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -907,6 +946,9 @@ class $PocketsTable extends Pockets with TableInfo<$PocketsTable, Pocket> {
     allocationRule,
     customSplitValue,
     isActive,
+    billingPeriodValue,
+    billingPeriodUnit,
+    isRecurring,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -994,6 +1036,33 @@ class $PocketsTable extends Pockets with TableInfo<$PocketsTable, Pocket> {
         isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
       );
     }
+    if (data.containsKey('billing_period_value')) {
+      context.handle(
+        _billingPeriodValueMeta,
+        billingPeriodValue.isAcceptableOrUnknown(
+          data['billing_period_value']!,
+          _billingPeriodValueMeta,
+        ),
+      );
+    }
+    if (data.containsKey('billing_period_unit')) {
+      context.handle(
+        _billingPeriodUnitMeta,
+        billingPeriodUnit.isAcceptableOrUnknown(
+          data['billing_period_unit']!,
+          _billingPeriodUnitMeta,
+        ),
+      );
+    }
+    if (data.containsKey('is_recurring')) {
+      context.handle(
+        _isRecurringMeta,
+        isRecurring.isAcceptableOrUnknown(
+          data['is_recurring']!,
+          _isRecurringMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1039,6 +1108,18 @@ class $PocketsTable extends Pockets with TableInfo<$PocketsTable, Pocket> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_active'],
       )!,
+      billingPeriodValue: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}billing_period_value'],
+      )!,
+      billingPeriodUnit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}billing_period_unit'],
+      )!,
+      isRecurring: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_recurring'],
+      )!,
     );
   }
 
@@ -1058,6 +1139,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
   final String allocationRule;
   final int customSplitValue;
   final bool isActive;
+  final int billingPeriodValue;
+  final String billingPeriodUnit;
+  final bool isRecurring;
   const Pocket({
     required this.id,
     required this.name,
@@ -1068,6 +1152,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     required this.allocationRule,
     required this.customSplitValue,
     required this.isActive,
+    required this.billingPeriodValue,
+    required this.billingPeriodUnit,
+    required this.isRecurring,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1081,6 +1168,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     map['allocation_rule'] = Variable<String>(allocationRule);
     map['custom_split_value'] = Variable<int>(customSplitValue);
     map['is_active'] = Variable<bool>(isActive);
+    map['billing_period_value'] = Variable<int>(billingPeriodValue);
+    map['billing_period_unit'] = Variable<String>(billingPeriodUnit);
+    map['is_recurring'] = Variable<bool>(isRecurring);
     return map;
   }
 
@@ -1095,6 +1185,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
       allocationRule: Value(allocationRule),
       customSplitValue: Value(customSplitValue),
       isActive: Value(isActive),
+      billingPeriodValue: Value(billingPeriodValue),
+      billingPeriodUnit: Value(billingPeriodUnit),
+      isRecurring: Value(isRecurring),
     );
   }
 
@@ -1113,6 +1206,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
       allocationRule: serializer.fromJson<String>(json['allocationRule']),
       customSplitValue: serializer.fromJson<int>(json['customSplitValue']),
       isActive: serializer.fromJson<bool>(json['isActive']),
+      billingPeriodValue: serializer.fromJson<int>(json['billingPeriodValue']),
+      billingPeriodUnit: serializer.fromJson<String>(json['billingPeriodUnit']),
+      isRecurring: serializer.fromJson<bool>(json['isRecurring']),
     );
   }
   @override
@@ -1128,6 +1224,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
       'allocationRule': serializer.toJson<String>(allocationRule),
       'customSplitValue': serializer.toJson<int>(customSplitValue),
       'isActive': serializer.toJson<bool>(isActive),
+      'billingPeriodValue': serializer.toJson<int>(billingPeriodValue),
+      'billingPeriodUnit': serializer.toJson<String>(billingPeriodUnit),
+      'isRecurring': serializer.toJson<bool>(isRecurring),
     };
   }
 
@@ -1141,6 +1240,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     String? allocationRule,
     int? customSplitValue,
     bool? isActive,
+    int? billingPeriodValue,
+    String? billingPeriodUnit,
+    bool? isRecurring,
   }) => Pocket(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -1151,6 +1253,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     allocationRule: allocationRule ?? this.allocationRule,
     customSplitValue: customSplitValue ?? this.customSplitValue,
     isActive: isActive ?? this.isActive,
+    billingPeriodValue: billingPeriodValue ?? this.billingPeriodValue,
+    billingPeriodUnit: billingPeriodUnit ?? this.billingPeriodUnit,
+    isRecurring: isRecurring ?? this.isRecurring,
   );
   Pocket copyWithCompanion(PocketsCompanion data) {
     return Pocket(
@@ -1173,6 +1278,15 @@ class Pocket extends DataClass implements Insertable<Pocket> {
           ? data.customSplitValue.value
           : this.customSplitValue,
       isActive: data.isActive.present ? data.isActive.value : this.isActive,
+      billingPeriodValue: data.billingPeriodValue.present
+          ? data.billingPeriodValue.value
+          : this.billingPeriodValue,
+      billingPeriodUnit: data.billingPeriodUnit.present
+          ? data.billingPeriodUnit.value
+          : this.billingPeriodUnit,
+      isRecurring: data.isRecurring.present
+          ? data.isRecurring.value
+          : this.isRecurring,
     );
   }
 
@@ -1187,7 +1301,10 @@ class Pocket extends DataClass implements Insertable<Pocket> {
           ..write('allocatedAmount: $allocatedAmount, ')
           ..write('allocationRule: $allocationRule, ')
           ..write('customSplitValue: $customSplitValue, ')
-          ..write('isActive: $isActive')
+          ..write('isActive: $isActive, ')
+          ..write('billingPeriodValue: $billingPeriodValue, ')
+          ..write('billingPeriodUnit: $billingPeriodUnit, ')
+          ..write('isRecurring: $isRecurring')
           ..write(')'))
         .toString();
   }
@@ -1203,6 +1320,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     allocationRule,
     customSplitValue,
     isActive,
+    billingPeriodValue,
+    billingPeriodUnit,
+    isRecurring,
   );
   @override
   bool operator ==(Object other) =>
@@ -1216,7 +1336,10 @@ class Pocket extends DataClass implements Insertable<Pocket> {
           other.allocatedAmount == this.allocatedAmount &&
           other.allocationRule == this.allocationRule &&
           other.customSplitValue == this.customSplitValue &&
-          other.isActive == this.isActive);
+          other.isActive == this.isActive &&
+          other.billingPeriodValue == this.billingPeriodValue &&
+          other.billingPeriodUnit == this.billingPeriodUnit &&
+          other.isRecurring == this.isRecurring);
 }
 
 class PocketsCompanion extends UpdateCompanion<Pocket> {
@@ -1229,6 +1352,9 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
   final Value<String> allocationRule;
   final Value<int> customSplitValue;
   final Value<bool> isActive;
+  final Value<int> billingPeriodValue;
+  final Value<String> billingPeriodUnit;
+  final Value<bool> isRecurring;
   final Value<int> rowid;
   const PocketsCompanion({
     this.id = const Value.absent(),
@@ -1240,6 +1366,9 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     this.allocationRule = const Value.absent(),
     this.customSplitValue = const Value.absent(),
     this.isActive = const Value.absent(),
+    this.billingPeriodValue = const Value.absent(),
+    this.billingPeriodUnit = const Value.absent(),
+    this.isRecurring = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PocketsCompanion.insert({
@@ -1252,6 +1381,9 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     this.allocationRule = const Value.absent(),
     this.customSplitValue = const Value.absent(),
     this.isActive = const Value.absent(),
+    this.billingPeriodValue = const Value.absent(),
+    this.billingPeriodUnit = const Value.absent(),
+    this.isRecurring = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -1267,6 +1399,9 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     Expression<String>? allocationRule,
     Expression<int>? customSplitValue,
     Expression<bool>? isActive,
+    Expression<int>? billingPeriodValue,
+    Expression<String>? billingPeriodUnit,
+    Expression<bool>? isRecurring,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1279,6 +1414,10 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
       if (allocationRule != null) 'allocation_rule': allocationRule,
       if (customSplitValue != null) 'custom_split_value': customSplitValue,
       if (isActive != null) 'is_active': isActive,
+      if (billingPeriodValue != null)
+        'billing_period_value': billingPeriodValue,
+      if (billingPeriodUnit != null) 'billing_period_unit': billingPeriodUnit,
+      if (isRecurring != null) 'is_recurring': isRecurring,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1293,6 +1432,9 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     Value<String>? allocationRule,
     Value<int>? customSplitValue,
     Value<bool>? isActive,
+    Value<int>? billingPeriodValue,
+    Value<String>? billingPeriodUnit,
+    Value<bool>? isRecurring,
     Value<int>? rowid,
   }) {
     return PocketsCompanion(
@@ -1305,6 +1447,9 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
       allocationRule: allocationRule ?? this.allocationRule,
       customSplitValue: customSplitValue ?? this.customSplitValue,
       isActive: isActive ?? this.isActive,
+      billingPeriodValue: billingPeriodValue ?? this.billingPeriodValue,
+      billingPeriodUnit: billingPeriodUnit ?? this.billingPeriodUnit,
+      isRecurring: isRecurring ?? this.isRecurring,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1339,6 +1484,15 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     if (isActive.present) {
       map['is_active'] = Variable<bool>(isActive.value);
     }
+    if (billingPeriodValue.present) {
+      map['billing_period_value'] = Variable<int>(billingPeriodValue.value);
+    }
+    if (billingPeriodUnit.present) {
+      map['billing_period_unit'] = Variable<String>(billingPeriodUnit.value);
+    }
+    if (isRecurring.present) {
+      map['is_recurring'] = Variable<bool>(isRecurring.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1357,6 +1511,9 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
           ..write('allocationRule: $allocationRule, ')
           ..write('customSplitValue: $customSplitValue, ')
           ..write('isActive: $isActive, ')
+          ..write('billingPeriodValue: $billingPeriodValue, ')
+          ..write('billingPeriodUnit: $billingPeriodUnit, ')
+          ..write('isRecurring: $isRecurring, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3339,6 +3496,9 @@ typedef $$PocketsTableCreateCompanionBuilder = PocketsCompanion Function({
   Value<String> allocationRule,
   Value<int> customSplitValue,
   Value<bool> isActive,
+  Value<int> billingPeriodValue,
+  Value<String> billingPeriodUnit,
+  Value<bool> isRecurring,
   Value<int> rowid,
 });
 typedef $$PocketsTableUpdateCompanionBuilder = PocketsCompanion Function({
@@ -3351,6 +3511,9 @@ typedef $$PocketsTableUpdateCompanionBuilder = PocketsCompanion Function({
   Value<String> allocationRule,
   Value<int> customSplitValue,
   Value<bool> isActive,
+  Value<int> billingPeriodValue,
+  Value<String> billingPeriodUnit,
+  Value<bool> isRecurring,
   Value<int> rowid,
 });
 
@@ -3453,6 +3616,21 @@ class $$PocketsTableFilterComposer
 
   ColumnFilters<bool> get isActive => $composableBuilder(
     column: $table.isActive,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get billingPeriodValue => $composableBuilder(
+    column: $table.billingPeriodValue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get billingPeriodUnit => $composableBuilder(
+    column: $table.billingPeriodUnit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isRecurring => $composableBuilder(
+    column: $table.isRecurring,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3561,6 +3739,21 @@ class $$PocketsTableOrderingComposer
     column: $table.isActive,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get billingPeriodValue => $composableBuilder(
+    column: $table.billingPeriodValue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get billingPeriodUnit => $composableBuilder(
+    column: $table.billingPeriodUnit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isRecurring => $composableBuilder(
+    column: $table.isRecurring,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PocketsTableAnnotationComposer
@@ -3608,6 +3801,21 @@ class $$PocketsTableAnnotationComposer
 
   GeneratedColumn<bool> get isActive =>
       $composableBuilder(column: $table.isActive, builder: (column) => column);
+
+  GeneratedColumn<int> get billingPeriodValue => $composableBuilder(
+    column: $table.billingPeriodValue,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get billingPeriodUnit => $composableBuilder(
+    column: $table.billingPeriodUnit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isRecurring => $composableBuilder(
+    column: $table.isRecurring,
+    builder: (column) => column,
+  );
 
   Expression<T> transactionsRefs<T extends Object>(
     Expression<T> Function($$TransactionsTableAnnotationComposer a) f,
@@ -3701,6 +3909,9 @@ class $$PocketsTableTableManager
                 Value<String> allocationRule = const Value.absent(),
                 Value<int> customSplitValue = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
+                Value<int> billingPeriodValue = const Value.absent(),
+                Value<String> billingPeriodUnit = const Value.absent(),
+                Value<bool> isRecurring = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PocketsCompanion(
                 id: id,
@@ -3712,6 +3923,9 @@ class $$PocketsTableTableManager
                 allocationRule: allocationRule,
                 customSplitValue: customSplitValue,
                 isActive: isActive,
+                billingPeriodValue: billingPeriodValue,
+                billingPeriodUnit: billingPeriodUnit,
+                isRecurring: isRecurring,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3725,6 +3939,9 @@ class $$PocketsTableTableManager
                 Value<String> allocationRule = const Value.absent(),
                 Value<int> customSplitValue = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
+                Value<int> billingPeriodValue = const Value.absent(),
+                Value<String> billingPeriodUnit = const Value.absent(),
+                Value<bool> isRecurring = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PocketsCompanion.insert(
                 id: id,
@@ -3736,6 +3953,9 @@ class $$PocketsTableTableManager
                 allocationRule: allocationRule,
                 customSplitValue: customSplitValue,
                 isActive: isActive,
+                billingPeriodValue: billingPeriodValue,
+                billingPeriodUnit: billingPeriodUnit,
+                isRecurring: isRecurring,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

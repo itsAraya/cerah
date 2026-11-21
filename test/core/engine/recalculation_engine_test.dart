@@ -439,7 +439,7 @@ void main() {
       engine = const RecalculationEngine();
     });
 
-    test('simulateObligationCuts hanya memfilter pocket aktif FIXED_COMMITMENT & SINKING_FUND', () {
+    test('simulateObligationCuts memfilter pocket aktif FIXED_COMMITMENT, SINKING_FUND, DEBT_PAYABLE, & INSTALLMENT_RESERVE bertarget > 0 (mengecualikan akrual murni target 0 & SPENDING_CAP)', () {
       final pockets = [
         const PocketModel(
           id: 'p-kakak',
@@ -462,11 +462,11 @@ void main() {
           isActive: true,
         ),
         const PocketModel(
-          id: 'p-paylater',
-          name: 'Cadangan PayLater',
+          id: 'p-paylater-accrual-only',
+          name: 'Cadangan PayLater Akrual',
           icon: 'credit_card',
           behaviorType: 'INSTALLMENT_RESERVE',
-          targetAmount: 200000,
+          targetAmount: 0,
           allocatedAmount: 0,
           allocationRule: 'AUTO_BY_CYCLE',
           isActive: true,
@@ -974,5 +974,197 @@ void main() {
       expect(debtPocket.allocatedAmount, equals(0));
       expect(debtPocket.targetAmount, equals(0));
     });
+  });
+
+  group('RecalculationEngine — Pocket Billing Periods & Editable Cycle Start (Schema v3)', () {
+    late RecalculationEngine engine;
+
+    setUp(() {
+      engine = const RecalculationEngine();
+    });
+
+    test('billingPeriodToDays mengonversi DAY, WEEK, MONTH, dan YEAR secara murni int', () {
+      expect(engine.billingPeriodToDays(1, 'DAY'), equals(1));
+      expect(engine.billingPeriodToDays(5, 'DAY'), equals(5));
+      expect(engine.billingPeriodToDays(1, 'WEEK'), equals(7));
+      expect(engine.billingPeriodToDays(2, 'WEEK'), equals(14));
+      expect(engine.billingPeriodToDays(1, 'MONTH'), equals(30));
+      expect(engine.billingPeriodToDays(3, 'MONTH'), equals(90));
+      expect(engine.billingPeriodToDays(1, 'YEAR'), equals(365));
+      expect(engine.billingPeriodToDays(2, 'YEAR'), equals(730));
+    });
+
+    test(
+      'Sabun 30.000 (1 Bulan) & PayLater 50.000 (INSTALLMENT_RESERVE, 1 Bulan) di siklus 14 hari memotong persis 15.000 & 25.000',
+      () {
+        const pockets = [
+          PocketModel(
+            id: 'p-sabun',
+            name: 'Sabun & Kebutuhan',
+            icon: 'shopping_bag',
+            behaviorType: PocketModel.behaviorFixedCommitment,
+            targetAmount: 30000,
+            allocatedAmount: 0,
+            allocationRule: 'AUTO_BY_CYCLE',
+            billingPeriodValue: 1,
+            billingPeriodUnit: PocketModel.periodUnitMonth,
+            isRecurring: true,
+          ),
+          PocketModel(
+            id: 'p-paylater-monthly',
+            name: 'Cicilan PayLater Bulanan',
+            icon: 'credit_card',
+            behaviorType: PocketModel.behaviorInstallmentReserve,
+            targetAmount: 50000,
+            allocatedAmount: 0,
+            allocationRule: 'AUTO_BY_CYCLE',
+            billingPeriodValue: 1,
+            billingPeriodUnit: PocketModel.periodUnitMonth,
+            isRecurring: true,
+          ),
+          PocketModel(
+            id: 'p-paylater-zero-target',
+            name: 'Cadangan PayLater Akrual Murni',
+            icon: 'credit_card',
+            behaviorType: PocketModel.behaviorInstallmentReserve,
+            targetAmount: 0,
+            allocatedAmount: 40000,
+            allocationRule: 'AUTO_BY_CYCLE',
+          ),
+        ];
+
+        final updated = engine.calculateObligationCuts(
+          pockets: pockets,
+          cycleDurationDays: 14,
+        );
+        expect(
+          updated.firstWhere((p) => p.id == 'p-sabun').allocatedAmount,
+          equals(15000),
+        );
+        expect(
+          updated
+              .firstWhere((p) => p.id == 'p-paylater-monthly')
+              .allocatedAmount,
+          equals(25000),
+        );
+        expect(
+          updated
+              .firstWhere((p) => p.id == 'p-paylater-zero-target')
+              .allocatedAmount,
+          equals(40000),
+          reason: 'Pocket akrual murni targetAmount == 0 tidak ikut dipotong',
+        );
+
+        final sims = engine.simulateObligationCuts(
+          pockets: pockets,
+          cycleDurationDays: 14,
+        );
+        expect(sims.length, equals(2));
+        expect(sims[0].rawCut, equals(15000));
+        expect(sims[1].rawCut, equals(25000));
+      },
+    );
+
+    test(
+      'Tagihan tahunan 1.200.000 (1 YEAR = 365 hari), tagihan mingguan (1 WEEK = 7 hari), & BigInt anti-overflow',
+      () {
+        const annualPocket = PocketModel(
+          id: 'p-pajak-tahunan',
+          name: 'Pajak Motor Tahunan',
+          icon: 'build',
+          behaviorType: PocketModel.behaviorSinkingFund,
+          targetAmount: 1200000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          billingPeriodValue: 1,
+          billingPeriodUnit: PocketModel.periodUnitYear,
+        );
+        const weeklyPocket = PocketModel(
+          id: 'p-bensin-mingguan',
+          name: 'Bensin Mingguan',
+          icon: 'wallet',
+          behaviorType: PocketModel.behaviorFixedCommitment,
+          targetAmount: 70000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          billingPeriodValue: 1,
+          billingPeriodUnit: PocketModel.periodUnitWeek,
+        );
+        const largePocket = PocketModel(
+          id: 'p-besar',
+          name: 'Dana Besar Anti Overflow',
+          icon: 'savings',
+          behaviorType: PocketModel.behaviorSinkingFund,
+          targetAmount: 500000000000, // Rp 500 Miliar
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          billingPeriodValue: 1,
+          billingPeriodUnit: PocketModel.periodUnitYear,
+        );
+
+        // Siklus 14 hari:
+        // - Tahunan: (1.200.000 * 14) ~/ 365 = 46.027
+        // - Mingguan (periodDays 7 <= cycle 14): 100% = 70.000
+        // - Besar: (500.000.000.000 * 14) ~/ 365 = 19.178.082.191
+        final cuts14 = engine.calculateObligationCuts(
+          pockets: const [annualPocket, weeklyPocket, largePocket],
+          cycleDurationDays: 14,
+        );
+        expect(cuts14[0].allocatedAmount, equals(46027));
+        expect(cuts14[1].allocatedAmount, equals(70000));
+        expect(cuts14[2].allocatedAmount, equals(19178082191));
+
+        // Siklus 30 hari untuk tahunan: (1.200.000 * 30) ~/ 365 = 98.630
+        final cuts30 = engine.calculateObligationCuts(
+          pockets: const [annualPocket],
+          cycleDurationDays: 30,
+        );
+        expect(cuts30[0].allocatedAmount, equals(98630));
+      },
+    );
+
+    test(
+      'calculateCycleBoundsForSettings mendukung newActiveCycleStart mundur 2–3 hari dan mempertahankan start lama bila null',
+      () {
+        final now = DateTime(2026, 11, 22).millisecondsSinceEpoch;
+        final initialStart = now - (5 * 86400000);
+        final currentSettings = CycleSettingsModel(
+          id: 1,
+          cycleDurationDays: 14,
+          triggerMode: 'EVENT_DRIVEN',
+          activeCycleStart: initialStart,
+          activeCycleEnd: initialStart + (14 * 86400000),
+        );
+
+        // 1. Tanpa mengubah tanggal mulai (newActiveCycleStart == null) -> start lama tetap utuh
+        final preserved = engine.calculateCycleBoundsForSettings(
+          currentSettings: currentSettings,
+          newCycleDurationDays: 30,
+          newTriggerMode: 'EVENT_DRIVEN',
+          referenceTimestamp: now,
+        );
+        expect(preserved.start, equals(initialStart));
+        expect(preserved.end, equals(initialStart + (30 * 86400000)));
+
+        // 2. Mengubah tanggal mulai mundur 3 hari dari hari ini
+        final threeDaysAgo = now - (3 * 86400000);
+        final shifted = engine.calculateCycleBoundsForSettings(
+          currentSettings: currentSettings,
+          newCycleDurationDays: 14,
+          newTriggerMode: 'EVENT_DRIVEN',
+          newActiveCycleStart: threeDaysAgo,
+          referenceTimestamp: now,
+        );
+        expect(shifted.start, equals(threeDaysAgo));
+        expect(shifted.end, equals(threeDaysAgo + (14 * 86400000)));
+        expect(
+          engine.calculateRemainingDays(
+            activeCycleEnd: shifted.end,
+            nowTimestamp: now,
+          ),
+          equals(11),
+        );
+      },
+    );
   });
 }

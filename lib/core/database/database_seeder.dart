@@ -7,11 +7,130 @@ class DatabaseSeeder {
 
   const DatabaseSeeder(this._db);
 
-  /// Menjalankan seeding data awal hanya jika database masih kosong.
+  static const List<CategoriesCompanion> defaultCategories = [
+    // 6 Kategori Bawaan Awal (ID tetap utuh agar riwayat transaksi lama tidak rusak)
+    CategoriesCompanion(
+      id: Value('cat_makan'),
+      name: Value('Makan & Jajan'),
+      type: Value('EXPENSE'),
+      icon: Value('restaurant'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_transport'),
+      name: Value('Transport'),
+      type: Value('EXPENSE'),
+      icon: Value('commute'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_belanja'),
+      name: Value('Belanja'),
+      type: Value('EXPENSE'),
+      icon: Value('shopping_bag'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_keluarga'),
+      name: Value('Keluarga'),
+      type: Value('EXPENSE'),
+      icon: Value('group'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_cicilan'),
+      name: Value('Cicilan'),
+      type: Value('EXPENSE'),
+      icon: Value('receipt_long'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_gaji'),
+      name: Value('Gaji / Kiriman'),
+      type: Value('INCOME'),
+      icon: Value('payments'),
+    ),
+
+    // 7 Kategori EXPENSE Tambahan
+    CategoriesCompanion(
+      id: Value('cat_olahraga'),
+      name: Value('Olahraga & Hobi'),
+      type: Value('EXPENSE'),
+      icon: Value('sports_tennis'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_hiburan'),
+      name: Value('Hiburan'),
+      type: Value('EXPENSE'),
+      icon: Value('movie'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_kebutuhan'),
+      name: Value('Kebutuhan Harian'),
+      type: Value('EXPENSE'),
+      icon: Value('shopping_bag'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_tagihan'),
+      name: Value('Tagihan & Utilitas'),
+      type: Value('EXPENSE'),
+      icon: Value('receipt_long'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_kesehatan'),
+      name: Value('Kesehatan'),
+      type: Value('EXPENSE'),
+      icon: Value('medical_services'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_pendidikan'),
+      name: Value('Pendidikan'),
+      type: Value('EXPENSE'),
+      icon: Value('school'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_lainnya'),
+      name: Value('Lainnya'),
+      type: Value('EXPENSE'),
+      icon: Value('more_horiz'),
+    ),
+
+    // 3 Kategori INCOME Tambahan
+    CategoriesCompanion(
+      id: Value('cat_bonus'),
+      name: Value('Bonus & Hadiah'),
+      type: Value('INCOME'),
+      icon: Value('card_giftcard'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_piutang_masuk'),
+      name: Value('Pelunasan Piutang'),
+      type: Value('INCOME'),
+      icon: Value('handshake'),
+    ),
+    CategoriesCompanion(
+      id: Value('cat_income_lainnya'),
+      name: Value('Lainnya (Masuk)'),
+      type: Value('INCOME'),
+      icon: Value('payments'),
+    ),
+  ];
+
+  /// Memastikan seluruh 16 kategori bawaan terdaftar secara idempotent (`INSERT OR IGNORE`)
+  /// baik pada instalasi baru maupun database pengguna lama.
+  Future<void> ensureDefaultCategories() async {
+    await _db.batch((batch) {
+      batch.insertAll(
+        _db.categories,
+        defaultCategories,
+        mode: InsertMode.insertOrIgnore,
+      );
+    });
+  }
+
+  /// Menjalankan seeding data awal jika database masih kosong, serta selalu memastikan
+  /// kategori bawaan terbaru ditambahkan secara idempotent (`INSERT OR IGNORE`) untuk user eksisting.
   Future<bool> seedIfNeeded({int? currentTimestamp}) async {
     final existingSettings = await _db.select(_db.cycleSettings).get();
     if (existingSettings.isNotEmpty) {
-      return false; // Database sudah terisi, abaikan
+      // Tetap jalankan INSERT OR IGNORE di luar early-return agar user lama otomatis mendapat kategori baru
+      await ensureDefaultCategories();
+      return false;
     }
 
     final now = currentTimestamp ?? DateTime.now().millisecondsSinceEpoch;
@@ -67,45 +186,12 @@ class DatabaseSeeder {
         // membuat Custom Pockets sendiri. Cadangan PayLater akan dibuat otomatis
         // oleh FinanceRepository saat transaksi PayLater pertama dicatat.
 
-        // 4. Categories
-        batch.insertAll(_db.categories, [
-          const CategoriesCompanion(
-            id: Value('cat_makan'),
-            name: Value('Makan & Jajan'),
-            type: Value('EXPENSE'),
-            icon: Value('restaurant'),
-          ),
-          const CategoriesCompanion(
-            id: Value('cat_transport'),
-            name: Value('Transport'),
-            type: Value('EXPENSE'),
-            icon: Value('commute'),
-          ),
-          const CategoriesCompanion(
-            id: Value('cat_belanja'),
-            name: Value('Belanja'),
-            type: Value('EXPENSE'),
-            icon: Value('shopping_bag'),
-          ),
-          const CategoriesCompanion(
-            id: Value('cat_keluarga'),
-            name: Value('Keluarga'),
-            type: Value('EXPENSE'),
-            icon: Value('group'),
-          ),
-          const CategoriesCompanion(
-            id: Value('cat_cicilan'),
-            name: Value('Cicilan'),
-            type: Value('EXPENSE'),
-            icon: Value('receipt_long'),
-          ),
-          const CategoriesCompanion(
-            id: Value('cat_gaji'),
-            name: Value('Gaji / Kiriman'),
-            type: Value('INCOME'),
-            icon: Value('payments'),
-          ),
-        ]);
+        // 4. Categories (16 kategori bawaan dengan INSERT OR IGNORE)
+        batch.insertAll(
+          _db.categories,
+          defaultCategories,
+          mode: InsertMode.insertOrIgnore,
+        );
       });
     });
 

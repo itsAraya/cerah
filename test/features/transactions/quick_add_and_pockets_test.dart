@@ -38,6 +38,7 @@ void main() {
   }
 
   Future<void> scrollAndTap(WidgetTester tester, Finder finder) async {
+    await tester.pumpAndSettle();
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
     await tester.tap(finder);
@@ -671,6 +672,186 @@ void main() {
     // Main_Safe_To_Spend tetap Rp 260.000 karena memakai dana yang sudah dikunci
     expect(find.text('Rp 260.000'), findsOneWidget);
     expect(find.text('Terkunci Rp 50.000 / Sisa Rp 50.000'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await db.close();
+  });
+
+  testWidgets(
+      'Custom Category (+ Tambah), Pocket Billing Periods (Tiap 1 bln / Tiap 1 thn), Mark as Done vs Reset Current Period, & 0 overflow on 360x800',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // Saldo awal Rp 400.000
+    await repo.recordTransaction(
+      const TransactionModel(
+        id: 'tx_seed_400k',
+        type: 'INCOME',
+        amount: 400000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        isPrimaryIncome: false,
+        timestamp: fixedNow,
+      ),
+    );
+
+    await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
+    await tester.pumpAndSettle();
+
+    // ---------------------------------------------------------
+    // 1. TAMBAH KATEGORI KUSTOM DI QUICK-ADD SHEET (+ Tambah)
+    // ---------------------------------------------------------
+    await tester.tap(find.byKey(const Key('btn_quick_add')));
+    await tester.pumpAndSettle();
+
+    // Pastikan kategori bawaan baru (misal Olahraga & Hobi) sudah tersedia
+    expect(find.byKey(const Key('chip_category_cat_olahraga')), findsOneWidget);
+
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('chip_add_custom_category')),
+    );
+    expect(find.text('Tambah Kategori Baru'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('input_custom_category_name')),
+      'Badminton Rutin',
+    );
+    await tester.tap(find.byKey(const Key('btn_save_custom_category')));
+    await tester.pumpAndSettle();
+
+    // Kategori baru otomatis muncul dan terpilih
+    expect(find.text('Badminton Rutin'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('quick_add_amount_field')),
+      '35000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('quick_add_note_field')),
+      'Patungan GOR',
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_submit_transaction')));
+
+    // Saldo turun menjadi 365.000
+    expect(find.text('Rp 365.000'), findsWidgets);
+
+    // ---------------------------------------------------------
+    // 2. BUAT POCKET WAJIB BERULANG (Sabun Rp 30.000 / 1 Bulan) & POCKET SEKALI PAKAI (Servis Rp 65.000)
+    // ---------------------------------------------------------
+    await scrollAndTap(tester, find.byKey(const Key('btn_add_pocket_empty')));
+    await tester.enterText(
+      find.byKey(const Key('pocket_name_field')),
+      'Sabun Bulanan',
+    );
+    await tester.enterText(
+      find.byKey(const Key('pocket_target_field')),
+      '30000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('pocket_allocated_field')),
+      '30000',
+    );
+    await tester.pumpAndSettle();
+
+    // Pratinjau potongan langsung menampilkan Rp 15.000 / siklus pada siklus 14 hari
+    expect(
+      find.text('Siklus aktif 14 hari: potong Rp 15.000 / siklus'),
+      findsOneWidget,
+    );
+
+    await scrollAndTap(tester, find.byKey(const Key('btn_save_pocket')));
+    expect(find.text('Sabun Bulanan'), findsOneWidget);
+    expect(find.text('Tiap 1 bln'), findsOneWidget);
+
+    // Buat Pocket Sekali Pakai ("Servis Kipas", isRecurring = false, allocated = 65.000)
+    await scrollAndTap(tester, find.byKey(const Key('btn_add_pocket_grid')));
+    await tester.enterText(
+      find.byKey(const Key('pocket_name_field')),
+      'Servis Kipas',
+    );
+    await tester.enterText(
+      find.byKey(const Key('pocket_target_field')),
+      '65000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('pocket_allocated_field')),
+      '65000',
+    );
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('pocket_recurring_false')),
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_save_pocket')));
+
+    expect(find.text('Servis Kipas'), findsOneWidget);
+    expect(find.text('Sekali pakai'), findsOneWidget);
+    // Safe-to-Spend = 365.000 - (30.000 + 65.000) = 270.000
+    expect(find.text('Rp 270.000'), findsOneWidget);
+
+    final currentPockets = await repo.getPockets();
+    final sabunPocket =
+        currentPockets.firstWhere((p) => p.name == 'Sabun Bulanan');
+    final kipasPocket =
+        currentPockets.firstWhere((p) => p.name == 'Servis Kipas');
+
+    // ---------------------------------------------------------
+    // 3. AKSI RESET PERIODE INI (WAJIB BERULANG)
+    // ---------------------------------------------------------
+    await scrollAndTap(
+      tester,
+      find.byKey(Key('pocket_card_${sabunPocket.id}')),
+    );
+    expect(find.byKey(const Key('btn_reset_pocket_period')), findsOneWidget);
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('btn_reset_pocket_period')),
+    );
+    expect(find.text('Reset Periode Ini?'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const Key('btn_confirm_reset_pocket_period')),
+    );
+    await tester.pumpAndSettle();
+
+    // Sabun Bulanan tetap aktif di grid namun allocatedAmount kembali ke Rp 0 -> Safe-to-Spend naik ke Rp 300.000
+    expect(find.text('Sabun Bulanan'), findsOneWidget);
+    expect(find.text('Rp 300.000'), findsOneWidget);
+
+    // ---------------------------------------------------------
+    // 4. AKSI TANDAI SELESAI / DONE (SEKALI PAKAI)
+    // ---------------------------------------------------------
+    await scrollAndTap(
+      tester,
+      find.byKey(Key('pocket_card_${kipasPocket.id}')),
+    );
+    expect(find.byKey(const Key('btn_mark_pocket_done')), findsOneWidget);
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('btn_mark_pocket_done')),
+    );
+    expect(find.text('Tandai Pocket Selesai (Done)?'), findsOneWidget);
+    expect(
+      find.textContaining('Sisa dana terkunci sebesar Rp 65.000 akan dilepas'),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const Key('btn_confirm_mark_pocket_done')),
+    );
+    await tester.pumpAndSettle();
+
+    // Servis Kipas selesai & diarsipkan, sisa dana Rp 65.000 kembali ke Main Pocket -> Safe-to-Spend = Rp 365.000
+    expect(find.text('Servis Kipas'), findsNothing);
+    expect(find.text('Rp 365.000'), findsWidgets);
     expect(tester.takeException(), isNull);
 
     await db.close();

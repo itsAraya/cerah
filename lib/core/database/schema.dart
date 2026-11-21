@@ -33,6 +33,9 @@ class Pockets extends Table {
   TextColumn get allocationRule => text().withDefault(const Constant('AUTO_BY_CYCLE'))();
   IntColumn get customSplitValue => integer().withDefault(const Constant(0))();
   BoolColumn get isActive => boolean().withDefault(const Constant(true))();
+  IntColumn get billingPeriodValue => integer().withDefault(const Constant(1))();
+  TextColumn get billingPeriodUnit => text().withDefault(const Constant('MONTH'))(); // 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
+  BoolColumn get isRecurring => boolean().withDefault(const Constant(true))();
 
   @override
   Set<Column> get primaryKey => {id};

@@ -183,6 +183,33 @@ class FinanceRepository {
     );
   }
 
+  /// Menandai pocket sekali pakai (`isRecurring == false`) sebagai Selesai (Done) secara atomik:
+  /// menetapkan `isActive = false` dan `allocatedAmount = 0` agar sisa dana terkunci
+  /// langsung kembali ke `Main_Safe_To_Spend` tanpa meninggalkan saldo terkunci yatim.
+  Future<void> markPocketDone(String pocketId) async {
+    await db.transaction(() async {
+      await (db.update(db.pockets)..where((p) => p.id.equals(pocketId))).write(
+        const PocketsCompanion(
+          isActive: Value(false),
+          allocatedAmount: Value(0),
+        ),
+      );
+    });
+  }
+
+  /// Mereset periode pengumpulan pocket wajib berulang (`isRecurring == true`) secara atomik:
+  /// mengembalikan `allocatedAmount = 0` sementara `targetAmount` & `isActive = true` tetap utuh.
+  Future<void> resetPocketPeriod(String pocketId) async {
+    await db.transaction(() async {
+      await (db.update(db.pockets)..where((p) => p.id.equals(pocketId))).write(
+        const PocketsCompanion(
+          allocatedAmount: Value(0),
+          isActive: Value(true),
+        ),
+      );
+    });
+  }
+
   Future<void> deletePocket(String pocketId) async {
     await db.transaction(() async {
       // Hapus daftar peserta piutang terkait terlebih dahulu sebelum menghapus pocket
@@ -504,12 +531,14 @@ class FinanceRepository {
     });
   }
 
-  /// Menyimpan konfigurasi siklus secara atomik (durasi, trigger_mode, fixed_day_of_month)
+  /// Menyimpan konfigurasi siklus secara atomik (durasi, trigger_mode, fixed_day_of_month,
+  /// serta opsional perubahan manual tanggal mulai siklus aktif `newActiveCycleStart`)
   /// dan menyinkronkan active_cycle_start serta active_cycle_end melalui RecalculationEngine.
   Future<void> saveCycleSettings({
     required int cycleDurationDays,
     required String triggerMode,
     int? fixedDayOfMonth,
+    int? newActiveCycleStart,
     int? referenceTimestamp,
   }) async {
     if (cycleDurationDays < 1 || cycleDurationDays > 365) {
@@ -538,6 +567,7 @@ class FinanceRepository {
         newCycleDurationDays: cycleDurationDays,
         newTriggerMode: triggerMode,
         newFixedDayOfMonth: normalizedFixedDay,
+        newActiveCycleStart: newActiveCycleStart,
         referenceTimestamp: nowMs,
       );
 

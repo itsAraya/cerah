@@ -236,6 +236,26 @@ class AppStrings {
         return 'Installments';
       case 'cat_gaji':
         return 'Salary';
+      case 'cat_olahraga':
+        return 'Sports & Hobbies';
+      case 'cat_hiburan':
+        return 'Entertainment';
+      case 'cat_kebutuhan':
+        return 'Daily Needs';
+      case 'cat_tagihan':
+        return 'Bills & Utilities';
+      case 'cat_kesehatan':
+        return 'Health';
+      case 'cat_pendidikan':
+        return 'Education';
+      case 'cat_lainnya':
+        return 'Others';
+      case 'cat_bonus':
+        return 'Bonus & Gifts';
+      case 'cat_piutang_masuk':
+        return 'Receivable Settlement';
+      case 'cat_income_lainnya':
+        return 'Other Income';
       default:
         return fallbackName;
     }
@@ -1038,6 +1058,171 @@ class AppStrings {
       isEn ? 'Action failed: $error' : 'Gagal memproses QRIS: $error';
   String get qrisCustomBadge => isEn ? 'Custom Image' : 'Gambar Kustom';
   String get qrisDefaultBadge => isEn ? 'Default QRIS' : 'QRIS Bawaan';
+
+  // ===========================================================================
+  // CUSTOM CATEGORY CREATION (BAGIAN 3)
+  // ===========================================================================
+  String get addCategoryChipLabel => isEn ? '+ Add' : '+ Tambah';
+  String get addCategoryDialogTitle =>
+      isEn ? 'Add New Category' : 'Tambah Kategori Baru';
+  String get categoryNameLabel => isEn ? 'Category Name' : 'Nama Kategori';
+  String get categoryNameHint =>
+      isEn ? 'e.g. Badminton, Coffee' : 'Contoh: Badminton, Kopi';
+  String get categoryNameRequiredError =>
+      isEn ? 'Category name is required.' : 'Nama kategori wajib diisi.';
+  String get saveCategoryButton =>
+      isEn ? 'Save Category' : 'Simpan Kategori';
+  String categoryCreatedSnackbar(String name) => isEn
+      ? 'Category "$name" added'
+      : 'Kategori "$name" berhasil ditambahkan';
+
+  // ===========================================================================
+  // EDITABLE ACTIVE CYCLE START (BAGIAN 4)
+  // ===========================================================================
+  String get activeCycleStartTitle =>
+      isEn ? 'Active Cycle Start' : 'Mulai Siklus Aktif';
+  String get activeCycleStartSubtitle => isEn
+      ? 'Adjust start date if you forgot to recycle a few days ago'
+      : 'Koreksi tanggal mulai bila lupa recycle beberapa hari lalu';
+  String get cycleStartDateLabel => isEn ? 'Start Date' : 'Tanggal Mulai';
+  String get cycleEndDateLabel => isEn ? 'End Date' : 'Tanggal Berakhir';
+  String cycleLiveStatusPreview(int currentDay, int duration, int remaining) =>
+      isEn
+          ? 'Day $currentDay of $duration • $remaining days left'
+          : 'Hari ke-$currentDay dari $duration • Sisa $remaining hari';
+  String get presetTodayLabel => isEn ? 'Today' : 'Hari ini';
+  String presetDaysAgoLabel(int days) => isEn
+      ? '$days ${days == 1 ? 'day' : 'days'} ago'
+      : '$days hari lalu';
+  String get pickCycleStartDateButton =>
+      isEn ? 'Pick Date' : 'Pilih Tanggal';
+
+  // ===========================================================================
+  // POCKET BILLING PERIOD & DONE VS RESET (BAGIAN 5)
+  // ===========================================================================
+  String get billingPeriodLabel =>
+      isEn ? 'Billing Period' : 'Periode Tagihan';
+  String get billingPeriodEveryPrefix => isEn ? 'Every' : 'Setiap';
+
+  String periodUnitChipLabel(String unit) {
+    switch (unit.toUpperCase()) {
+      case 'DAY':
+        return isEn ? 'Day' : 'Hari';
+      case 'WEEK':
+        return isEn ? 'Week' : 'Minggu';
+      case 'MONTH':
+        return isEn ? 'Month' : 'Bulan';
+      case 'YEAR':
+        return isEn ? 'Year' : 'Tahun';
+      default:
+        return isEn ? 'Month' : 'Bulan';
+    }
+  }
+
+  String pocketCardPeriodBadge({
+    required int value,
+    required String unit,
+    required bool isRecurring,
+  }) {
+    if (!isRecurring) {
+      return isEn ? 'One-time' : 'Sekali pakai';
+    }
+    final safeVal = value < 1 ? 1 : value;
+    switch (unit.toUpperCase()) {
+      case 'DAY':
+        if (safeVal == 1) return isEn ? 'Every 1 d' : 'Tiap 1 hr';
+        return isEn ? 'Every $safeVal d' : 'Tiap $safeVal hr';
+      case 'WEEK':
+        return isEn ? 'Every $safeVal wk' : 'Tiap $safeVal mgg';
+      case 'MONTH':
+        return isEn ? 'Every $safeVal mo' : 'Tiap $safeVal bln';
+      case 'YEAR':
+        return isEn ? 'Every $safeVal yr' : 'Tiap $safeVal thn';
+      default:
+        return isEn ? 'Every $safeVal mo' : 'Tiap $safeVal bln';
+    }
+  }
+
+  String pocketCycleDeductionPreview(int cycleDays, String formattedCut) => isEn
+      ? 'Active $cycleDays-day cycle: deducts $formattedCut / cycle'
+      : 'Siklus aktif $cycleDays hari: potong $formattedCut / siklus';
+
+  String get billNatureLabel => isEn ? 'Bill Nature' : 'Sifat Tagihan';
+  String get billNatureRecurringChip =>
+      isEn ? 'Recurring' : 'Wajib Berulang';
+  String get billNatureRecurringDesc => isEn
+      ? 'Stays active continuously and automatically collects funds from zero after payment or period reset.'
+      : 'Tetap aktif terus dan otomatis kembali mengumpulkan dana dari awal setelah tagihan dibayar atau di-reset.';
+  String get billNatureOneTimeChip =>
+      isEn ? 'One-Time' : 'Sekali Pakai';
+  String get billNatureOneTimeDesc => isEn
+      ? 'Can be marked as Done once the bill is settled.'
+      : 'Bisa ditandai Selesai (Done) setelah tagihan tuntas.';
+
+  String get markPocketDoneButton =>
+      isEn ? 'Mark as Done' : 'Tandai Selesai (Done)';
+  String get markPocketDoneDialogTitle =>
+      isEn ? 'Mark Pocket as Done?' : 'Tandai Pocket Selesai (Done)?';
+  String markPocketDoneDialogBody(
+    String name,
+    int allocatedAmount,
+    String formattedAllocated,
+  ) {
+    if (allocatedAmount > 0) {
+      return isEn
+          ? 'Pocket "$name" will be marked as Done and archived. Remaining locked funds of $formattedAllocated will be released back to your Main Pocket (Safe-to-Spend). If you already paid this bill, record the expense first.'
+          : 'Pocket "$name" akan ditandai Selesai (Done) dan diarsipkan. Sisa dana terkunci sebesar $formattedAllocated akan dilepas kembali ke Main Pocket (Uang Bebas Pakai). Jika tagihan sudah dibayar, catat pengeluarannya terlebih dulu.';
+    }
+    return isEn
+        ? 'Pocket "$name" will be marked as Done and archived from active pockets.'
+        : 'Pocket "$name" akan ditandai Selesai (Done) dan diarsipkan dari daftar pocket aktif.';
+  }
+
+  String pocketMarkedDoneSnackbar(String name) => isEn
+      ? 'Pocket "$name" marked as Done'
+      : 'Pocket "$name" ditandai Selesai (Done)';
+
+  String get resetPocketPeriodButton =>
+      isEn ? 'Reset Current Period' : 'Reset Periode Ini';
+  String get resetPocketPeriodDialogTitle =>
+      isEn ? 'Reset Current Period?' : 'Reset Periode Ini?';
+  String resetPocketPeriodDialogBody(String name, String formattedAllocated) =>
+      isEn
+          ? 'Locked funds ($formattedAllocated) in "$name" will be reset to Rp 0 while keeping the pocket active so the next income cycle collects from the beginning.'
+          : 'Dana terkunci ($formattedAllocated) pada "$name" akan dikembalikan ke Rp 0 sementara pocket tetap aktif agar pemasukan siklus berikutnya memotong ulang dari awal.';
+  String pocketPeriodResetSnackbar(String name) => isEn
+      ? 'Current period for "$name" reset to Rp 0'
+      : 'Periode "$name" berhasil di-reset ke Rp 0';
+
+  // ===========================================================================
+  // XIAOMI DIAGNOSTICS & TEST NOTIFICATION (BAGIAN 1)
+  // ===========================================================================
+  String get listenerStatusTitle =>
+      isEn ? 'Listener Service Status' : 'Status Koneksi Listener';
+  String get listenerConnectedBadge =>
+      isEn ? 'CONNECTED' : 'TERHUBUNG';
+  String get listenerNeedsRebindBadge =>
+      isEn ? 'NEEDS REBIND' : 'PERLU REBIND';
+  String get listenerConnectedDesc => isEn
+      ? 'Background service is bound in RAM and ready to detect whitelisted alerts.'
+      : 'Service latar sudah terhubung di RAM dan siap mendeteksi notifikasi aplikasi keuangan.';
+  String get listenerNeedsRebindDesc => isEn
+      ? 'If Xiaomi MIUI/HyperOS paused the listener, toggle Notification Access off and on again or tap Send Test Notification.'
+      : 'Jika Xiaomi MIUI/HyperOS menahan listener, matikan-nyalakan ulang Akses Notifikasi atau tekan Kirim Notifikasi Tes.';
+  String get sendTestNotificationButton =>
+      isEn ? 'Send Test Notification' : 'Kirim Notifikasi Tes';
+  String get testNotificationSentSnackbar => isEn
+      ? 'Test notification sent! Tap it in the status bar to open Quick-Add.'
+      : 'Notifikasi tes terkirim! Ketuk notifikasi di status bar untuk membuka Quick-Add.';
+  String get testNotificationPermissionMissingSnackbar => isEn
+      ? 'Please allow Local Notifications (Android 13+) first before sending a test notification.'
+      : 'Izinkan Notifikasi Lokal (Android 13+) terlebih dahulu sebelum mengirim notifikasi tes.';
+  String get simPresetJagoEnLabel => isEn
+      ? 'Bank Jago (EN) — Aneka Gorengan'
+      : 'Bank Jago (Inggris) — Aneka Gorengan';
+  String get simPresetJagoEnDesc => isEn
+      ? 'Expense Rp5.000 • English + Hyphen-Wrap Fix'
+      : 'Pengeluaran Rp5.000 • Bahasa Inggris + Hyphen-Wrap Fix';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

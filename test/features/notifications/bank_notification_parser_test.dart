@@ -251,5 +251,63 @@ void main() {
         isNull,
       );
     });
+
+    test(
+      'Kasus Nyata Xiaomi 11T — Bank Jago English + Hyphen Line-Wrap + Call Center Number 1500 746',
+      () {
+        final result = BankNotificationParser.parse(
+          packageName: 'com.jago.digitalBanking',
+          title: 'Jago',
+          body:
+              'You have paid Rp 5.000 to ANEKA GOREN- GAN PUTRA TASI. Need help? Contact Tanya Jago at 1500 746.',
+        );
+
+        expect(result, isNotNull);
+        expect(result!.amount, equals(5000));
+        expect(result.type, equals('EXPENSE'));
+        expect(result.suggestedAccountId, equals('account_bank_jago'));
+        expect(result.merchantOrNote, equals('Aneka Gorengan Putra Tasi'));
+      },
+    );
+
+    test(
+      'Case-insensitive packageName whitelist, English INCOME prepositions (from vs to you), dan preservasi singkatan PT./CV.',
+      () {
+        // 1. Variasi kapitalisasi packageName tetap cocok dengan whitelist
+        final lowerCasePkg = BankNotificationParser.parse(
+          packageName: 'com.jago.digitalbanking',
+          title: 'Jago',
+          body: 'You have paid Rp 18.500 to Kopi Kenangan.',
+        );
+        expect(lowerCasePkg, isNotNull);
+        expect(lowerCasePkg!.amount, equals(18500));
+        expect(lowerCasePkg.type, equals('EXPENSE'));
+        expect(lowerCasePkg.suggestedAccountId, equals('account_bank_jago'));
+        expect(lowerCasePkg.merchantOrNote, equals('Kopi Kenangan'));
+
+        // 2. INCOME bahasa Inggris memprioritaskan "from" sebelum "to you" dan tidak menangkap "you"
+        final englishIncome = BankNotificationParser.parse(
+          packageName: 'com.jago.digitalBanking',
+          title: 'Incoming Transfer',
+          body:
+              'Rp 350.000 was transferred to you from PT. Maju Bersama. Need help? Contact Tanya Jago at 1500 746.',
+        );
+        expect(englishIncome, isNotNull);
+        expect(englishIncome!.amount, equals(350000));
+        expect(englishIncome.type, equals('INCOME'));
+        expect(englishIncome.merchantOrNote, equals('PT. Maju Bersama'));
+
+        // 3. Singkatan CV. pada ALL-CAPS tetap utuh dan di-format rapi
+        final cvMerchant = BankNotificationParser.parse(
+          packageName: 'com.gojek.app',
+          title: 'GoPay Payment',
+          body: 'Payment of Rp 42.000 at CV. SUMBER REJEKI was successful.',
+        );
+        expect(cvMerchant, isNotNull);
+        expect(cvMerchant!.amount, equals(42000));
+        expect(cvMerchant.type, equals('EXPENSE'));
+        expect(cvMerchant.merchantOrNote, equals('CV. Sumber Rejeki'));
+      },
+    );
   });
 }

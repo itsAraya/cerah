@@ -86,6 +86,8 @@ void main() {
 
       expect(await desktopService.isNotificationAccessGranted(), isFalse);
       expect(await desktopService.isPostNotificationGranted(), isFalse);
+      expect(await desktopService.isListenerServiceConnected(), isFalse);
+      expect(await desktopService.sendTestDetectionNotification(), isFalse);
       expect(await desktopService.getInitialDetectedTransaction(), isNull);
       expect(
         await desktopService.getWhitelistedPackages(),
@@ -244,7 +246,18 @@ void main() {
         expect(otpSnackBar.behavior, equals(SnackBarBehavior.floating));
         expect(otpSnackBar.shape, isA<RoundedRectangleBorder>());
 
-        // 2. Uji GoPay -> membuka QuickAddTransactionSheet ter-prefill lalu tutup
+        // 2. Uji Bank Jago English (Xiaomi 11T Hyphen-Wrap) -> prefill Rp5.000 & Aneka Gorengan Putra Tasi
+        await tester.ensureVisible(find.byKey(const Key('sim_preset_jago_en')));
+        await tester.tap(find.byKey(const Key('sim_preset_jago_en')));
+        await tester.pumpAndSettle();
+        expect(find.byType(QuickAddTransactionSheet), findsOneWidget);
+        expect(find.text('5.000'), findsOneWidget);
+        expect(find.text('Aneka Gorengan Putra Tasi'), findsOneWidget);
+        Navigator.of(tester.element(find.byType(QuickAddTransactionSheet)))
+            .pop();
+        await tester.pumpAndSettle();
+
+        // 2B. Uji GoPay -> membuka QuickAddTransactionSheet ter-prefill lalu tutup
         await tester.ensureVisible(find.byKey(const Key('sim_preset_gopay')));
         await tester.tap(find.byKey(const Key('sim_preset_gopay')));
         await tester.pumpAndSettle();
@@ -319,6 +332,10 @@ void main() {
               return true;
             case 'isPostNotificationGranted':
               return false;
+            case 'isListenerServiceConnected':
+              return true;
+            case 'sendTestDetectionNotification':
+              return true;
             case 'requestPostNotificationPermission':
               return true;
             case 'openNotificationAccessSettings':
@@ -350,6 +367,7 @@ void main() {
             ],
             child: MaterialApp(
               theme: AppTheme.lightTheme,
+              locale: const Locale('id'),
               localizationsDelegates: AppStrings.localizationsDelegates,
               supportedLocales: AppStrings.supportedLocales,
               home: const NotificationSettingsScreen(),
@@ -377,6 +395,19 @@ void main() {
         expect(invokedMethods, contains('openNotificationAccessSettings'));
         expect(invokedMethods, contains('requestPostNotificationPermission'));
         expect(invokedMethods, contains('openBatteryOptimizationSettings'));
+
+        // Verifikasi badge status koneksi listener & tombol Kirim Notifikasi Tes
+        expect(
+          find.byKey(const Key('listener_connection_status_badge')),
+          findsOneWidget,
+        );
+        expect(find.text('TERHUBUNG'), findsOneWidget);
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_send_test_notification')),
+        );
+        await tester.tap(find.byKey(const Key('btn_send_test_notification')));
+        await tester.pumpAndSettle();
+        expect(invokedMethods, contains('sendTestDetectionNotification'));
 
         // Toggle salah satu switch whitelist -> sinkron ke MethodChannel & tampilkan floating SnackBar Cerah
         await tester.ensureVisible(

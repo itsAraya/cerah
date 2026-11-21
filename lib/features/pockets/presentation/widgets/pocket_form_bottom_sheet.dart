@@ -51,10 +51,13 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
   late final TextEditingController _targetController;
   late final TextEditingController _allocatedController;
   late final TextEditingController _customSplitController;
+  late final TextEditingController _billingPeriodController;
 
   late String _selectedIcon;
   late String _behaviorType;
   late String _allocationRule;
+  late String _billingPeriodUnit;
+  late bool _isRecurring;
 
   String? _errorMessage;
   bool _isSubmitting = false;
@@ -83,13 +86,19 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               : p.customSplitValue.toString())
           : '',
     );
+    _billingPeriodController = TextEditingController(
+      text: (p?.billingPeriodValue ?? 1).clamp(1, 999).toString(),
+    );
 
     _selectedIcon = p?.icon ?? 'family_restroom';
     _behaviorType = p?.behaviorType ?? 'FIXED_COMMITMENT';
     _allocationRule = p?.allocationRule ?? 'AUTO_BY_CYCLE';
+    _billingPeriodUnit = p?.billingPeriodUnit ?? PocketModel.periodUnitMonth;
+    _isRecurring = p?.isRecurring ?? true;
 
     _targetController.addListener(_onAllocatedChanged);
     _allocatedController.addListener(_onAllocatedChanged);
+    _billingPeriodController.addListener(_onAllocatedChanged);
   }
 
   void _onAllocatedChanged() {
@@ -102,11 +111,18 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
   void dispose() {
     _targetController.removeListener(_onAllocatedChanged);
     _allocatedController.removeListener(_onAllocatedChanged);
+    _billingPeriodController.removeListener(_onAllocatedChanged);
     _nameController.dispose();
     _targetController.dispose();
     _allocatedController.dispose();
     _customSplitController.dispose();
+    _billingPeriodController.dispose();
     super.dispose();
+  }
+
+  int get _parsedBillingPeriodValue {
+    final parsed = int.tryParse(_billingPeriodController.text.trim()) ?? 1;
+    return parsed < 1 ? 1 : parsed;
   }
 
   int _computeProjectedSafeToSpend(int currentSafeToSpend) {
@@ -183,6 +199,11 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
     try {
       final repo = ref.read(financeRepositoryProvider);
+      final billingPeriodVal = isReceivable ? 1 : _parsedBillingPeriodValue;
+      final billingPeriodUnit =
+          isReceivable ? PocketModel.periodUnitMonth : _billingPeriodUnit;
+      final isRecurring = isReceivable ? false : _isRecurring;
+
       if (_isEditMode) {
         final updated = widget.pocket!.copyWith(
           name: name,
@@ -193,6 +214,9 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
           allocationRule: effectiveAllocationRule,
           customSplitValue: customSplitValue,
           isActive: true,
+          billingPeriodValue: billingPeriodVal,
+          billingPeriodUnit: billingPeriodUnit,
+          isRecurring: isRecurring,
         );
         await repo.updatePocket(updated);
       } else {
@@ -206,6 +230,9 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
           allocationRule: effectiveAllocationRule,
           customSplitValue: customSplitValue,
           isActive: true,
+          billingPeriodValue: billingPeriodVal,
+          billingPeriodUnit: billingPeriodUnit,
+          isRecurring: isRecurring,
         );
         await repo.createPocket(created);
       }
@@ -310,6 +337,123 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
       if (!mounted) return;
       setState(() {
         _errorMessage = 'Gagal menghapus pocket: $e';
+        _isSubmitting = false;
+      });
+    }
+  }
+
+  Future<void> _handleMarkDone() async {
+    final pocket = widget.pocket;
+    if (pocket == null) return;
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.markPocketDoneDialogTitle),
+        content: Text(
+          strings.markPocketDoneDialogBody(
+            pocket.name,
+            pocket.allocatedAmount,
+            CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(strings.cancelButton),
+          ),
+          FilledButton(
+            key: const Key('btn_confirm_mark_pocket_done'),
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.positiveIndicator,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(strings.markPocketDoneButton),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await ref.read(financeRepositoryProvider).markPocketDone(pocket.id);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      Navigator.of(context).pop();
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: strings.pocketMarkedDoneSnackbar(pocket.name),
+        tone: CerahSnackBarTone.success,
+        icon: Icons.check_circle_outline_rounded,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Gagal menandai pocket selesai: $e';
+        _isSubmitting = false;
+      });
+    }
+  }
+
+  Future<void> _handleResetPeriod() async {
+    final pocket = widget.pocket;
+    if (pocket == null) return;
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.resetPocketPeriodDialogTitle),
+        content: Text(
+          strings.resetPocketPeriodDialogBody(
+            pocket.name,
+            CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(strings.cancelButton),
+          ),
+          FilledButton(
+            key: const Key('btn_confirm_reset_pocket_period'),
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.primaryAction,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(strings.resetPocketPeriodButton),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await ref.read(financeRepositoryProvider).resetPocketPeriod(pocket.id);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      Navigator.of(context).pop();
+      showCerahSnackBar(
+        context,
+        messenger: messenger,
+        message: strings.pocketPeriodResetSnackbar(pocket.name),
+        tone: CerahSnackBarTone.info,
+        icon: Icons.restart_alt_rounded,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Gagal mereset periode pocket: $e';
         _isSubmitting = false;
       });
     }
@@ -702,8 +846,201 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               ),
             ],
 
-            // Aturan Potongan (allocation_rule)
+            // Periode Tagihan, Sifat Tagihan, & Aturan Potongan (non-DEBT_RECEIVABLE)
             if (!isDebtReceivable) ...[
+              const SizedBox(height: 16),
+              _SectionLabel(strings.billingPeriodLabel, palette: palette),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 82,
+                    child: TextField(
+                      key: const Key('pocket_billing_period_value_field'),
+                      controller: _billingPeriodController,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(3),
+                      ],
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: palette.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                      decoration: InputDecoration(
+                        hintText: '1',
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: const [
+                        PocketModel.periodUnitDay,
+                        PocketModel.periodUnitWeek,
+                        PocketModel.periodUnitMonth,
+                        PocketModel.periodUnitYear,
+                      ].map((unit) {
+                        final isSelected = _billingPeriodUnit == unit;
+                        final onPrimary = palette.isDark
+                            ? const Color(0xFF081E2E)
+                            : Colors.white;
+                        return ChoiceChip(
+                          key: Key('pocket_period_unit_$unit'),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          side: BorderSide.none,
+                          showCheckmark: false,
+                          label: Text(strings.periodUnitChipLabel(unit)),
+                          selected: isSelected,
+                          selectedColor: palette.primaryAction,
+                          backgroundColor: palette.softContainer,
+                          labelStyle: TextStyle(
+                            color: isSelected
+                                ? onPrimary
+                                : palette.softContainerText,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          onSelected: (_) =>
+                              setState(() => _billingPeriodUnit = unit),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ),
+              Builder(
+                builder: (context) {
+                  final cycleAsync = ref.watch(cycleSettingsStreamProvider);
+                  final activeCycleDays =
+                      cycleAsync.valueOrNull?.cycleDurationDays ?? 14;
+                  final engine = ref.watch(recalculationEngineProvider);
+                  final draftTarget =
+                      CurrencyFormatter.parseRupiah(_targetController.text);
+                  var draftSplit = 0;
+                  if (_allocationRule == 'CUSTOM_PERCENTAGE') {
+                    final digits = _customSplitController.text
+                        .replaceAll(RegExp(r'[^0-9]'), '');
+                    draftSplit = int.tryParse(digits) ?? 0;
+                  } else if (_allocationRule == 'FIXED_PER_INCOME') {
+                    draftSplit = CurrencyFormatter.parseRupiah(
+                      _customSplitController.text,
+                    );
+                  }
+                  final draftPocket = PocketModel(
+                    id: 'draft',
+                    name: 'Draft',
+                    icon: _selectedIcon,
+                    behaviorType: _behaviorType,
+                    targetAmount: draftTarget,
+                    allocatedAmount: 0,
+                    allocationRule: _allocationRule,
+                    customSplitValue: draftSplit,
+                    billingPeriodValue: _parsedBillingPeriodValue,
+                    billingPeriodUnit: _billingPeriodUnit,
+                    isRecurring: _isRecurring,
+                  );
+                  final previewCut = engine.calculatePocketRawCut(
+                    draftPocket,
+                    activeCycleDays,
+                  );
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Container(
+                      key: const Key('pocket_cycle_deduction_preview'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.softContainer.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        strings.pocketCycleDeductionPreview(
+                          activeCycleDays,
+                          CurrencyFormatter.formatRupiah(previewCut),
+                        ),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: palette.softContainerText,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              _SectionLabel(strings.billNatureLabel, palette: palette),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    key: const Key('pocket_recurring_true'),
+                    side: BorderSide.none,
+                    showCheckmark: false,
+                    label: Text(strings.billNatureRecurringChip),
+                    selected: _isRecurring,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.softContainer,
+                    labelStyle: TextStyle(
+                      color: _isRecurring
+                          ? (palette.isDark
+                              ? const Color(0xFF081E2E)
+                              : Colors.white)
+                          : palette.softContainerText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    onSelected: (_) => setState(() => _isRecurring = true),
+                  ),
+                  ChoiceChip(
+                    key: const Key('pocket_recurring_false'),
+                    side: BorderSide.none,
+                    showCheckmark: false,
+                    label: Text(strings.billNatureOneTimeChip),
+                    selected: !_isRecurring,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.softContainer,
+                    labelStyle: TextStyle(
+                      color: !_isRecurring
+                          ? (palette.isDark
+                              ? const Color(0xFF081E2E)
+                              : Colors.white)
+                          : palette.softContainerText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    onSelected: (_) => setState(() => _isRecurring = false),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _isRecurring
+                    ? strings.billNatureRecurringDesc
+                    : strings.billNatureOneTimeDesc,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: palette.textSecondary,
+                ),
+              ),
               const SizedBox(height: 16),
               _SectionLabel(strings.autoDeductionRuleLabel, palette: palette),
               const SizedBox(height: 8),
@@ -817,6 +1154,39 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
             // Secondary Actions (Edit Mode Only)
             if (_isEditMode) ...[
+              if (!isDebtReceivable) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: !_isRecurring
+                      ? FilledButton.tonalIcon(
+                          key: const Key('btn_mark_pocket_done'),
+                          onPressed: _isSubmitting ? null : _handleMarkDone,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.positiveBackground,
+                            foregroundColor: palette.positiveIndicator,
+                          ),
+                          icon: const Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 18,
+                          ),
+                          label: Text(strings.markPocketDoneButton),
+                        )
+                      : FilledButton.tonalIcon(
+                          key: const Key('btn_reset_pocket_period'),
+                          onPressed: _isSubmitting ? null : _handleResetPeriod,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.softContainer,
+                            foregroundColor: palette.softContainerText,
+                          ),
+                          icon: const Icon(
+                            Icons.restart_alt_rounded,
+                            size: 18,
+                          ),
+                          label: Text(strings.resetPocketPeriodButton),
+                        ),
+                ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: [

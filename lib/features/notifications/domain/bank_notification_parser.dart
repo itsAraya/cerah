@@ -69,14 +69,16 @@ class BankNotificationParser {
   );
 
   /// Penanda uang masuk (`INCOME`) — dievaluasi lebih dulu sebelum penanda pengeluaran.
+  /// Mendukung Bahasa Indonesia dan Bahasa Inggris.
   static final RegExp _incomeKeywordRegex = RegExp(
-    r'\b(transfer\s+masuk|uang\s+masuk|menerima|diterima|kredit|top\s*up\s+berhasil)\b',
+    r'\b(transfer\s+masuk|uang\s+masuk|menerima|diterima|kredit|top\s*up\s+berhasil|you\s+received|received|credited|incoming\s+transfer|top\s*up\s+successful|transferred\s+to\s+you)\b',
     caseSensitive: false,
   );
 
   /// Penanda uang keluar (`EXPENSE`).
+  /// Mendukung Bahasa Indonesia dan Bahasa Inggris.
   static final RegExp _expenseKeywordRegex = RegExp(
-    r'\b(pembayaran|berhasil\s+bayar|qris|transfer\s+ke|debit|pembelian|terpotong)\b',
+    r'\b(pembayaran|berhasil\s+bayar|qris|transfer\s+ke|debit|pembelian|terpotong|you\s+have\s+paid|paid|payment|spent|transferred|transfer\s+to|sent|debited|purchase|charged)\b',
     caseSensitive: false,
   );
 
@@ -92,16 +94,46 @@ class BankNotificationParser {
     caseSensitive: false,
   );
 
-  /// Pola preposisi untuk mengekstrak nama merchant atau pihak transaksi.
-  static final RegExp _merchantPrepositionRegex = RegExp(
-    r'(?:^|[\s,(])(?:merchant\s*:?|kepada|transfer\s+ke|bayar\s+ke|di|ke|pada|dari)\s+([A-Za-z0-9][^\n.;!?]{1,70})',
+  /// Pola kata terpenggal akibat line-wrap notifikasi Android (misal: `GOREN- GAN` -> `GORENGAN`).
+  static final RegExp _hyphenLineWrapRegex = RegExp(
+    r'([A-Za-z])-\s+([A-Za-z])',
+  );
+
+  /// Pola preposisi khusus pengirim (`INCOME`) yang diprioritaskan lebih dulu (`dari` / `from`).
+  static final RegExp _incomeSourcePrepositionRegex = RegExp(
+    r'(?:^|[\s,(])\b(?:dari|from)\b\s+([A-Za-z0-9][^\n;!?]{1,80})',
     caseSensitive: false,
   );
+
+  /// Pola preposisi untuk mengekstrak nama merchant atau pihak transaksi (ID & EN).
+  /// Menggunakan word-boundary `\b` agar tidak memotong tengah kata seperti `total`/`auto`/`diterima`.
+  static final RegExp _merchantPrepositionRegex = RegExp(
+    r'(?:^|[\s,(])\b(?:merchant\s*:?|kepada|transfer\s+ke|bayar\s+ke|transfer\s+to|paid\s+to|payment\s+to|dari|from|di|ke|pada|to|at|for)\b\s+([A-Za-z0-9][^\n;!?]{1,80})',
+    caseSensitive: false,
+  );
+
+  static const Set<String> _preservedUppercaseAcronyms = {
+    'PT',
+    'PT.',
+    'CV',
+    'CV.',
+    'UD',
+    'UD.',
+    'RM',
+    'RM.',
+    'TBK',
+    'QRIS',
+    'BCA',
+    'BRI',
+    'BNI',
+    'BSI',
+    'BTN',
+  };
 
   /// Mengekstrak informasi transaksi dari [packageName], [title], dan [body] di memori (RAM).
   ///
   /// Mengembalikan `null` apabila:
-  /// - [packageName] tidak ada di [whitelistedPackages] (default [defaultWhitelistedPackages])
+  /// - [packageName] tidak ada di [whitelistedPackages] (default [defaultWhitelistedPackages], case-insensitive)
   /// - Teks mengandung kata kunci OTP / sensitif / promosi
   /// - Nominal Rupiah valid (`> 0` dan `<= 12 digit`) tidak ditemukan
   static BankNotificationResult? parse({
@@ -116,7 +148,11 @@ class BankNotificationParser {
     }
 
     final activeWhitelist = whitelistedPackages ?? defaultWhitelistedPackages;
-    if (!activeWhitelist.contains(normalizedPackage)) {
+    final lowerPkg = normalizedPackage.toLowerCase();
+    final isWhitelisted = activeWhitelist.any(
+      (item) => item.trim().toLowerCase() == lowerPkg,
+    );
+    if (!isWhitelisted) {
       return null;
     }
 
@@ -146,10 +182,11 @@ class BankNotificationParser {
     final type = detectTransactionType(combined);
 
     // 4. Ekstraksi merchant / tujuan (prioritaskan body lalu title)
-    final merchant = _extractMerchant(normalizedBody) ??
-        _extractMerchant(normalizedTitle);
+    final merchant =
+        _extractMerchant(normalizedBody, transactionType: type) ??
+            _extractMerchant(normalizedTitle, transactionType: type);
 
-    // 5. Pemetaan akun berdasarkan packageName
+    // 5. Pemetaan akun berdasarkan packageName (case-insensitive)
     final accountId = mapPackageToAccountId(
       packageName: normalizedPackage,
       combinedText: combined,
@@ -234,13 +271,13 @@ class BankNotificationParser {
     return 'EXPENSE';
   }
 
-  /// Memetakan [packageName] menjadi ID akun di `DatabaseSeeder`.
+  /// Memetakan [packageName] menjadi ID akun di `DatabaseSeeder` (case-insensitive).
   static String? mapPackageToAccountId({
     required String packageName,
     required String combinedText,
   }) {
-    switch (packageName) {
-      case 'com.jago.digitalBanking':
+    switch (packageName.trim().toLowerCase()) {
+      case 'com.jago.digitalbanking':
         return 'account_bank_jago';
       case 'com.gojek.app':
         return 'account_gopay';
@@ -256,16 +293,41 @@ class BankNotificationParser {
     }
   }
 
-  static String? _extractMerchant(String sourceText) {
+  static String? _extractMerchant(
+    String sourceText, {
+    required String transactionType,
+  }) {
     if (sourceText.isEmpty) return null;
 
-    for (final match in _merchantPrepositionRegex.allMatches(sourceText)) {
+    // 1. Gabungkan kata yang terpenggal line-wrap notifikasi Android (misal: GOREN- GAN -> GORENGAN)
+    final unwrapped = sourceText.replaceAllMapped(
+      _hyphenLineWrapRegex,
+      (m) => '${m.group(1)}${m.group(2)}',
+    );
+
+    // 2. Jika transaksi INCOME, prioritaskan preposisi pengirim (`dari` / `from`) lebih dulu
+    if (transactionType == 'INCOME') {
+      final fromIncomeSource = _findFirstValidMerchant(
+        unwrapped,
+        _incomeSourcePrepositionRegex,
+      );
+      if (fromIncomeSource != null) {
+        return fromIncomeSource;
+      }
+    }
+
+    // 3. Evaluasi seluruh preposisi merchant (ID & EN)
+    return _findFirstValidMerchant(unwrapped, _merchantPrepositionRegex);
+  }
+
+  static String? _findFirstValidMerchant(String text, RegExp regex) {
+    for (final match in regex.allMatches(text)) {
       final rawCandidate = match.group(1)?.trim() ?? '';
       if (rawCandidate.isEmpty) continue;
 
-      // Lewati konteks tanggal/waktu/metadata setelah kata "pada" atau "dari"
+      // Lewati konteks tanggal/waktu/metadata atau kata ganti penerima ("you"/"anda")
       if (RegExp(
-        r'^(tanggal|pukul|jam|aplikasi|rekening\s+(?:anda|kamu|utama)|kantong\s+utama|\d{1,2}[/-]\d)',
+        r'^(tanggal|pukul|jam|aplikasi|rekening\s+(?:anda|kamu|utama)|kantong\s+(?:utama|anda|kamu)|your\s+(?:account|pocket|wallet)|you\b|anda\b|kamu\b|\d{1,2}[/-]\d)',
         caseSensitive: false,
       ).hasMatch(rawCandidate)) {
         continue;
@@ -283,22 +345,40 @@ class BankNotificationParser {
   static String? _cleanMerchantCandidate(String raw) {
     var cleaned = raw;
 
-    // Potong sebelum informasi nominal/saldo/alat bayar/penutup kalimat
+    // 1. Potong pada `. ` yang diikuti klausa penutup bank / kalimat bantuan (tanpa memutus singkatan PT. / CV.)
     cleaned = cleaned.replaceFirst(
       RegExp(
-        r'\s+(?:(?:rp|idr)\.?\s*\d|(?:sebesar|senilai|nominal|dengan|menggunakan|melalui|via|untuk|pada\s+tanggal|pada\s+\d|telah|berhasil|sukses|diterima)\b).*$',
+        r'\.\s+(?:need\s+help|contact\s+tanya\s+jago|contact\b|hubungi\b|info\s+lebih\s+lanjut|info\b|sisa\s+saldo|saldo\b|balance\b|no\.?\s*ref\b|ref\b|id\b|terima\s+kasih|thank\s+you).*$',
         caseSensitive: false,
       ),
       '',
     );
 
-    // Potong pada delimiter vertikal / tanda kurung sisa
+    // 2. Potong pada titik akhir kalimat umum `. ` yang BUKAN singkatan badan usaha/gelar (PT., CV., UD., RM., TB., Dr., Jl., No.)
+    cleaned = cleaned.replaceFirst(
+      RegExp(
+        r'(?<!\b(?:pt|cv|ud|rm|tb|pd|dr|ir|hj|jl|no|st|mt|ny|tn|co|inc|ltd))(?<!\b[a-z])\.\s+.*$',
+        caseSensitive: false,
+      ),
+      '',
+    );
+
+    // 3. Potong sebelum klausa penutup bank / informasi nominal / saldo / alat bayar
+    cleaned = cleaned.replaceFirst(
+      RegExp(
+        r'\s+(?:(?:rp|idr)\.?\s*\d|(?:need\s+help|contact\s+tanya\s+jago|contact|hubungi|info\s+lebih\s+lanjut|sisa\s+saldo|saldo\s+akhir|saldo|balance|no\.?\s*ref|ref\s*:|ref\s+id|id\s+transaksi|sebesar|senilai|nominal|dengan|menggunakan|melalui|via|untuk|pada\s+tanggal|pada\s+\d|telah|berhasil|sukses|diterima|using|with|on\s+\d|has\s+been|was\s+successful|successful|successfully)\b).*$',
+        caseSensitive: false,
+      ),
+      '',
+    );
+
+    // 4. Potong pada delimiter vertikal / tanda kurung sisa
     cleaned = cleaned.replaceFirst(RegExp(r'\s*[|\[\]].*$'), '');
 
-    // Bersihkan kata penutup di ujung kalimat
+    // 5. Bersihkan kata penutup di ujung kalimat
     cleaned = cleaned.replaceAll(
       RegExp(
-        r'\s*\b(?:berhasil|telah|sukses|diterima)\b[\s.,!?:;\-]*$',
+        r'\s*\b(?:berhasil|telah|sukses|diterima|successful|successfully|need\s+help|contact|hubungi|saldo|balance|ref|id)\b[\s.,!?:;\-]*$',
         caseSensitive: false,
       ),
       '',
@@ -312,18 +392,38 @@ class BankNotificationParser {
     if (cleaned.length < 2) return null;
     if (!RegExp(r'[a-zA-Z]{2,}').hasMatch(cleaned)) return null;
 
-    // Abaikan kata umum yang bukan nama merchant
+    // Abaikan kata umum atau kata ganti yang bukan nama merchant
     if (RegExp(
-      r'^(aplikasi|akun|saldo|rekening|qris|transaksi|pembayaran)$',
+      r'^(aplikasi|akun|saldo|rekening|qris|transaksi|pembayaran|you|anda|kamu|your\s+account|your\s+pocket|balance|ref|id|contact|tanya\s+jago)$',
       caseSensitive: false,
     ).hasMatch(cleaned)) {
       return null;
     }
+
+    // Normalisasi ALL-CAPS menjadi Title Case rapi (misal: ANEKA GORENGAN PUTRA TASI -> Aneka Gorengan Putra Tasi)
+    cleaned = _formatMerchantTitleCase(cleaned);
 
     if (cleaned.length > 50) {
       cleaned = cleaned.substring(0, 50).trim();
     }
 
     return cleaned;
+  }
+
+  static String _formatMerchantTitleCase(String text) {
+    if (text != text.toUpperCase() || text == text.toLowerCase()) {
+      return text;
+    }
+    return text
+        .split(' ')
+        .map((word) {
+          if (word.isEmpty) return word;
+          final upper = word.toUpperCase();
+          if (_preservedUppercaseAcronyms.contains(upper)) {
+            return upper;
+          }
+          return word[0].toUpperCase() + word.substring(1).toLowerCase();
+        })
+        .join(' ');
   }
 }

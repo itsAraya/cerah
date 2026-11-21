@@ -12,20 +12,65 @@ import '../../../../core/utils/currency_formatter.dart';
 class RecentTransactionsSection extends ConsumerWidget {
   const RecentTransactionsSection({super.key});
 
-  IconData _getCategoryIcon(String categoryId) {
+  IconData _getCategoryIcon(String categoryId, String? iconName) {
     switch (categoryId) {
       case 'cat_makan':
         return Icons.restaurant_rounded;
       case 'cat_transport':
         return Icons.commute_rounded;
       case 'cat_belanja':
+      case 'cat_kebutuhan':
         return Icons.shopping_bag_rounded;
       case 'cat_keluarga':
         return Icons.group_rounded;
       case 'cat_cicilan':
+      case 'cat_tagihan':
         return Icons.receipt_long_rounded;
       case 'cat_gaji':
+      case 'cat_income_lainnya':
         return Icons.payments_rounded;
+      case 'cat_olahraga':
+        return Icons.sports_tennis_rounded;
+      case 'cat_hiburan':
+        return Icons.movie_rounded;
+      case 'cat_kesehatan':
+        return Icons.medical_services_rounded;
+      case 'cat_pendidikan':
+        return Icons.school_rounded;
+      case 'cat_lainnya':
+        return Icons.more_horiz_rounded;
+      case 'cat_bonus':
+        return Icons.card_giftcard_rounded;
+      case 'cat_piutang_masuk':
+        return Icons.handshake_rounded;
+    }
+    switch (iconName) {
+      case 'restaurant':
+        return Icons.restaurant_rounded;
+      case 'commute':
+        return Icons.commute_rounded;
+      case 'shopping_bag':
+        return Icons.shopping_bag_rounded;
+      case 'group':
+        return Icons.group_rounded;
+      case 'receipt_long':
+        return Icons.receipt_long_rounded;
+      case 'payments':
+        return Icons.payments_rounded;
+      case 'sports_tennis':
+        return Icons.sports_tennis_rounded;
+      case 'movie':
+        return Icons.movie_rounded;
+      case 'medical_services':
+        return Icons.medical_services_rounded;
+      case 'school':
+        return Icons.school_rounded;
+      case 'more_horiz':
+        return Icons.more_horiz_rounded;
+      case 'card_giftcard':
+        return Icons.card_giftcard_rounded;
+      case 'handshake':
+        return Icons.handshake_rounded;
       default:
         return Icons.category_rounded;
     }
@@ -38,6 +83,7 @@ class RecentTransactionsSection extends ConsumerWidget {
     final palette = AppPalette.of(context);
     final transactionsAsync = ref.watch(recentTransactionsStreamProvider);
     final accountsAsync = ref.watch(accountsStreamProvider);
+    final categoriesAsync = ref.watch(categoriesStreamProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,6 +142,9 @@ class RecentTransactionsSection extends ConsumerWidget {
             final accountsById = {
               for (final a in accountsAsync.value ?? const []) a.id: a.name,
             };
+            final categoryIconsById = {
+              for (final c in categoriesAsync.value ?? const []) c.id: c.icon,
+            };
 
             return ListView.separated(
               shrinkWrap: true,
@@ -106,9 +155,11 @@ class RecentTransactionsSection extends ConsumerWidget {
                 final tx = txList[index];
                 final accountName =
                     accountsById[tx.accountId] ?? strings.fallbackAccount;
+                final categoryIcon = categoryIconsById[tx.categoryId];
                 return _buildTransactionTile(
                   tx,
                   accountName,
+                  categoryIcon,
                   palette,
                   strings,
                 );
@@ -133,6 +184,7 @@ class RecentTransactionsSection extends ConsumerWidget {
   Widget _buildTransactionTile(
     TransactionModel tx,
     String accountName,
+    String? categoryIconName,
     AppPalette palette,
     AppStrings strings,
   ) {
@@ -177,7 +229,7 @@ class RecentTransactionsSection extends ConsumerWidget {
               borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(
-              _getCategoryIcon(tx.categoryId),
+              _getCategoryIcon(tx.categoryId, categoryIconName),
               size: 20,
               color: isIncome
                   ? palette.positiveIndicator

@@ -165,6 +165,7 @@ class RecalculationEngine {
     required int newCycleDurationDays,
     required String newTriggerMode,
     int? newFixedDayOfMonth,
+    int? newActiveCycleStart,
     required int referenceTimestamp,
   }) {
     final safeDuration = max(1, newCycleDurationDays);
@@ -176,10 +177,12 @@ class RecalculationEngine {
       );
     }
 
-    // Mode EVENT_DRIVEN: pertahankan activeCycleStart (atau gunakan referenceTimestamp jika start di masa depan)
-    // lalu sesuaikan activeCycleEnd = start + (newCycleDurationDays * 86400000).
-    final start = currentSettings.activeCycleStart <= referenceTimestamp
-        ? currentSettings.activeCycleStart
+    // Mode EVENT_DRIVEN: gunakan newActiveCycleStart bila diubah eksplisit oleh user,
+    // atau pertahankan activeCycleStart eksisting (clamp ke referenceTimestamp jika di masa depan),
+    // lalu hitung activeCycleEnd = start + (newCycleDurationDays * 86400000).
+    final candidateStart = newActiveCycleStart ?? currentSettings.activeCycleStart;
+    final start = candidateStart <= referenceTimestamp
+        ? candidateStart
         : referenceTimestamp;
     final end = start + (safeDuration * 86400000);
     return (start: start, end: end);
@@ -222,23 +225,62 @@ class RecalculationEngine {
     return '$percent% ($safeDays/30 target)';
   }
 
-  /// Menghitung nominal potongan mentah (sebelum cap anti-overdeduction) secara murni integer.
+  /// Mengonversi periode tagihan pocket (`DAY`, `WEEK`, `MONTH`, `YEAR`) menjadi jumlah hari murni `int`.
+  int billingPeriodToDays(int value, String unit) {
+    final safeValue = max(1, value);
+    switch (unit.trim().toUpperCase()) {
+      case PocketModel.periodUnitDay:
+        return safeValue;
+      case PocketModel.periodUnitWeek:
+        return safeValue * 7;
+      case PocketModel.periodUnitMonth:
+        return safeValue * 30;
+      case PocketModel.periodUnitYear:
+        return safeValue * 365;
+      default:
+        return safeValue * 30;
+    }
+  }
+
+  /// Menghitung nominal potongan mentah (sebelum cap anti-overdeduction) secara murni integer / BigInt (nol double).
+  int calculatePocketRawCut(PocketModel pocket, int cycleDurationDays) {
+    return _calculateRawCut(pocket, cycleDurationDays);
+  }
+
   int _calculateRawCut(PocketModel pocket, int cycleDurationDays) {
     final safeDays = max(1, cycleDurationDays);
+    if (pocket.targetAmount <= 0 &&
+        pocket.allocationRule != 'FIXED_PER_INCOME') {
+      return 0;
+    }
+
     switch (pocket.allocationRule) {
       case 'AUTO_BY_CYCLE':
-        if (safeDays <= 15) {
-          // Misal siklus 14 hari: 50% target
+        final periodDays = billingPeriodToDays(
+          pocket.billingPeriodValue,
+          pocket.billingPeriodUnit,
+        );
+        if (safeDays >= periodDays) {
+          return pocket.targetAmount;
+        } else if (periodDays == 30 && safeDays >= 14 && safeDays <= 15) {
+          // Siklus 2-mingguan (14-15 hari) terhadap tagihan bulanan (30 hari): persis 50% target (EC-01)
           return pocket.targetAmount ~/ 2;
-        } else if (safeDays >= 28) {
-          // Misal siklus 30 hari: 100% target
+        } else if (periodDays == 30 && safeDays >= 28) {
+          // Siklus bulanan (28-30 hari) terhadap tagihan bulanan (30 hari): 100% target (EC-03)
           return pocket.targetAmount;
         } else {
-          // Siklus fleksibel (misal 23 hari): proporsional pembagian integer
-          return (pocket.targetAmount * safeDays) ~/ 30;
+          // Kasus umum (tahunan 365 hari, multi-bulan, mingguan, harian, atau siklus kustom 23 hari)
+          // Menggunakan BigInt agar aman dari integer overflow pada nominal besar.
+          return (BigInt.from(pocket.targetAmount) *
+                  BigInt.from(safeDays) ~/
+                  BigInt.from(periodDays))
+              .toInt();
         }
       case 'CUSTOM_PERCENTAGE':
-        return (pocket.targetAmount * pocket.customSplitValue) ~/ 100;
+        return (BigInt.from(pocket.targetAmount) *
+                BigInt.from(pocket.customSplitValue) ~/
+                BigInt.from(100))
+            .toInt();
       case 'FIXED_PER_INCOME':
         return pocket.customSplitValue;
       default:
@@ -246,7 +288,8 @@ class RecalculationEngine {
     }
   }
 
-  /// Menyimulasikan potongan kewajiban otomatis untuk pocket aktif (FIXED_COMMITMENT, SINKING_FUND, & DEBT_PAYABLE)
+  /// Menyimulasikan potongan kewajiban otomatis untuk pocket aktif
+  /// (`FIXED_COMMITMENT`, `SINKING_FUND`, `DEBT_PAYABLE`, serta `INSTALLMENT_RESERVE` dengan `targetAmount > 0`)
   /// pada durasi siklus tertentu tanpa memodifikasi state database.
   List<ObligationCutSimulation> simulateObligationCuts({
     required List<PocketModel> pockets,
@@ -258,24 +301,37 @@ class RecalculationEngine {
           p.isActive &&
           (p.behaviorType == 'FIXED_COMMITMENT' ||
               p.behaviorType == 'SINKING_FUND' ||
-              p.behaviorType == behaviorDebtPayable),
+              p.behaviorType == behaviorDebtPayable ||
+              (p.behaviorType == 'INSTALLMENT_RESERVE' && p.targetAmount > 0)),
     );
 
     return eligiblePockets.map((pocket) {
       final rawCut = _calculateRawCut(pocket, safeDays);
       final remainingNeed = max(0, pocket.targetAmount - pocket.allocatedAmount);
       final actualNextCut = min(rawCut, remainingNeed);
+      final periodDays = billingPeriodToDays(
+        pocket.billingPeriodValue,
+        pocket.billingPeriodUnit,
+      );
 
       int? effectivePercent;
       String ratioLabel;
       switch (pocket.allocationRule) {
         case 'AUTO_BY_CYCLE':
-          effectivePercent = calculateAutoCycleRatioPercent(safeDays);
-          ratioLabel = safeDays <= 15
-              ? '50% target'
-              : safeDays >= 28
-                  ? '100% target'
-                  : '$effectivePercent% ($safeDays/30)';
+          if (periodDays == 30) {
+            effectivePercent = calculateAutoCycleRatioPercent(safeDays);
+            ratioLabel = (safeDays >= 14 && safeDays <= 15)
+                ? '50% target'
+                : safeDays >= 28
+                    ? '100% target'
+                    : '$effectivePercent% ($safeDays/30)';
+          } else if (safeDays >= periodDays) {
+            effectivePercent = 100;
+            ratioLabel = '100% target';
+          } else {
+            effectivePercent = (safeDays * 100) ~/ periodDays;
+            ratioLabel = '$effectivePercent% ($safeDays/$periodDays)';
+          }
           break;
         case 'CUSTOM_PERCENTAGE':
           effectivePercent = pocket.customSplitValue;

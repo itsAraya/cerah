@@ -299,6 +299,55 @@ Kartu Debit Rp 29.450
     );
 
     test(
+      '10B. Kasus Nyata #4 — Bukti Transfer ShopeePay 2-Baris & Logo Bank BCA: memilih Rp11.500 (mengabaikan banner 100RB) dan menggabungkan merchant Yoggy Efani Yancandra (BUKAN Bca)',
+      () {
+        const shopeePayTwoLineText = '''
+Rp 11.500
+Aplikasi ShopeePay | Kirim Uang | Dapat Koin s.d. 100RB
+Transaction Status: Sent to Bank / Received by Recipient
+Transfer Details
+Transfer From       ARYA *******
+Transfer To         [logo BCA] YOGGY EFANI
+                    YANCANDRA
+                    BCA: 2670416910
+Transaction Time    22 Nov 2026, 00:05
+Total Amount To Pay Rp11.500
+''';
+
+        final result = ReceiptOcrParser.parse(shopeePayTwoLineText);
+
+        expect(result.amount, equals(11500));
+        expect(result.merchantOrNote, equals('Yoggy Efani Yancandra'));
+        expect(result.merchantOrNote!.toLowerCase(), isNot(equals('bca')));
+        expect(result.detectedPaymentSource, equals('ShopeePay'));
+
+        // Variasi OCR ketika logo BCA terbaca di baris sendiri di bawah/samping Transfer To,
+        // diikuti 2 baris nama penerima (nameLineIdx + 1)
+        const shopeePaySeparateBankLineText = '''
+Rp 11.500
+Aplikasi ShopeePay | Kirim Uang | Dapat Koin s.d. 100RB
+Transaction Status: Sent to Bank / Received by Recipient
+Transfer Details
+Transfer From       ARYA *******
+Transfer To         BCA
+YOGGY EFANI
+YANCANDRA
+BCA: 2670416910
+Transaction Time    22 Nov 2026, 00:05
+Total Amount To Pay Rp11.500
+''';
+
+        final resultSeparate =
+            ReceiptOcrParser.parse(shopeePaySeparateBankLineText);
+        expect(resultSeparate.amount, equals(11500));
+        expect(
+          resultSeparate.merchantOrNote,
+          equals('Yoggy Efani Yancandra'),
+        );
+      },
+    );
+
+    test(
       '11. Spatial Row-Aware Reconstruction menggabungkan kolom kiri & kanan 2-kolom berdasarkan boundingBox ke 1 baris visual utuh',
       () {
         // Simulasi output ML Kit yang memecah kolom kiri & kolom kanan ke blok terpisah

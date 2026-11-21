@@ -6,6 +6,11 @@ class PocketModel {
   static const String behaviorDebtPayable = 'DEBT_PAYABLE';
   static const String behaviorDebtReceivable = 'DEBT_RECEIVABLE';
 
+  static const String periodUnitDay = 'DAY';
+  static const String periodUnitWeek = 'WEEK';
+  static const String periodUnitMonth = 'MONTH';
+  static const String periodUnitYear = 'YEAR';
+
   final String id;
   final String name;
   final String icon;
@@ -15,6 +20,9 @@ class PocketModel {
   final String allocationRule; // 'AUTO_BY_CYCLE' | 'CUSTOM_PERCENTAGE' | 'FIXED_PER_INCOME'
   final int customSplitValue;
   final bool isActive;
+  final int billingPeriodValue;
+  final String billingPeriodUnit; // 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
+  final bool isRecurring;
 
   const PocketModel({
     required this.id,
@@ -26,6 +34,9 @@ class PocketModel {
     this.allocationRule = 'AUTO_BY_CYCLE',
     this.customSplitValue = 0,
     this.isActive = true,
+    this.billingPeriodValue = 1,
+    this.billingPeriodUnit = periodUnitMonth,
+    this.isRecurring = true,
   });
 
   PocketModel copyWith({
@@ -38,6 +49,9 @@ class PocketModel {
     String? allocationRule,
     int? customSplitValue,
     bool? isActive,
+    int? billingPeriodValue,
+    String? billingPeriodUnit,
+    bool? isRecurring,
   }) {
     return PocketModel(
       id: id ?? this.id,
@@ -49,6 +63,9 @@ class PocketModel {
       allocationRule: allocationRule ?? this.allocationRule,
       customSplitValue: customSplitValue ?? this.customSplitValue,
       isActive: isActive ?? this.isActive,
+      billingPeriodValue: billingPeriodValue ?? this.billingPeriodValue,
+      billingPeriodUnit: billingPeriodUnit ?? this.billingPeriodUnit,
+      isRecurring: isRecurring ?? this.isRecurring,
     );
   }
 
@@ -65,7 +82,10 @@ class PocketModel {
           allocatedAmount == other.allocatedAmount &&
           allocationRule == other.allocationRule &&
           customSplitValue == other.customSplitValue &&
-          isActive == other.isActive;
+          isActive == other.isActive &&
+          billingPeriodValue == other.billingPeriodValue &&
+          billingPeriodUnit == other.billingPeriodUnit &&
+          isRecurring == other.isRecurring;
 
   @override
   int get hashCode =>
@@ -77,5 +97,8 @@ class PocketModel {
       allocatedAmount.hashCode ^
       allocationRule.hashCode ^
       customSplitValue.hashCode ^
-      isActive.hashCode;
+      isActive.hashCode ^
+      billingPeriodValue.hashCode ^
+      billingPeriodUnit.hashCode ^
+      isRecurring.hashCode;
 }

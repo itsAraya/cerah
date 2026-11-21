@@ -322,6 +322,152 @@ class _QuickAddTransactionSheetState
     return '${pocket.name} (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})';
   }
 
+  static const List<(String, IconData)> _customCategoryIconOptions = [
+    ('sports_tennis', Icons.sports_tennis_rounded),
+    ('movie', Icons.movie_rounded),
+    ('shopping_bag', Icons.shopping_bag_rounded),
+    ('receipt_long', Icons.receipt_long_rounded),
+    ('medical_services', Icons.medical_services_rounded),
+    ('school', Icons.school_rounded),
+    ('restaurant', Icons.restaurant_rounded),
+    ('commute', Icons.commute_rounded),
+    ('group', Icons.group_rounded),
+    ('card_giftcard', Icons.card_giftcard_rounded),
+    ('handshake', Icons.handshake_rounded),
+    ('payments', Icons.payments_rounded),
+    ('more_horiz', Icons.more_horiz_rounded),
+  ];
+
+  Future<void> _showAddCustomCategoryDialog() async {
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+    final activeType = _selectedType == 'INCOME' ? 'INCOME' : 'EXPENSE';
+    var draftIcon =
+        activeType == 'INCOME' ? 'card_giftcard' : 'sports_tennis';
+    var draftName = '';
+    String? dialogError;
+
+    final createdCategory = await showDialog<CategoryModel>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final onPrimary =
+                palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+            return AlertDialog(
+              backgroundColor: palette.surfaceCard,
+              title: Text(
+                strings.addCategoryDialogTitle,
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: palette.textPrimary,
+                ),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      key: const Key('input_custom_category_name'),
+                      autofocus: true,
+                      textCapitalization: TextCapitalization.words,
+                      style: TextStyle(color: palette.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: strings.categoryNameLabel,
+                        hintText: strings.categoryNameHint,
+                        errorText: dialogError,
+                      ),
+                      onChanged: (val) {
+                        draftName = val;
+                        if (dialogError != null) {
+                          setDialogState(() => dialogError = null);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      strings.chooseIconLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _customCategoryIconOptions.map((opt) {
+                        final (iconKey, iconData) = opt;
+                        final isSelected = draftIcon == iconKey;
+                        return ChoiceChip(
+                          key: Key('custom_cat_icon_$iconKey'),
+                          side: BorderSide.none,
+                          showCheckmark: false,
+                          selected: isSelected,
+                          selectedColor: palette.primaryAction,
+                          backgroundColor: palette.softContainer,
+                          label: Icon(
+                            iconData,
+                            size: 18,
+                            color: isSelected
+                                ? onPrimary
+                                : palette.softContainerText,
+                          ),
+                          onSelected: (_) =>
+                              setDialogState(() => draftIcon = iconKey),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: Text(strings.cancelButton),
+                ),
+                FilledButton(
+                  key: const Key('btn_save_custom_category'),
+                  onPressed: () {
+                    final trimmed = draftName.trim();
+                    if (trimmed.isEmpty) {
+                      setDialogState(
+                        () => dialogError = strings.categoryNameRequiredError,
+                      );
+                      return;
+                    }
+                    final model = CategoryModel(
+                      id: 'cat_custom_${_uuid.v4()}',
+                      name: trimmed,
+                      type: activeType,
+                      icon: draftIcon,
+                    );
+                    Navigator.of(dialogContext).pop(model);
+                  },
+                  child: Text(strings.saveCategoryButton),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (createdCategory == null || !mounted) return;
+    await ref.read(financeRepositoryProvider).createCategory(createdCategory);
+    if (!mounted) return;
+    setState(() {
+      _selectedCategoryId = createdCategory.id;
+    });
+    showCerahSnackBar(
+      context,
+      message: strings.categoryCreatedSnackbar(createdCategory.name),
+    );
+  }
+
   Future<void> _handleSubmit({
     required List<AccountModel> accounts,
     required List<CategoryModel> categories,
@@ -737,33 +883,54 @@ class _QuickAddTransactionSheetState
               _QuickAddLabel(strings.categoryLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: filteredCategories.map((cat) {
-                  final isSelected = _selectedCategoryId == cat.id;
-                  final onPrimary =
-                      palette.isDark ? const Color(0xFF081E2E) : Colors.white;
-                  return ChoiceChip(
-                    key: Key('chip_category_${cat.id}'),
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ...filteredCategories.map((cat) {
+                    final isSelected = _selectedCategoryId == cat.id;
+                    final onPrimary =
+                        palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+                    return ChoiceChip(
+                      key: Key('chip_category_${cat.id}'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide.none,
+                      label: Text(
+                        strings.categoryDisplayName(cat.id, cat.name),
+                      ),
+                      selected: isSelected,
+                      selectedColor: palette.primaryAction,
+                      backgroundColor: palette.softContainer,
+                      labelStyle: TextStyle(
+                        color: isSelected
+                            ? onPrimary
+                            : palette.softContainerText,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      showCheckmark: false,
+                      onSelected: (_) =>
+                          setState(() => _selectedCategoryId = cat.id),
+                    );
+                  }),
+                  ActionChip(
+                    key: const Key('chip_add_custom_category'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide.none,
+                    backgroundColor:
+                        palette.softContainer.withValues(alpha: 0.7),
                     label: Text(
-                      strings.categoryDisplayName(cat.id, cat.name),
+                      strings.addCategoryChipLabel,
+                      style: TextStyle(
+                        color: palette.primaryAction,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                    selected: isSelected,
-                    selectedColor: palette.primaryAction,
-                    backgroundColor: palette.softContainer,
-                    labelStyle: TextStyle(
-                      color: isSelected
-                          ? onPrimary
-                          : palette.softContainerText,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    showCheckmark: false,
-                    onSelected: (_) =>
-                        setState(() => _selectedCategoryId = cat.id),
-                  );
-                }).toList(),
+                    onPressed: _showAddCustomCategoryDialog,
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
             ],

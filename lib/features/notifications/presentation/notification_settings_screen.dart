@@ -25,6 +25,7 @@ class _NotificationSettingsScreenState
   bool _isLoadingAndroidState = true;
   bool _isNotificationAccessGranted = false;
   bool _isPostNotificationGranted = false;
+  bool _isListenerServiceConnected = false;
   Set<String> _whitelistedPackages =
       Set<String>.from(BankNotificationParser.defaultWhitelistedPackages);
   String? _lastRejectedSimulationMessage;
@@ -60,12 +61,14 @@ class _NotificationSettingsScreenState
 
     final accessGranted = await service.isNotificationAccessGranted();
     final postGranted = await service.isPostNotificationGranted();
+    final serviceConnected = await service.isListenerServiceConnected();
     final packages = await service.getWhitelistedPackages();
 
     if (!mounted) return;
     setState(() {
       _isNotificationAccessGranted = accessGranted;
       _isPostNotificationGranted = postGranted;
+      _isListenerServiceConnected = serviceConnected;
       _whitelistedPackages = packages.toSet();
       _isLoadingAndroidState = false;
     });
@@ -98,6 +101,32 @@ class _NotificationSettingsScreenState
     final granted = await service.requestPostNotificationPermission();
     if (!mounted) return;
     setState(() => _isPostNotificationGranted = granted);
+  }
+
+  Future<void> _handleSendTestNotification() async {
+    final service = ref.read(notificationListenerServiceProvider);
+    final sent = await service.sendTestDetectionNotification();
+    final connected = await service.isListenerServiceConnected();
+    if (!mounted) return;
+    setState(() => _isListenerServiceConnected = connected);
+
+    final strings = AppStrings.of(context);
+    if (sent) {
+      showCerahSnackBar(
+        context,
+        message: strings.testNotificationSentSnackbar,
+        tone: CerahSnackBarTone.success,
+        icon: Icons.notifications_active_rounded,
+      );
+    } else {
+      showCerahSnackBar(
+        context,
+        message: strings.testNotificationPermissionMissingSnackbar,
+        tone: CerahSnackBarTone.error,
+        icon: Icons.warning_amber_rounded,
+        duration: const Duration(seconds: 3),
+      );
+    }
   }
 
   Future<void> _runDesktopSimulation({
@@ -392,6 +421,22 @@ class _NotificationSettingsScreenState
           ],
           const SizedBox(height: 14),
           _SimulationPresetTile(
+            key: const Key('sim_preset_jago_en'),
+            icon: Icons.translate_rounded,
+            title: strings.simPresetJagoEnLabel,
+            subtitle: strings.simPresetJagoEnDesc,
+            badgeText: strings.simTestBadge,
+            isRejectionTest: false,
+            palette: palette,
+            onTap: () => _runDesktopSimulation(
+              packageName: 'com.jago.digitalBanking',
+              title: 'Jago',
+              body:
+                  'You have paid Rp 5.000 to ANEKA GOREN- GAN PUTRA TASI. Need help? Contact Tanya Jago at 1500 746.',
+            ),
+          ),
+          const SizedBox(height: 10),
+          _SimulationPresetTile(
             key: const Key('sim_preset_jago_qris'),
             icon: Icons.qr_code_2_rounded,
             title: strings.simPresetJagoLabel,
@@ -519,6 +564,86 @@ class _NotificationSettingsScreenState
               actionKey: const Key('btn_request_post_notifications'),
               palette: palette,
               onPressed: _handleRequestPostNotification,
+            ),
+            const SizedBox(height: 12),
+            Container(
+              key: const Key('listener_diagnostic_card'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.backgroundCanvas,
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          strings.listenerStatusTitle,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        key: const Key('listener_connection_status_badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _isListenerServiceConnected
+                              ? palette.positiveBackground
+                              : palette.warningBackground,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          _isListenerServiceConnected
+                              ? strings.listenerConnectedBadge
+                              : strings.listenerNeedsRebindBadge,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: _isListenerServiceConnected
+                                ? palette.positiveIndicator
+                                : palette.warningText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _isListenerServiceConnected
+                        ? strings.listenerConnectedDesc
+                        : strings.listenerNeedsRebindDesc,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    key: const Key('btn_send_test_notification'),
+                    onPressed: _handleSendTestNotification,
+                    icon: const Icon(
+                      Icons.notifications_active_outlined,
+                      size: 18,
+                    ),
+                    label: Text(strings.sendTestNotificationButton),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: palette.softContainer,
+                      foregroundColor: palette.softContainerText,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             Container(

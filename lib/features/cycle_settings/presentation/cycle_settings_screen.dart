@@ -29,6 +29,9 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
   int _lastValidDurationDays = 14;
   String _draftTriggerMode = 'EVENT_DRIVEN';
   int _draftFixedDay = 25;
+  int? _draftActiveCycleStart;
+  bool _hasEditedActiveCycleStart = false;
+  int? _selectedDaysAgoPreset;
 
   @override
   void dispose() {
@@ -43,6 +46,85 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     _durationController.text = _lastValidDurationDays.toString();
     _draftTriggerMode = settings.triggerMode;
     _draftFixedDay = (settings.fixedDayOfMonth ?? 25).clamp(1, 31);
+    _draftActiveCycleStart = settings.activeCycleStart;
+    _hasEditedActiveCycleStart = false;
+    _selectedDaysAgoPreset = null;
+  }
+
+  void _selectCycleStartDaysAgo(int daysAgo, int nowTimestamp) {
+    setState(() {
+      _selectedDaysAgoPreset = daysAgo;
+      _draftActiveCycleStart = nowTimestamp - (daysAgo * 86400000);
+      _hasEditedActiveCycleStart = true;
+    });
+  }
+
+  Future<void> _pickCustomCycleStartDate(
+    int currentStartMs,
+    int nowTimestamp,
+  ) async {
+    final nowDate = DateTime.fromMillisecondsSinceEpoch(nowTimestamp);
+    final lastDate = DateTime(nowDate.year, nowDate.month, nowDate.day);
+    final firstDate = lastDate.subtract(const Duration(days: 365));
+    final rawInitial = DateTime.fromMillisecondsSinceEpoch(currentStartMs);
+    var initialDate =
+        DateTime(rawInitial.year, rawInitial.month, rawInitial.day);
+    if (initialDate.isAfter(lastDate)) {
+      initialDate = lastDate;
+    } else if (initialDate.isBefore(firstDate)) {
+      initialDate = firstDate;
+    }
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      _selectedDaysAgoPreset = null;
+      _draftActiveCycleStart =
+          DateTime(picked.year, picked.month, picked.day).millisecondsSinceEpoch;
+      _hasEditedActiveCycleStart = true;
+    });
+  }
+
+  String _formatShortDate(int timestampMs, {required bool isEn}) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(timestampMs);
+    const idMonths = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    const enMonths = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final monthLabel =
+        isEn ? enMonths[dt.month - 1] : idMonths[dt.month - 1];
+    final dayStr = dt.day.toString().padLeft(2, '0');
+    return '$dayStr $monthLabel ${dt.year}';
   }
 
   int? get _parsedDuration {
@@ -91,6 +173,10 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
         triggerMode: _draftTriggerMode,
         fixedDayOfMonth:
             _draftTriggerMode == 'FIXED_DATE' ? _draftFixedDay : null,
+        newActiveCycleStart: (_draftTriggerMode == 'EVENT_DRIVEN' &&
+                _hasEditedActiveCycleStart)
+            ? _draftActiveCycleStart
+            : null,
         referenceTimestamp: now,
       );
 
@@ -204,6 +290,16 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                   palette: palette,
                   strings: strings,
                 ),
+                if (_draftTriggerMode == 'EVENT_DRIVEN') ...[
+                  const SizedBox(height: 20),
+                  _buildActiveCycleStartSection(
+                    settings: settings,
+                    effectiveDuration: effectiveDuration,
+                    engine: engine,
+                    palette: palette,
+                    strings: strings,
+                  ),
+                ],
                 const SizedBox(height: 20),
                 _buildTriggerModeSection(
                   palette: palette,
@@ -744,6 +840,238 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveCycleStartSection({
+    required CycleSettingsModel settings,
+    required int effectiveDuration,
+    required dynamic engine,
+    required AppPalette palette,
+    required AppStrings strings,
+  }) {
+    final nowMs = ref.watch(currentTimeProvider);
+    final effectiveStartMs =
+        _hasEditedActiveCycleStart && _draftActiveCycleStart != null
+            ? _draftActiveCycleStart!
+            : settings.activeCycleStart;
+    final effectiveEndMs = effectiveStartMs + (effectiveDuration * 86400000);
+    final remainingDays = ref.read(recalculationEngineProvider).calculateRemainingDays(
+          activeCycleEnd: effectiveEndMs,
+          nowTimestamp: nowMs,
+        );
+    final elapsedMs = nowMs - effectiveStartMs;
+    final elapsedDays = elapsedMs <= 0 ? 1 : (elapsedMs ~/ 86400000) + 1;
+    final currentDay = elapsedDays.clamp(1, effectiveDuration);
+    final onPrimary = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+
+    return Container(
+      key: const Key('active_cycle_start_section'),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: palette.surfaceCard,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: palette.surfaceBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.softContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.history_toggle_off_rounded,
+                  color: palette.softContainerText,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.activeCycleStartTitle,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.activeCycleStartSubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: palette.backgroundCanvas,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.surfaceBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            strings.cycleStartDateLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _formatShortDate(
+                              effectiveStartMs,
+                              isEn: strings.isEn,
+                            ),
+                            key: const Key('active_cycle_start_date_text'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            strings.cycleEndDateLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _formatShortDate(
+                              effectiveEndMs,
+                              isEn: strings.isEn,
+                            ),
+                            key: const Key('active_cycle_end_date_text'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.softContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    strings.cycleLiveStatusPreview(
+                      currentDay,
+                      effectiveDuration,
+                      remainingDays,
+                    ),
+                    key: const Key('active_cycle_live_status_preview'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: palette.softContainerText,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final daysAgo in [0, 1, 2, 3])
+                ChoiceChip(
+                  key: Key('cycle_start_preset_$daysAgo'),
+                  side: BorderSide.none,
+                  showCheckmark: false,
+                  label: Text(
+                    daysAgo == 0
+                        ? strings.presetTodayLabel
+                        : strings.presetDaysAgoLabel(daysAgo),
+                  ),
+                  selected: _selectedDaysAgoPreset == daysAgo,
+                  selectedColor: palette.primaryAction,
+                  backgroundColor: palette.softContainer,
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _selectedDaysAgoPreset == daysAgo
+                        ? onPrimary
+                        : palette.softContainerText,
+                  ),
+                  onSelected: (_) => _selectCycleStartDaysAgo(daysAgo, nowMs),
+                ),
+              ActionChip(
+                key: const Key('btn_pick_cycle_start_date'),
+                side: BorderSide.none,
+                avatar: Icon(
+                  Icons.date_range_rounded,
+                  size: 16,
+                  color: palette.primaryAction,
+                ),
+                backgroundColor: palette.softContainer.withValues(alpha: 0.7),
+                label: Text(
+                  strings.pickCycleStartDateButton,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: palette.primaryAction,
+                  ),
+                ),
+                onPressed: () =>
+                    _pickCustomCycleStartDate(effectiveStartMs, nowMs),
+              ),
+            ],
           ),
         ],
       ),

@@ -257,5 +257,105 @@ void main() {
         throwsA(anything),
       );
     });
+
+    test(
+      'Safe migration v2 -> v3 preserves existing pockets and populates default billingPeriodValue=1, billingPeriodUnit=MONTH, isRecurring=true',
+      () async {
+        await db.close();
+        final migratedV2ToV3Db = AppDatabase.forTesting(
+          NativeDatabase.memory(
+            setup: (rawDb) {
+              // Simulasi database SQLite versi 2 (sebelum penambahan 3 kolom periode tagihan di v3)
+              rawDb.execute('''
+                CREATE TABLE cycle_settings (
+                  id INTEGER NOT NULL PRIMARY KEY,
+                  cycle_duration_days INTEGER NOT NULL DEFAULT 14,
+                  trigger_mode TEXT NOT NULL DEFAULT 'EVENT_DRIVEN',
+                  fixed_day_of_month INTEGER NULL,
+                  active_cycle_start INTEGER NOT NULL,
+                  active_cycle_end INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE accounts (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  type TEXT NOT NULL,
+                  balance INTEGER NOT NULL DEFAULT 0,
+                  is_default_payment INTEGER NOT NULL DEFAULT 0
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE pockets (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  icon TEXT NOT NULL,
+                  behavior_type TEXT NOT NULL,
+                  target_amount INTEGER NOT NULL DEFAULT 0,
+                  allocated_amount INTEGER NOT NULL DEFAULT 0,
+                  allocation_rule TEXT NOT NULL DEFAULT 'AUTO_BY_CYCLE',
+                  custom_split_value INTEGER NOT NULL DEFAULT 0,
+                  is_active INTEGER NOT NULL DEFAULT 1
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE categories (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  type TEXT NOT NULL,
+                  icon TEXT NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE transactions (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  type TEXT NOT NULL,
+                  amount INTEGER NOT NULL,
+                  account_id TEXT NOT NULL REFERENCES accounts (id),
+                  pocket_id TEXT NULL REFERENCES pockets (id),
+                  category_id TEXT NOT NULL REFERENCES categories (id),
+                  merchant_or_note TEXT NULL,
+                  is_primary_income INTEGER NOT NULL DEFAULT 0,
+                  timestamp INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE receivable_participants (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  pocket_id TEXT NOT NULL REFERENCES pockets (id),
+                  name TEXT NOT NULL,
+                  share_amount INTEGER NOT NULL,
+                  paid_amount INTEGER NOT NULL DEFAULT 0,
+                  is_me INTEGER NOT NULL DEFAULT 0,
+                  item_summary TEXT NULL,
+                  created_at INTEGER NOT NULL
+                );
+              ''');
+
+              // Masukkan pocket eksisting user di v2
+              rawDb.execute('''
+                INSERT INTO pockets (id, name, icon, behavior_type, target_amount, allocated_amount, allocation_rule, custom_split_value, is_active)
+                VALUES ('pocket_kakak_v2', 'Kirim Kakak', 'family_restroom', 'FIXED_COMMITMENT', 200000, 100000, 'AUTO_BY_CYCLE', 0, 1);
+              ''');
+              rawDb.execute('PRAGMA user_version = 2;');
+            },
+          ),
+        );
+
+        addTearDown(() async => migratedV2ToV3Db.close());
+
+        // Buka database v3 -> onUpgrade(2 -> 3) menambahkan 3 kolom pada pockets secara non-destruktif
+        final pockets = await migratedV2ToV3Db.select(migratedV2ToV3Db.pockets).get();
+        expect(pockets.length, equals(1));
+        final kakak = pockets.first;
+        expect(kakak.id, equals('pocket_kakak_v2'));
+        expect(kakak.name, equals('Kirim Kakak'));
+        expect(kakak.targetAmount, equals(200000));
+        expect(kakak.allocatedAmount, equals(100000));
+        expect(kakak.billingPeriodValue, equals(1));
+        expect(kakak.billingPeriodUnit, equals('MONTH'));
+        expect(kakak.isRecurring, isTrue);
+      },
+    );
   });
 }

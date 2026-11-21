@@ -44,6 +44,9 @@ extension PocketMapper on Pocket {
       allocationRule: allocationRule,
       customSplitValue: customSplitValue,
       isActive: isActive,
+      billingPeriodValue: billingPeriodValue,
+      billingPeriodUnit: billingPeriodUnit,
+      isRecurring: isRecurring,
     );
   }
 }
@@ -60,6 +63,9 @@ extension PocketModelMapper on PocketModel {
       allocationRule: Value(allocationRule),
       customSplitValue: Value(customSplitValue),
       isActive: Value(isActive),
+      billingPeriodValue: Value(billingPeriodValue),
+      billingPeriodUnit: Value(billingPeriodUnit),
+      isRecurring: Value(isRecurring),
     );
   }
 }

@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -98,6 +99,19 @@ class MainActivity : FlutterActivity() {
                     val payload = pendingDetectedTransaction
                     pendingDetectedTransaction = null
                     result.success(payload)
+                }
+                "isListenerServiceConnected" -> {
+                    val connected = CerahNotificationListener.isServiceConnected()
+                    if (!connected && isNotificationAccessGranted()) {
+                        tryRequestListenerRebind()
+                    }
+                    result.success(connected)
+                }
+                "sendTestDetectionNotification" -> {
+                    val sent = CerahNotificationListener.sendTestDetectionNotification(
+                        applicationContext,
+                    )
+                    result.success(sent)
                 }
                 else -> result.notImplemented()
             }
@@ -315,6 +329,20 @@ class MainActivity : FlutterActivity() {
         return enabledListeners.split(':').any { entry ->
             val trimmed = entry.trim()
             trimmed == fullName || trimmed == shortName
+        }
+    }
+
+    private fun tryRequestListenerRebind() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                NotificationListenerService.requestRebind(
+                    ComponentName(this, CerahNotificationListener::class.java),
+                )
+            } catch (_: SecurityException) {
+                // Abaikan tanpa logging
+            } catch (_: Exception) {
+                // Abaikan tanpa logging
+            }
         }
     }
 

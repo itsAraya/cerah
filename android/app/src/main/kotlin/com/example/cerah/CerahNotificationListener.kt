@@ -14,6 +14,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 class CerahNotificationListener : NotificationListenerService() {
 
@@ -32,7 +33,7 @@ class CerahNotificationListener : NotificationListenerService() {
             "id.flip",
         )
 
-        const val CHANNEL_ID = "cerah_tx_detection"
+        const val CHANNEL_ID = "cerah_tx_detection_v2"
         const val ACTION_DETECTED_TX = "com.cerah.app.ACTION_CERAH_DETECTED_TX"
 
         const val EXTRA_AMOUNT = "cerah_tx_amount"
@@ -43,18 +44,135 @@ class CerahNotificationListener : NotificationListenerService() {
         private const val MAX_RUPIAH_AMOUNT = 999_999_999_999L
         private const val DEDUP_WINDOW_MS = 10_000L
 
+        private val listenerConnected = AtomicBoolean(false)
+
+        fun isServiceConnected(): Boolean = listenerConnected.get()
+
+        /**
+         * Mengirim 1 notifikasi lokal uji statis ke channel `cerah_tx_detection_v2`
+         * dengan melewati cache deduplikasi 10 detik untuk memverifikasi izin & tap-to-open.
+         */
+        fun sendTestDetectionNotification(context: Context): Boolean {
+            return postLocalActionNotification(
+                context = context,
+                amount = 5000L,
+                merchant = "Aneka Gorengan Putra Tasi",
+                accountId = "account_bank_jago",
+                type = "EXPENSE",
+            )
+        }
+
+        internal fun postLocalActionNotification(
+            context: Context,
+            amount: Long,
+            merchant: String?,
+            accountId: String?,
+            type: String,
+        ): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    return false
+                }
+            }
+
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return false
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Deteksi Transaksi Otomatis",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "Notifikasi lokal cepat saat transaksi bank/e-wallet terdeteksi di RAM."
+                }
+                manager.createNotificationChannel(channel)
+            }
+
+            val notificationId = ((System.currentTimeMillis() and 0x7FFFFFFFL).toInt()).let {
+                if (it == 0) 1 else it
+            }
+
+            val tapIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_DETECTED_TX
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_AMOUNT, amount)
+                if (!merchant.isNullOrEmpty()) {
+                    putExtra(EXTRA_MERCHANT, merchant)
+                }
+                if (!accountId.isNullOrEmpty()) {
+                    putExtra(EXTRA_ACCOUNT_ID, accountId)
+                }
+                putExtra(EXTRA_TYPE, type)
+            }
+
+            val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                notificationId,
+                tapIntent,
+                pendingIntentFlags,
+            )
+
+            val formattedAmount = NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID"))
+                .format(amount)
+
+            val contentTitle = if (type == "INCOME") {
+                "Pemasukan Terdeteksi"
+            } else {
+                "Transaksi Terdeteksi"
+            }
+
+            val contentText = when {
+                type == "INCOME" && !merchant.isNullOrEmpty() ->
+                    "Pemasukan Rp$formattedAmount dari $merchant terdeteksi — Ketuk untuk catat"
+                type == "INCOME" ->
+                    "Pemasukan Rp$formattedAmount terdeteksi — Ketuk untuk catat"
+                !merchant.isNullOrEmpty() ->
+                    "Transaksi Rp$formattedAmount di $merchant terdeteksi — Ketuk untuk catat"
+                else ->
+                    "Transaksi Rp$formattedAmount terdeteksi — Ketuk untuk catat"
+            }
+
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+
+            val notification = builder
+                .setSmallIcon(R.drawable.ic_stat_cerah)
+                .setContentTitle(contentTitle)
+                .setContentText(contentText)
+                .setStyle(Notification.BigTextStyle().bigText(contentText))
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .build()
+
+            manager.notify(notificationId, notification)
+            return true
+        }
+
         private val SENSITIVE_OR_PROMO_REGEX = Regex(
             pattern = """\b(otp|kode\s+verifikasi|verification\s+code|kode\s+rahasia|pin|password|rahasia|jangan\s+berikan|promo|diskon|cashback\s+hingga|voucher)\b""",
             options = setOf(RegexOption.IGNORE_CASE),
         )
 
         private val INCOME_KEYWORD_REGEX = Regex(
-            pattern = """\b(transfer\s+masuk|uang\s+masuk|menerima|diterima|kredit|top\s*up\s+berhasil)\b""",
+            pattern = """\b(transfer\s+masuk|uang\s+masuk|menerima|diterima|kredit|top\s*up\s+berhasil|you\s+received|received|credited|incoming\s+transfer|top\s*up\s+successful|transferred\s+to\s+you)\b""",
             options = setOf(RegexOption.IGNORE_CASE),
         )
 
         private val EXPENSE_KEYWORD_REGEX = Regex(
-            pattern = """\b(pembayaran|berhasil\s+bayar|qris|transfer\s+ke|debit|pembelian|terpotong)\b""",
+            pattern = """\b(pembayaran|berhasil\s+bayar|qris|transfer\s+ke|debit|pembelian|terpotong|you\s+have\s+paid|paid|payment|spent|transferred|transfer\s+to|sent|debited|purchase|charged)\b""",
             options = setOf(RegexOption.IGNORE_CASE),
         )
 
@@ -68,9 +186,36 @@ class CerahNotificationListener : NotificationListenerService() {
             options = setOf(RegexOption.IGNORE_CASE),
         )
 
-        private val MERCHANT_PREPOSITION_REGEX = Regex(
-            pattern = """(?:^|[\s,(])(?:merchant\s*:?|kepada|transfer\s+ke|bayar\s+ke|di|ke|pada|dari)\s+([A-Za-z0-9][^\n.;!?]{1,70})""",
+        private val HYPHEN_LINE_WRAP_REGEX = Regex(
+            pattern = """([A-Za-z])-\s+([A-Za-z])""",
+        )
+
+        private val INCOME_SOURCE_PREPOSITION_REGEX = Regex(
+            pattern = """(?:^|[\s,(])\b(?:dari|from)\b\s+([A-Za-z0-9][^\n;!?]{1,80})""",
             options = setOf(RegexOption.IGNORE_CASE),
+        )
+
+        private val MERCHANT_PREPOSITION_REGEX = Regex(
+            pattern = """(?:^|[\s,(])\b(?:merchant\s*:?|kepada|transfer\s+ke|bayar\s+ke|transfer\s+to|paid\s+to|payment\s+to|dari|from|di|ke|pada|to|at|for)\b\s+([A-Za-z0-9][^\n;!?]{1,80})""",
+            options = setOf(RegexOption.IGNORE_CASE),
+        )
+
+        private val PRESERVED_UPPERCASE_ACRONYMS: Set<String> = setOf(
+            "PT",
+            "PT.",
+            "CV",
+            "CV.",
+            "UD",
+            "UD.",
+            "RM",
+            "RM.",
+            "TBK",
+            "QRIS",
+            "BCA",
+            "BRI",
+            "BNI",
+            "BSI",
+            "BTN",
         )
 
         private val dedupLock = Any()
@@ -84,18 +229,28 @@ class CerahNotificationListener : NotificationListenerService() {
         val type: String,
     )
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        listenerConnected.set(true)
+    }
+
+    override fun onListenerDisconnected() {
+        listenerConnected.set(false)
+        super.onListenerDisconnected()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        // Baris pertama: validasi dasar & Strict Package Whitelist sebelum menyentuh extras
+        // Baris pertama: validasi dasar & Strict Package Whitelist (case-insensitive) sebelum menyentuh extras
         if (sbn == null) return
         val pkg = sbn.packageName?.trim() ?: return
-        if (pkg.isEmpty() || pkg == applicationContext.packageName) return
+        if (pkg.isEmpty() || pkg.equals(applicationContext.packageName, ignoreCase = true)) return
 
         val flags = sbn.notification.flags
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
         val activeWhitelist = readActiveWhitelist(this)
-        if (!activeWhitelist.contains(pkg)) {
+        if (activeWhitelist.none { it.trim().equals(pkg, ignoreCase = true) }) {
             return
         }
 
@@ -121,7 +276,13 @@ class CerahNotificationListener : NotificationListenerService() {
             return
         }
 
-        showLocalActionNotification(parsed)
+        postLocalActionNotification(
+            context = this,
+            amount = parsed.amount,
+            merchant = parsed.merchant,
+            accountId = parsed.accountId,
+            type = parsed.type,
+        )
     }
 
     private fun readActiveWhitelist(context: Context): Set<String> {
@@ -160,7 +321,7 @@ class CerahNotificationListener : NotificationListenerService() {
             "EXPENSE"
         }
 
-        val merchant = extractMerchant(body) ?: extractMerchant(title)
+        val merchant = extractMerchant(body, type) ?: extractMerchant(title, type)
         val accountId = mapPackageToAccountId(packageName, combined)
 
         return ParsedTx(
@@ -214,15 +375,28 @@ class CerahNotificationListener : NotificationListenerService() {
         return parsed
     }
 
-    private fun extractMerchant(sourceText: String): String? {
+    private fun extractMerchant(sourceText: String, transactionType: String): String? {
         if (sourceText.isEmpty()) return null
 
-        for (match in MERCHANT_PREPOSITION_REGEX.findAll(sourceText)) {
+        val unwrapped = sourceText.replace(HYPHEN_LINE_WRAP_REGEX, "$1$2")
+
+        if (transactionType == "INCOME") {
+            val fromIncomeSource = findFirstValidMerchant(unwrapped, INCOME_SOURCE_PREPOSITION_REGEX)
+            if (fromIncomeSource != null) {
+                return fromIncomeSource
+            }
+        }
+
+        return findFirstValidMerchant(unwrapped, MERCHANT_PREPOSITION_REGEX)
+    }
+
+    private fun findFirstValidMerchant(text: String, regex: Regex): String? {
+        for (match in regex.findAll(text)) {
             val rawCandidate = match.groupValues.getOrNull(1)?.trim().orEmpty()
             if (rawCandidate.isEmpty()) continue
 
             if (Regex(
-                    """^(tanggal|pukul|jam|aplikasi|rekening\s+(?:anda|kamu|utama)|kantong\s+utama|\d{1,2}[/-]\d)""",
+                    """^(tanggal|pukul|jam|aplikasi|rekening\s+(?:anda|kamu|utama)|kantong\s+(?:utama|anda|kamu)|your\s+(?:account|pocket|wallet)|you\b|anda\b|kamu\b|\d{1,2}[/-]\d)""",
                     RegexOption.IGNORE_CASE,
                 ).containsMatchIn(rawCandidate)
             ) {
@@ -238,15 +412,32 @@ class CerahNotificationListener : NotificationListenerService() {
     private fun cleanMerchantCandidate(raw: String): String? {
         var cleaned = raw.replaceFirst(
             Regex(
-                """\s+(?:(?:rp|idr)\.?\s*\d|(?:sebesar|senilai|nominal|dengan|menggunakan|melalui|via|untuk|pada\s+tanggal|pada\s+\d|telah|berhasil|sukses|diterima)\b).*$""",
+                """\.\s+(?:need\s+help|contact\s+tanya\s+jago|contact\b|hubungi\b|info\s+lebih\s+lanjut|info\b|sisa\s+saldo|saldo\b|balance\b|no\.?\s*ref\b|ref\b|id\b|terima\s+kasih|thank\s+you).*$""",
                 RegexOption.IGNORE_CASE,
             ),
             "",
         )
+
+        cleaned = cleaned.replaceFirst(
+            Regex(
+                """(?<!\b(?:pt|cv|ud|rm|tb|pd|dr|ir|hj|jl|no|st|mt|ny|tn|co|inc|ltd))(?<!\b[a-z])\.\s+.*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            "",
+        )
+
+        cleaned = cleaned.replaceFirst(
+            Regex(
+                """\s+(?:(?:rp|idr)\.?\s*\d|(?:need\s+help|contact\s+tanya\s+jago|contact|hubungi|info\s+lebih\s+lanjut|sisa\s+saldo|saldo\s+akhir|saldo|balance|no\.?\s*ref|ref\s*:|ref\s+id|id\s+transaksi|sebesar|senilai|nominal|dengan|menggunakan|melalui|via|untuk|pada\s+tanggal|pada\s+\d|telah|berhasil|sukses|diterima|using|with|on\s+\d|has\s+been|was\s+successful|successful|successfully)\b).*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            "",
+        )
+
         cleaned = cleaned.replaceFirst(Regex("""\s*[|\[\]].*$"""), "")
         cleaned = cleaned.replace(
             Regex(
-                """\s*\b(?:berhasil|telah|sukses|diterima)\b[\s.,!?:;\-]*$""",
+                """\s*\b(?:berhasil|telah|sukses|diterima|successful|successfully|need\s+help|contact|hubungi|saldo|balance|ref|id)\b[\s.,!?:;\-]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             "",
@@ -259,12 +450,14 @@ class CerahNotificationListener : NotificationListenerService() {
         if (cleaned.length < 2) return null
         if (!Regex("""[a-zA-Z]{2,}""").containsMatchIn(cleaned)) return null
         if (Regex(
-                """^(aplikasi|akun|saldo|rekening|qris|transaksi|pembayaran)$""",
+                """^(aplikasi|akun|saldo|rekening|qris|transaksi|pembayaran|you|anda|kamu|your\s+account|your\s+pocket|balance|ref|id|contact|tanya\s+jago)$""",
                 RegexOption.IGNORE_CASE,
             ).matches(cleaned)
         ) {
             return null
         }
+
+        cleaned = formatMerchantTitleCase(cleaned)
 
         if (cleaned.length > 50) {
             cleaned = cleaned.substring(0, 50).trim()
@@ -272,9 +465,30 @@ class CerahNotificationListener : NotificationListenerService() {
         return cleaned
     }
 
+    private fun formatMerchantTitleCase(text: String): String {
+        val upper = text.uppercase(Locale.ROOT)
+        val lower = text.lowercase(Locale.ROOT)
+        if (text != upper || text == lower) {
+            return text
+        }
+        return text.split(" ").joinToString(" ") { word ->
+            if (word.isEmpty()) {
+                word
+            } else {
+                val wordUpper = word.uppercase(Locale.ROOT)
+                if (PRESERVED_UPPERCASE_ACRONYMS.contains(wordUpper)) {
+                    wordUpper
+                } else {
+                    word.substring(0, 1).uppercase(Locale.ROOT) +
+                        word.substring(1).lowercase(Locale.ROOT)
+                }
+            }
+        }
+    }
+
     private fun mapPackageToAccountId(packageName: String, combinedText: String): String? {
-        return when (packageName) {
-            "com.jago.digitalBanking" -> "account_bank_jago"
+        return when (packageName.trim().lowercase(Locale.ROOT)) {
+            "com.jago.digitalbanking" -> "account_bank_jago"
             "com.gojek.app" -> "account_gopay"
             "com.shopee.id" -> {
                 if (Regex("""\b(spaylater|paylater|shopee\s*paylater)\b""", RegexOption.IGNORE_CASE)
@@ -291,8 +505,9 @@ class CerahNotificationListener : NotificationListenerService() {
 
     private fun isDuplicateRecentEvent(packageName: String, parsed: ParsedTx): Boolean {
         val now = SystemClock.elapsedRealtime()
+        val pkgKey = packageName.lowercase(Locale.ROOT)
         val merchantKey = parsed.merchant.orEmpty().lowercase(Locale.ROOT)
-        val eventKey = "$packageName|${parsed.amount}|$merchantKey"
+        val eventKey = "$pkgKey|${parsed.amount}|$merchantKey"
 
         synchronized(dedupLock) {
             val iterator = recentEvents.entries.iterator()
@@ -310,97 +525,5 @@ class CerahNotificationListener : NotificationListenerService() {
             recentEvents[eventKey] = now
             return false
         }
-    }
-
-    private fun showLocalActionNotification(parsed: ParsedTx) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                return
-            }
-        }
-
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            ?: return
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Deteksi Transaksi Otomatis",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = "Notifikasi lokal cepat saat transaksi bank/e-wallet terdeteksi di RAM."
-            }
-            manager.createNotificationChannel(channel)
-        }
-
-        val notificationId = ((System.currentTimeMillis() and 0x7FFFFFFFL).toInt()).let {
-            if (it == 0) 1 else it
-        }
-
-        val tapIntent = Intent(this, MainActivity::class.java).apply {
-            action = ACTION_DETECTED_TX
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_AMOUNT, parsed.amount)
-            if (!parsed.merchant.isNullOrEmpty()) {
-                putExtra(EXTRA_MERCHANT, parsed.merchant)
-            }
-            if (!parsed.accountId.isNullOrEmpty()) {
-                putExtra(EXTRA_ACCOUNT_ID, parsed.accountId)
-            }
-            putExtra(EXTRA_TYPE, parsed.type)
-        }
-
-        val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
-
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            notificationId,
-            tapIntent,
-            pendingIntentFlags,
-        )
-
-        val formattedAmount = NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID"))
-            .format(parsed.amount)
-
-        val contentTitle = if (parsed.type == "INCOME") {
-            "Pemasukan Terdeteksi"
-        } else {
-            "Transaksi Terdeteksi"
-        }
-
-        val contentText = when {
-            parsed.type == "INCOME" && !parsed.merchant.isNullOrEmpty() ->
-                "Pemasukan Rp$formattedAmount dari ${parsed.merchant} terdeteksi — Ketuk untuk catat"
-            parsed.type == "INCOME" ->
-                "Pemasukan Rp$formattedAmount terdeteksi — Ketuk untuk catat"
-            !parsed.merchant.isNullOrEmpty() ->
-                "Transaksi Rp$formattedAmount di ${parsed.merchant} terdeteksi — Ketuk untuk catat"
-            else ->
-                "Transaksi Rp$formattedAmount terdeteksi — Ketuk untuk catat"
-        }
-
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-
-        val notification = builder
-            .setSmallIcon(R.drawable.ic_stat_cerah)
-            .setContentTitle(contentTitle)
-            .setContentText(contentText)
-            .setStyle(Notification.BigTextStyle().bigText(contentText))
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
-
-        manager.notify(notificationId, notification)
     }
 }

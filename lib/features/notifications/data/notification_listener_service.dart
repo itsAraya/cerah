@@ -255,6 +255,42 @@ class NotificationListenerService {
     }
   }
 
+  /// Mengecek apakah service native `CerahNotificationListener` sedang terhubung di RAM
+  /// (`onListenerConnected`). Jika izin akses notifikasi sudah aktif tetapi service
+  /// belum terhubung (misal di Xiaomi MIUI/HyperOS), sisi native otomatis meminta `requestRebind`.
+  Future<bool> isListenerServiceConnected() async {
+    if (!isAndroidPlatform) {
+      return false;
+    }
+    try {
+      final connected =
+          await _channel.invokeMethod<bool>('isListenerServiceConnected');
+      return connected ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Mengirim 1 notifikasi lokal uji statis ke channel `cerah_tx_detection_v2`
+  /// (melewati cache deduplikasi 10 detik) untuk memverifikasi izin & alur ketuk-untuk-catat.
+  /// Mengembalikan `false` jika izin `POST_NOTIFICATIONS` belum diberikan.
+  Future<bool> sendTestDetectionNotification() async {
+    if (!isAndroidPlatform) {
+      return false;
+    }
+    try {
+      final sent =
+          await _channel.invokeMethod<bool>('sendTestDetectionNotification');
+      return sent ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Mengambil transaksi terdeteksi saat aplikasi dibuka lewat ketukan notifikasi (*Cold Start*).
   Future<DetectedTransactionPayload?> getInitialDetectedTransaction() async {
     if (!isAndroidPlatform) {

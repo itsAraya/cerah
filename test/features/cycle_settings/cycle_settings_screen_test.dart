@@ -90,14 +90,14 @@ void main() {
         isActive: true,
       ),
     );
-    // Pocket non-kewajiban tidak boleh masuk simulasi potongan
+    // Pocket akrual PayLater murni (targetAmount == 0) tidak boleh masuk simulasi potongan
     await repo.createPocket(
       const PocketModel(
         id: 'pocket_paylater',
         name: 'Cadangan PayLater',
         icon: 'credit_card',
         behaviorType: 'INSTALLMENT_RESERVE',
-        targetAmount: 200000,
+        targetAmount: 0,
         allocatedAmount: 0,
         allocationRule: 'AUTO_BY_CYCLE',
         isActive: true,
@@ -250,6 +250,61 @@ void main() {
     expect(saved.fixedDayOfMonth, equals(31));
     expect(saved.activeCycleStart, equals(DateTime(2026, 1, 31).millisecondsSinceEpoch));
     expect(saved.activeCycleEnd, equals(DateTime(2026, 2, 28).millisecondsSinceEpoch));
+
+    await db.close();
+  });
+
+  testWidgets(
+      'Editable Active Cycle Start (Lupa Recycle): memilih 3 hari lalu memperbarui CycleProgressRing (Hari 4/14, Sisa 11 hr) & Daily_Spending_Limit secara reaktif',
+      (tester) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fixedNow);
+
+    // Saldo Rp 220.000 -> pada sisa 14 hari = Rp 15.714/hari; jika dimundurkan 3 hari (sisa 11 hari) = Rp 20.000/hari
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_seed_cycle_edit',
+        type: 'INCOME',
+        amount: 220000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        isPrimaryIncome: true,
+        timestamp: fixedNow,
+      ),
+    );
+
+    await tester.pumpWidget(buildTestApp(db: db, engine: engine, repo: repo));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hari 1/14'), findsOneWidget);
+    expect(find.text('Sisa 14 hr'), findsOneWidget);
+    expect(find.text('Batas aman hari ini: Rp 15.714 / hari'), findsOneWidget);
+
+    // Buka CycleSettingsScreen
+    await tester.tap(find.byKey(const Key('btn_cycle_settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('active_cycle_start_section')), findsOneWidget);
+    expect(find.text('Hari ke-1 dari 14 • Sisa 14 hari'), findsOneWidget);
+
+    // Tap chip pintasan "3 hari lalu"
+    await tester.ensureVisible(find.byKey(const Key('cycle_start_preset_3')));
+    await tester.tap(find.byKey(const Key('cycle_start_preset_3')));
+    await tester.pumpAndSettle();
+
+    // Pratinjau langsung berubah ke Hari ke-4 dari 14 • Sisa 11 hari
+    expect(find.text('Hari ke-4 dari 14 • Sisa 11 hari'), findsOneWidget);
+
+    // Simpan pengaturan siklus
+    await tester.tap(find.byKey(const Key('btn_save_cycle_settings')));
+    await tester.pumpAndSettle();
+
+    // HomeHeader & HeroSafeToSpendCard langsung berubah reaktif
+    expect(find.text('Hari 4/14'), findsOneWidget);
+    expect(find.text('Sisa 11 hr'), findsOneWidget);
+    expect(find.text('Batas aman hari ini: Rp 20.000 / hari'), findsOneWidget);
 
     await db.close();
   });

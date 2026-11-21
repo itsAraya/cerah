@@ -248,6 +248,26 @@ class _SimulationRow extends StatelessWidget {
                       borderRadius: BorderRadius.circular(100),
                     ),
                     child: Text(
+                      strings.pocketCardPeriodBadge(
+                        value: pocket.billingPeriodValue,
+                        unit: pocket.billingPeriodUnit,
+                        isRecurring: pocket.isRecurring,
+                      ),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: palette.softContainerText,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: palette.softContainer,
+                      borderRadius: BorderRadius.circular(100),
+                    ),
+                    child: Text(
                       simulation.ratioLabel,
                       style: TextStyle(
                         fontSize: 11,

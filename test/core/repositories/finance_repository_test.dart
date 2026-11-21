@@ -1,9 +1,11 @@
 import 'package:cerah/core/database/app_database.dart';
 import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/models/category_model.dart';
 import 'package:cerah/core/models/pocket_model.dart';
 import 'package:cerah/core/models/receivable_participant_model.dart';
 import 'package:cerah/core/models/transaction_model.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -55,19 +57,42 @@ void main() {
       expect(pockets, isEmpty);
 
       final categories = await repository.getCategories();
-      expect(categories.length, equals(6));
+      expect(categories.length, equals(16));
       expect(categories.any((c) => c.name == 'Gaji / Kiriman' && c.type == 'INCOME'), isTrue);
       expect(categories.any((c) => c.name == 'Makan & Jajan' && c.type == 'EXPENSE'), isTrue);
+      expect(categories.any((c) => c.id == 'cat_olahraga' && c.icon == 'sports_tennis' && c.type == 'EXPENSE'), isTrue);
+      expect(categories.any((c) => c.id == 'cat_bonus' && c.icon == 'card_giftcard' && c.type == 'INCOME'), isTrue);
     });
 
-    test('initialize is idempotent and does not duplicate data', () async {
-      await repository.initialize();
-      await repository.initialize();
+    test('initialize is idempotent and backfills 10 new categories via INSERT OR IGNORE for existing users', () async {
+      // Simulasi user lama yang sudah punya cycleSettings dan hanya 6 kategori awal
+      await db.into(db.cycleSettings).insert(
+            CycleSettingsCompanion.insert(
+              id: const Value(1),
+              cycleDurationDays: const Value(14),
+              triggerMode: const Value('EVENT_DRIVEN'),
+              activeCycleStart: 1700000000000,
+              activeCycleEnd: 1700000000000 + (14 * 86400000),
+            ),
+          );
+      await db.into(db.categories).insert(
+            CategoriesCompanion.insert(
+              id: 'cat_makan',
+              name: 'Makan & Jajan',
+              type: 'EXPENSE',
+              icon: 'restaurant',
+            ),
+          );
 
-      final accounts = await repository.getAccounts();
-      expect(accounts.length, equals(4));
-      final pockets = await repository.getPockets();
-      expect(pockets, isEmpty);
+      final seededFresh = await repository.initialize();
+      expect(seededFresh, isFalse, reason: 'Existing DB returns false for fresh seed');
+
+      final categories = await repository.getCategories();
+      expect(categories.length, equals(16), reason: 'All 16 default categories are ensured via INSERT OR IGNORE');
+
+      // Panggil sekali lagi -> tetap 16 tanpa duplikasi
+      await repository.initialize();
+      expect((await repository.getCategories()).length, equals(16));
     });
   });
 
@@ -588,5 +613,121 @@ void main() {
         isFalse,
       );
     });
+
+    test(
+      'Custom Category creation, Editable Active Cycle Start, and Mark as Done vs Reset Current Period',
+      () async {
+        // 1. Buat kategori kustom
+        const customCat = CategoryModel(
+          id: 'cat_custom_badminton',
+          name: 'Sewa Lapangan Badminton',
+          type: 'EXPENSE',
+          icon: 'sports_tennis',
+        );
+        await repository.createCategory(customCat);
+        final categories = await repository.getCategories();
+        expect(
+          categories.any(
+            (c) =>
+                c.id == 'cat_custom_badminton' &&
+                c.name == 'Sewa Lapangan Badminton',
+          ),
+          isTrue,
+        );
+
+        // 2. Edit activeCycleStart mundur 3 hari
+        const nowMs = 1700500000000;
+        const threeDaysAgo = nowMs - (3 * 86400000);
+        await repository.saveCycleSettings(
+          cycleDurationDays: 14,
+          triggerMode: 'EVENT_DRIVEN',
+          newActiveCycleStart: threeDaysAgo,
+          referenceTimestamp: nowMs,
+        );
+        var cycle = await repository.getCycleSettings();
+        expect(cycle.activeCycleStart, equals(threeDaysAgo));
+        expect(cycle.activeCycleEnd, equals(threeDaysAgo + (14 * 86400000)));
+
+        // Simpan ulang tanpa newActiveCycleStart (hanya ubah durasi ke 23 hari) -> start tetap threeDaysAgo
+        await repository.saveCycleSettings(
+          cycleDurationDays: 23,
+          triggerMode: 'EVENT_DRIVEN',
+          referenceTimestamp: nowMs,
+        );
+        cycle = await repository.getCycleSettings();
+        expect(cycle.activeCycleStart, equals(threeDaysAgo));
+        expect(cycle.activeCycleEnd, equals(threeDaysAgo + (23 * 86400000)));
+
+        // 3. Mark as Done (Sekali Pakai) vs Reset Current Period (Wajib Berulang)
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_modal',
+            type: 'INCOME',
+            amount: 500000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_gaji',
+            isPrimaryIncome: false,
+            timestamp: nowMs,
+          ),
+        );
+
+        const oneTimePocket = PocketModel(
+          id: 'pocket_one_time_servis',
+          name: 'Servis Laptop Sekali',
+          icon: 'build',
+          behaviorType: PocketModel.behaviorSinkingFund,
+          targetAmount: 150000,
+          allocatedAmount: 100000,
+          isRecurring: false,
+        );
+        const recurringPocket = PocketModel(
+          id: 'pocket_recurring_sabun',
+          name: 'Sabun Bulanan',
+          icon: 'shopping_bag',
+          behaviorType: PocketModel.behaviorFixedCommitment,
+          targetAmount: 30000,
+          allocatedAmount: 30000,
+          billingPeriodValue: 1,
+          billingPeriodUnit: PocketModel.periodUnitMonth,
+          isRecurring: true,
+        );
+        await repository.createPocket(oneTimePocket);
+        await repository.createPocket(recurringPocket);
+
+        var accounts = await repository.getAccounts();
+        var pockets = await repository.getPockets();
+        // Safe to spend awal: 500.000 - (100.000 + 30.000) = 370.000
+        expect(
+          engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+          equals(370000),
+        );
+
+        // Tandai Selesai (Done) pada pocket sekali pakai -> isActive=false & allocatedAmount=0
+        await repository.markPocketDone('pocket_one_time_servis');
+        pockets = await repository.getPockets();
+        final donePocket =
+            pockets.firstWhere((p) => p.id == 'pocket_one_time_servis');
+        expect(donePocket.isActive, isFalse);
+        expect(donePocket.allocatedAmount, equals(0));
+        // Dana terkunci Rp 100.000 kembali ke Main Pocket -> Safe-to-Spend naik jadi 470.000
+        expect(
+          engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+          equals(470000),
+        );
+
+        // Reset Periode Ini pada pocket wajib berulang -> allocatedAmount=0, isActive=true, targetAmount tetap 30.000
+        await repository.resetPocketPeriod('pocket_recurring_sabun');
+        pockets = await repository.getPockets();
+        final resetPocket =
+            pockets.firstWhere((p) => p.id == 'pocket_recurring_sabun');
+        expect(resetPocket.isActive, isTrue);
+        expect(resetPocket.targetAmount, equals(30000));
+        expect(resetPocket.allocatedAmount, equals(0));
+        expect(
+          engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+          equals(500000),
+        );
+      },
+    );
   });
 }
