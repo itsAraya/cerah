@@ -12,6 +12,7 @@ import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/utils/transaction_time_formatter.dart';
 import '../../../../core/widgets/cerah_snackbar.dart';
 
 Future<void> showQuickAddTransactionSheet(
@@ -20,6 +21,7 @@ Future<void> showQuickAddTransactionSheet(
   String? initialMerchantOrNote,
   String? initialAccountId,
   String? initialType,
+  int? initialTimestamp,
 }) {
   final palette = AppPalette.of(context);
   return showModalBottomSheet<void>(
@@ -35,6 +37,7 @@ Future<void> showQuickAddTransactionSheet(
       initialMerchantOrNote: initialMerchantOrNote,
       initialAccountId: initialAccountId,
       initialType: initialType,
+      initialTimestamp: initialTimestamp,
     ),
   );
 }
@@ -44,6 +47,7 @@ class QuickAddTransactionSheet extends ConsumerStatefulWidget {
   final String? initialMerchantOrNote;
   final String? initialAccountId;
   final String? initialType;
+  final int? initialTimestamp;
 
   const QuickAddTransactionSheet({
     super.key,
@@ -51,6 +55,7 @@ class QuickAddTransactionSheet extends ConsumerStatefulWidget {
     this.initialMerchantOrNote,
     this.initialAccountId,
     this.initialType,
+    this.initialTimestamp,
   });
 
   @override
@@ -73,6 +78,7 @@ class _QuickAddTransactionSheetState
   String? _selectedAccountId;
   String? _selectedDestinationAccountId;
   String? _selectedPocketId; // null = Main Pocket
+  int? _customTimestamp; // null = pakai waktu aktual saat simpan
 
   String? _errorMessage;
   bool _isSubmitting = false;
@@ -103,6 +109,13 @@ class _QuickAddTransactionSheetState
     final initAccount = widget.initialAccountId?.trim();
     if (initAccount != null && initAccount.isNotEmpty) {
       _selectedAccountId = initAccount;
+    }
+
+    if (widget.initialTimestamp != null && widget.initialTimestamp! > 0) {
+      final nowMs = ref.read(transactionClockProvider)();
+      _customTimestamp = widget.initialTimestamp! > nowMs
+          ? nowMs
+          : widget.initialTimestamp;
     }
 
     if (!_hasPrefilledValidAmount) {
@@ -468,6 +481,61 @@ class _QuickAddTransactionSheetState
     );
   }
 
+  Future<void> _pickTransactionDateTime() async {
+    FocusScope.of(context).unfocus();
+    final nowMs = ref.read(transactionClockProvider)();
+    final now = DateTime.fromMillisecondsSinceEpoch(nowMs);
+    final firstDate = DateTime(2020);
+    final lastDate = DateTime(now.year, now.month, now.day);
+
+    final current = DateTime.fromMillisecondsSinceEpoch(
+      _customTimestamp ?? nowMs,
+    );
+    var initialDate = DateTime(current.year, current.month, current.day);
+    if (initialDate.isAfter(lastDate)) {
+      initialDate = lastDate;
+    } else if (initialDate.isBefore(firstDate)) {
+      initialDate = firstDate;
+    }
+
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+    );
+    if (pickedDate == null || !mounted) return;
+
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child!,
+        );
+      },
+    );
+    if (pickedTime == null || !mounted) return;
+
+    final combined = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      pickedTime.hour,
+      pickedTime.minute,
+    );
+
+    // Anti-Future Guard: clamp ke waktu sekarang jika melebihi now agar tetap
+    // terbaca oleh AnalyticsEngine & CsvExportService (tx.timestamp <= now).
+    final latestNowMs = ref.read(transactionClockProvider)();
+    final clampedMs = combined.millisecondsSinceEpoch > latestNowMs
+        ? latestNowMs
+        : combined.millisecondsSinceEpoch;
+
+    setState(() => _customTimestamp = clampedMs);
+  }
+
   Future<void> _handleSubmit({
     required List<AccountModel> accounts,
     required List<CategoryModel> categories,
@@ -552,7 +620,7 @@ class _QuickAddTransactionSheetState
     final rawNote = _noteController.text.trim();
     final merchantOrNote = rawNote.isNotEmpty ? rawNote : null;
 
-    final nowTimestamp = ref.read(transactionClockProvider)();
+    final txTimestamp = _customTimestamp ?? ref.read(transactionClockProvider)();
 
     final tx = TransactionModel(
       id: 'tx_${_uuid.v4()}',
@@ -563,7 +631,7 @@ class _QuickAddTransactionSheetState
       categoryId: categoryId,
       merchantOrNote: merchantOrNote,
       isPrimaryIncome: effectiveIsPrimaryIncome,
-      timestamp: nowTimestamp,
+      timestamp: txTimestamp,
     );
 
     setState(() {
@@ -827,6 +895,103 @@ class _QuickAddTransactionSheetState
                   color: palette.textSecondary,
                 ),
               ),
+            ),
+            const SizedBox(height: 10),
+
+            // Pemilih Tanggal & Jam Opsional (1 baris ringkas, tidak mengganggu alur 3 langkah)
+            Builder(
+              builder: (context) {
+                final displayNowMs = ref.read(transactionClockProvider)();
+                final isCustomTime = _customTimestamp != null;
+                final formattedDateTime = isCustomTime
+                    ? TransactionTimeFormatter.formatPickerDateTime(
+                        timestampMs: _customTimestamp!,
+                        isEn: strings.isEn,
+                        nowTimestampMs: displayNowMs,
+                      )
+                    : '${strings.transactionTimeNowPrefix} • '
+                        '${TransactionTimeFormatter.formatPickerDateTime(timestampMs: displayNowMs, isEn: strings.isEn)}';
+                final fgColor = isCustomTime
+                    ? palette.softContainerText
+                    : palette.textSecondary;
+
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Material(
+                        color: isCustomTime
+                            ? palette.softContainer
+                            : palette.backgroundCanvas,
+                        borderRadius: BorderRadius.circular(AppRadii.control),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const Key('btn_pick_transaction_time'),
+                          onTap: _pickTransactionDateTime,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.schedule_rounded,
+                                  size: 16,
+                                  color: fgColor,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    formattedDateTime,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: isCustomTime
+                                          ? palette.softContainerText
+                                          : palette.textPrimary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  Icons.edit_calendar_rounded,
+                                  size: 15,
+                                  color: fgColor,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (isCustomTime) ...[
+                      const SizedBox(width: 8),
+                      Material(
+                        color: palette.backgroundCanvas,
+                        borderRadius: BorderRadius.circular(AppRadii.control),
+                        clipBehavior: Clip.antiAlias,
+                        child: IconButton(
+                          key: const Key('btn_reset_transaction_time'),
+                          tooltip: strings.transactionTimeResetTooltip,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              setState(() => _customTimestamp = null),
+                          icon: Icon(
+                            Icons.restart_alt_rounded,
+                            size: 18,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
 
             // Toggle Pemasukan Utama / Reset Siklus (khusus INCOME)

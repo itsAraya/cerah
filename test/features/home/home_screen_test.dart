@@ -1,7 +1,9 @@
 import 'package:cerah/core/database/app_database.dart';
 import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/localization/app_strings.dart';
 import 'package:cerah/core/models/pocket_model.dart';
 import 'package:cerah/core/models/transaction_model.dart';
+import 'package:cerah/core/preferences/app_preferences_provider.dart';
 import 'package:cerah/core/providers/finance_providers.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:cerah/core/theme/app_colors.dart';
@@ -12,6 +14,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   const fixedNow = 1700000000000;
@@ -420,6 +423,150 @@ void main() {
     expect(find.byKey(const Key('hero_receivables_panel')), findsOneWidget);
     expect(find.text('Dana talangan (piutang): +Rp 150.000'), findsOneWidget);
     expect(find.text('Total hak uangmu: Rp 50.000'), findsOneWidget);
+
+    await db.close();
+  });
+
+  testWidgets(
+      'RecentTransactionsSection displays chronological timestamps (Today, Yesterday, Same Year, Previous Year) with 0 overflow at 360x800 across ID/EN & Light/Dark Mode',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final nowMs = DateTime(2026, 11, 22, 16, 0).millisecondsSinceEpoch;
+    final todayMs = DateTime(2026, 11, 22, 4, 2).millisecondsSinceEpoch;
+    final yesterdayMs = DateTime(2026, 11, 21, 19, 45).millisecondsSinceEpoch;
+    final sameYearMs = DateTime(2026, 5, 10, 9, 5).millisecondsSinceEpoch;
+    final prevYearMs = DateTime(2025, 12, 22, 21, 15).millisecondsSinceEpoch;
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: nowMs);
+
+    // Masukkan tidak berurutan untuk memverifikasi urutan kronologis DESC
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_prev_year',
+        type: 'EXPENSE',
+        amount: 45000,
+        accountId: 'account_bsi',
+        categoryId: 'cat_belanja',
+        merchantOrNote: 'Belanja Tahun Lalu Panjang Sekali',
+        timestamp: prevYearMs,
+      ),
+    );
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_today',
+        type: 'INCOME',
+        amount: 123445599,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        merchantOrNote: 'Gaji Pokok Bulanan Sangat Panjang Sekali',
+        isPrimaryIncome: true,
+        timestamp: todayMs,
+      ),
+    );
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_same_year',
+        type: 'EXPENSE',
+        amount: 32000,
+        accountId: 'account_shopeepay',
+        categoryId: 'cat_makan',
+        merchantOrNote: 'Kopi Mei',
+        timestamp: sameYearMs,
+      ),
+    );
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_yesterday',
+        type: 'EXPENSE',
+        amount: 18500,
+        accountId: 'account_gopay',
+        categoryId: 'cat_makan',
+        merchantOrNote: 'Tahu Walik Kemarin',
+        timestamp: yesterdayMs,
+      ),
+    );
+
+    for (final locale in [const Locale('id'), const Locale('en')]) {
+      for (final isDark in [false, true]) {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final notifier = AppPreferencesNotifier(
+          initialState: AppPreferencesState(
+            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            locale: locale,
+          ),
+          prefs: prefs,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              recalculationEngineProvider.overrideWithValue(engine),
+              financeRepositoryProvider.overrideWithValue(repo),
+              appPreferencesProvider.overrideWith((_) => notifier),
+              currentTimeProvider.overrideWithValue(nowMs),
+              transactionClockProvider.overrideWithValue(() => nowMs),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+              locale: locale,
+              localizationsDelegates: AppStrings.localizationsDelegates,
+              supportedLocales: AppStrings.supportedLocales,
+              home: const HomeScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final isEn = locale.languageCode == 'en';
+        expect(
+          find.text(isEn ? 'Today • 04:02' : 'Hari ini • 04:02'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(isEn ? 'Yesterday • 19:45' : 'Kemarin • 19:45'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(isEn ? '10 May • 09:05' : '10 Mei • 09:05'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(isEn ? '22 Dec 2025 • 21:15' : '22 Des 2025 • 21:15'),
+          findsOneWidget,
+        );
+
+        // Verifikasi urutan vertikal kronologis DESC: today < yesterday < sameYear < prevYear
+        final yToday =
+            tester.getTopLeft(find.byKey(const Key('tx_timestamp_tx_today'))).dy;
+        final yYesterday = tester
+            .getTopLeft(find.byKey(const Key('tx_timestamp_tx_yesterday')))
+            .dy;
+        final ySameYear = tester
+            .getTopLeft(find.byKey(const Key('tx_timestamp_tx_same_year')))
+            .dy;
+        final yPrevYear = tester
+            .getTopLeft(find.byKey(const Key('tx_timestamp_tx_prev_year')))
+            .dy;
+        expect(yToday, lessThan(yYesterday));
+        expect(yYesterday, lessThan(ySameYear));
+        expect(ySameYear, lessThan(yPrevYear));
+      }
+    }
 
     await db.close();
   });

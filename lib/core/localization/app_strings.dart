@@ -281,6 +281,10 @@ class AppStrings {
       ? 'e.g. Coffee, Lunch, Fuel'
       : 'Contoh: Tahu Walik, Kopi, Bensin';
 
+  String get transactionTimeNowPrefix => isEn ? 'Now' : 'Sekarang';
+  String get transactionTimeResetTooltip =>
+      isEn ? 'Reset to current time' : 'Kembali ke sekarang';
+
   String get primaryIncomeSwitchTitle =>
       isEn ? 'Primary Income / Reset Cycle' : 'Pemasukan Utama / Reset Siklus';
   String get primaryIncomeReceivableSub => isEn

@@ -1,17 +1,22 @@
 import 'package:cerah/core/database/app_database.dart';
 import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/localization/app_strings.dart';
 import 'package:cerah/core/models/pocket_model.dart';
 import 'package:cerah/core/models/transaction_model.dart';
+import 'package:cerah/core/preferences/app_preferences_provider.dart';
 import 'package:cerah/core/providers/finance_providers.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:cerah/core/theme/app_colors.dart';
 import 'package:cerah/core/theme/app_theme.dart';
 import 'package:cerah/core/utils/currency_formatter.dart';
+import 'package:cerah/core/utils/transaction_time_formatter.dart';
 import 'package:cerah/features/home/presentation/home_screen.dart';
+import 'package:cerah/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   const fixedNow = 1700000000000;
@@ -853,6 +858,224 @@ void main() {
     expect(find.text('Servis Kipas'), findsNothing);
     expect(find.text('Rp 365.000'), findsWidgets);
     expect(tester.takeException(), isNull);
+
+    await db.close();
+  });
+
+  testWidgets(
+      'Quick-Add Optional Date & Time Picker: default memakai transactionClockProvider, custom initialTimestamp & Date/Time picker tersimpan akurat, anti-future clamp, & 0 overflow 360x800 (ID/EN, Light/Dark)',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final nowDt = DateTime(2026, 11, 22, 14, 30);
+    final nowMs = nowDt.millisecondsSinceEpoch;
+    final twoDaysAgoDt = DateTime(2026, 11, 20, 9, 15);
+    final twoDaysAgoMs = twoDaysAgoDt.millisecondsSinceEpoch;
+    final futureMs = DateTime(2026, 11, 22, 23, 55).millisecondsSinceEpoch;
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: nowMs);
+
+    // 1. Default tanpa menyentuh pemilih waktu -> memakai transactionClockProvider
+    await tester.pumpWidget(
+      buildTestApp(db: db, engine: engine, repo: repo, nowTimestamp: nowMs),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('btn_quick_add')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('btn_pick_transaction_time')), findsOneWidget);
+    expect(find.text('Sekarang • 22 Nov, 14:30'), findsOneWidget);
+    expect(find.byKey(const Key('btn_reset_transaction_time')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('quick_add_amount_field')),
+      '20000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('quick_add_note_field')),
+      'Kopi Sekarang',
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_submit_transaction')));
+
+    var txs = await repo.getTransactions();
+    final defaultTx = txs.firstWhere((t) => t.merchantOrNote == 'Kopi Sekarang');
+    expect(defaultTx.timestamp, equals(nowMs));
+    expect(find.text('Hari ini • 14:30'), findsOneWidget);
+
+    // 2. Pilih tanggal & jam via showDatePicker + showTimePicker (pilih tgl 21 Nov)
+    await tester.tap(find.byKey(const Key('btn_quick_add')));
+    await tester.pumpAndSettle();
+
+    await scrollAndTap(
+      tester,
+      find.byKey(const Key('btn_pick_transaction_time')),
+    );
+    // Pilih tanggal 21 di DatePicker lalu OK
+    await tester.tap(find.text('21'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    // Konfirmasi TimePicker (jam default 14:30)
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('21 Nov, 14:30'), findsOneWidget);
+    expect(find.byKey(const Key('btn_reset_transaction_time')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('quick_add_amount_field')),
+      '15000',
+    );
+    await tester.enterText(
+      find.byKey(const Key('quick_add_note_field')),
+      'Tahu Kemarin',
+    );
+    await scrollAndTap(tester, find.byKey(const Key('btn_submit_transaction')));
+
+    txs = await repo.getTransactions();
+    final pickedTx = txs.firstWhere((t) => t.merchantOrNote == 'Tahu Kemarin');
+    expect(
+      pickedTx.timestamp,
+      equals(DateTime(2026, 11, 21, 14, 30).millisecondsSinceEpoch),
+    );
+    expect(find.text('Kemarin • 14:30'), findsOneWidget);
+
+    // 3. Uji initialTimestamp kustom (2 hari lalu), tombol reset, dan anti-future clamp
+    await tester.pumpWidget(
+      ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          recalculationEngineProvider.overrideWithValue(engine),
+          financeRepositoryProvider.overrideWithValue(repo),
+          currentTimeProvider.overrideWithValue(nowMs),
+          transactionClockProvider.overrideWithValue(() => nowMs),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          locale: const Locale('id'),
+          localizationsDelegates: AppStrings.localizationsDelegates,
+          supportedLocales: AppStrings.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FilledButton(
+                    key: const Key('open_custom_ts'),
+                    onPressed: () => showQuickAddTransactionSheet(
+                      context,
+                      initialAmount: 45000,
+                      initialMerchantOrNote: 'Makan 2 Hari Lalu',
+                      initialTimestamp: twoDaysAgoMs,
+                    ),
+                    child: const Text('Custom TS'),
+                  ),
+                  FilledButton(
+                    key: const Key('open_future_ts'),
+                    onPressed: () => showQuickAddTransactionSheet(
+                      context,
+                      initialAmount: 12000,
+                      initialMerchantOrNote: 'Clamp Masa Depan',
+                      initialTimestamp: futureMs,
+                    ),
+                    child: const Text('Future TS'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // A. Simpan transaksi dengan initialTimestamp 20 Nov 09:15
+    await tester.tap(find.byKey(const Key('open_custom_ts')));
+    await tester.pumpAndSettle();
+    expect(find.text('20 Nov, 09:15'), findsOneWidget);
+    expect(find.byKey(const Key('btn_reset_transaction_time')), findsOneWidget);
+    await scrollAndTap(tester, find.byKey(const Key('btn_submit_transaction')));
+
+    txs = await repo.getTransactions();
+    final twoDaysAgoTx =
+        txs.firstWhere((t) => t.merchantOrNote == 'Makan 2 Hari Lalu');
+    expect(twoDaysAgoTx.timestamp, equals(twoDaysAgoMs));
+
+    // B. initialTimestamp di masa depan otomatis di-clamp ke nowMs & tombol reset kembali ke 'Sekarang'
+    await tester.tap(find.byKey(const Key('open_future_ts')));
+    await tester.pumpAndSettle();
+    expect(find.text('22 Nov, 14:30'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_reset_transaction_time')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sekarang • 22 Nov, 14:30'), findsOneWidget);
+    expect(find.byKey(const Key('btn_reset_transaction_time')), findsNothing);
+    Navigator.of(tester.element(find.byType(QuickAddTransactionSheet))).pop();
+    await tester.pumpAndSettle();
+
+    // 4. Regression 360x800: 0 overflow pada QuickAddTransactionSheet (ID/EN & Light/Dark)
+    for (final locale in [const Locale('id'), const Locale('en')]) {
+      for (final isDark in [false, true]) {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final notifier = AppPreferencesNotifier(
+          initialState: AppPreferencesState(
+            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            locale: locale,
+          ),
+          prefs: prefs,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              financeRepositoryProvider.overrideWithValue(repo),
+              appPreferencesProvider.overrideWith((_) => notifier),
+              currentTimeProvider.overrideWithValue(nowMs),
+              transactionClockProvider.overrideWithValue(() => nowMs),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+              locale: locale,
+              localizationsDelegates: AppStrings.localizationsDelegates,
+              supportedLocales: AppStrings.supportedLocales,
+              home: Scaffold(
+                body: QuickAddTransactionSheet(
+                  initialTimestamp: DateTime(2025, 12, 20, 8, 5)
+                      .millisecondsSinceEpoch,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(
+            TransactionTimeFormatter.formatPickerDateTime(
+              timestampMs:
+                  DateTime(2025, 12, 20, 8, 5).millisecondsSinceEpoch,
+              isEn: locale.languageCode == 'en',
+              nowTimestampMs: nowMs,
+            ),
+          ),
+          findsOneWidget,
+        );
+      }
+    }
 
     await db.close();
   });

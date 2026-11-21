@@ -8,6 +8,7 @@ import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../../core/utils/transaction_time_formatter.dart';
 
 class RecentTransactionsSection extends ConsumerWidget {
   const RecentTransactionsSection({super.key});
@@ -84,6 +85,7 @@ class RecentTransactionsSection extends ConsumerWidget {
     final transactionsAsync = ref.watch(recentTransactionsStreamProvider);
     final accountsAsync = ref.watch(accountsStreamProvider);
     final categoriesAsync = ref.watch(categoriesStreamProvider);
+    final nowTimestamp = ref.watch(currentTimeProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -160,6 +162,7 @@ class RecentTransactionsSection extends ConsumerWidget {
                   tx,
                   accountName,
                   categoryIcon,
+                  nowTimestamp,
                   palette,
                   strings,
                 );
@@ -185,6 +188,7 @@ class RecentTransactionsSection extends ConsumerWidget {
     TransactionModel tx,
     String accountName,
     String? categoryIconName,
+    int nowTimestamp,
     AppPalette palette,
     AppStrings strings,
   ) {
@@ -210,6 +214,11 @@ class RecentTransactionsSection extends ConsumerWidget {
     final displayTitle = tx.merchantOrNote?.trim().isNotEmpty == true
         ? tx.merchantOrNote!.trim()
         : fallbackTitle;
+    final formattedTime = TransactionTimeFormatter.formatTransactionTimestamp(
+      timestampMs: tx.timestamp,
+      nowTimestampMs: nowTimestamp,
+      isEn: strings.isEn,
+    );
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -288,6 +297,19 @@ class RecentTransactionsSection extends ConsumerWidget {
                         ),
                       ),
                   ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  formattedTime,
+                  key: Key('tx_timestamp_${tx.id}'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: palette.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ],
             ),
