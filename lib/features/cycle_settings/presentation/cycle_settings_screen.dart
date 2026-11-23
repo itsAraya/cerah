@@ -9,6 +9,7 @@ import '../../../core/providers/finance_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/cerah_snackbar.dart';
+import '../../accounts/presentation/accounts_screen.dart';
 import '../../backup/presentation/backup_restore_screen.dart';
 import '../../notifications/presentation/notification_settings_screen.dart';
 import '../../qris/presentation/my_qris_sheet.dart';
@@ -265,6 +266,11 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
               children: [
                 _buildAppearanceAndLanguageSection(
                   prefs: prefs,
+                  palette: palette,
+                  strings: strings,
+                ),
+                const SizedBox(height: 12),
+                _buildAccountsEntryCard(
                   palette: palette,
                   strings: strings,
                 ),
@@ -563,6 +569,79 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAccountsEntryCard({
+    required AppPalette palette,
+    required AppStrings strings,
+  }) {
+    return Material(
+      color: palette.surfaceCard,
+      borderRadius: BorderRadius.circular(AppRadii.card),
+      child: InkWell(
+        key: const Key('btn_manage_accounts_settings'),
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const AccountsScreen(),
+            ),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            border: Border.all(color: palette.surfaceBorder),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.softContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.account_balance_wallet_outlined,
+                  color: palette.softContainerText,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.manageAccountsSettingsTitle,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.manageAccountsSettingsSubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: palette.textSecondary,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

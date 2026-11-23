@@ -23,7 +23,8 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
   late final ShareIntakeService _shareIntakeService;
   late final NotificationListenerService _notificationListenerService;
   bool _isProcessingSharedIntake = false;
@@ -32,6 +33,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _shareIntakeService = ref.read(shareIntakeServiceProvider);
     _notificationListenerService = ref.read(notificationListenerServiceProvider);
 
@@ -45,7 +47,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(appClockProvider.notifier).refresh();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _shareIntakeService.clearListener();
     _notificationListenerService.clearListener();
     super.dispose();
@@ -198,6 +208,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         bottom: false,
         child: RefreshIndicator(
           onRefresh: () async {
+            ref.read(appClockProvider.notifier).refresh();
             ref.invalidate(accountsStreamProvider);
             ref.invalidate(pocketsStreamProvider);
             ref.invalidate(allReceivableParticipantsStreamProvider);

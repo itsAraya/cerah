@@ -1,7 +1,9 @@
 import 'package:cerah/core/database/app_database.dart';
+import 'package:cerah/core/engine/recalculation_engine.dart';
 import 'package:cerah/core/models/pocket_model.dart';
 import 'package:cerah/core/models/transaction_model.dart';
 import 'package:cerah/core/providers/finance_providers.dart';
+import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -181,5 +183,82 @@ void main() {
     expect(container.read(mainSafeToSpendProvider).value, equals(1550000));
     expect(container.read(totalReceivablesProvider).value, equals(250000));
     expect(container.read(effectiveMainWithReceivablesProvider).value, equals(1800000));
+  });
+
+  test('AppClockNotifier & archivedPocketsProvider bekerja reaktif tanpa stale clock (Tiket 5.1 & 5.4)', () async {
+    var mutableNow = DateTime(2026, 11, 10, 9, 0).millisecondsSinceEpoch;
+    final localDb = AppDatabase.forTesting(NativeDatabase.memory());
+    const localEngine = RecalculationEngine();
+    final localRepo = FinanceRepository(db: localDb, engine: localEngine);
+    await localRepo.initialize(currentTimestamp: mutableNow);
+
+    await localRepo.recordTransaction(
+      TransactionModel(
+        id: 'tx_gaji_clock',
+        type: 'INCOME',
+        amount: 1400000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        isPrimaryIncome: true,
+        timestamp: mutableNow,
+      ),
+    );
+
+    final localContainer = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(localDb),
+        recalculationEngineProvider.overrideWithValue(localEngine),
+        financeRepositoryProvider.overrideWithValue(localRepo),
+        transactionClockProvider.overrideWithValue(() => mutableNow),
+      ],
+    );
+    addTearDown(() async {
+      localContainer.dispose();
+      await localDb.close();
+    });
+
+    localContainer.listen(currentTimeProvider, (_, _) {});
+    localContainer.listen(activeCycleStatusProvider, (_, _) {});
+    localContainer.listen(dailySpendingLimitProvider, (_, _) {});
+    localContainer.listen(archivedPocketsProvider, (_, _) {});
+    await pumpEventQueue();
+
+    // Hari 1: sisa 14 hari -> 1.400.000 ~/ 14 = 100.000
+    expect(localContainer.read(currentTimeProvider), equals(mutableNow));
+    expect(localContainer.read(activeCycleStatusProvider).value?.remainingDays, equals(14));
+    expect(localContainer.read(dailySpendingLimitProvider).value, equals(100000));
+
+    // Geser jam maju 2 hari lalu panggil refresh()
+    mutableNow += 2 * 86400000;
+    localContainer.read(appClockProvider.notifier).refresh();
+    await pumpEventQueue();
+
+    expect(localContainer.read(currentTimeProvider), equals(mutableNow));
+    expect(localContainer.read(activeCycleStatusProvider).value?.remainingDays, equals(12));
+    expect(localContainer.read(dailySpendingLimitProvider).value, equals(1400000 ~/ 12));
+
+    // Uji archivedPocketsProvider: buat pocket -> arsipkan -> pulihkan
+    await localRepo.createPocket(
+      const PocketModel(
+        id: 'p_arsip_test',
+        name: 'Servis Motor',
+        icon: 'build',
+        behaviorType: PocketModel.behaviorSinkingFund,
+        targetAmount: 200000,
+        allocatedAmount: 50000,
+        isActive: true,
+      ),
+    );
+    await pumpEventQueue();
+    expect(localContainer.read(archivedPocketsProvider).value, isEmpty);
+
+    await localRepo.setPocketActive('p_arsip_test', false);
+    await pumpEventQueue();
+    expect(localContainer.read(archivedPocketsProvider).value?.length, equals(1));
+    expect(localContainer.read(archivedPocketsProvider).value?.first.id, equals('p_arsip_test'));
+
+    await localRepo.restorePocket('p_arsip_test');
+    await pumpEventQueue();
+    expect(localContainer.read(archivedPocketsProvider).value, isEmpty);
   });
 }

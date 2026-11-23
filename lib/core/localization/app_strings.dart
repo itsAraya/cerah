@@ -1334,6 +1334,185 @@ class AppStrings {
   String get backupValidationInvalidData => isEn
       ? 'Backup contains invalid or corrupted fields. Local data was not changed.'
       : 'Backup mengandung kolom tidak valid atau korup. Data lokal tetap aman.';
+
+  // ===========================================================================
+  // ACCOUNTS MANAGEMENT & RECONCILIATION (TIKET 5.3)
+  // ===========================================================================
+  String get manageAccountsSettingsTitle =>
+      isEn ? 'Manage Accounts' : 'Kelola Dompet & Rekening';
+  String get manageAccountsSettingsSubtitle => isEn
+      ? 'Edit wallets, PayLater accounts, default payment, & balance sync'
+      : 'Atur saldo dompet, PayLater, akun utama, & penyesuaian saldo';
+  String get accountsScreenTitle => isEn ? 'Accounts' : 'Dompet & Akun';
+  String get totalLiquidAssetsLabel =>
+      isEn ? 'Total Liquid Assets' : 'Total Aset Likuid';
+  String get totalLiabilityDebtLabel =>
+      isEn ? 'Total Running Debt' : 'Total Utang Berjalan';
+  String get liquidAccountsSectionTitle =>
+      isEn ? 'Wallets & Banks (Liquid)' : 'Dompet & Bank (Likuid)';
+  String get liabilityAccountsSectionTitle =>
+      isEn ? 'PayLater & Liabilities' : 'PayLater & Liabilitas';
+  String get noLiquidAccountsLabel =>
+      isEn ? 'No liquid accounts yet.' : 'Belum ada dompet likuid.';
+  String get noLiabilityAccountsLabel => isEn
+      ? 'No PayLater or liability accounts yet.'
+      : 'Belum ada akun PayLater atau liabilitas.';
+  String get defaultAccountBadge => isEn ? 'Default' : 'Utama';
+  String get liabilityAccountBadge => isEn ? 'Liability' : 'Liabilitas';
+  String get liquidAccountTypeLabel => isEn ? 'Wallet / Bank' : 'Dompet / Bank';
+  String get liabilityAccountTypeLabel =>
+      isEn ? 'PayLater / Debt' : 'PayLater / Utang';
+  String get reconcileBalanceButton =>
+      isEn ? 'Reconcile' : 'Sesuaikan Saldo';
+  String get editAccountButton => isEn ? 'Edit' : 'Edit';
+  String get setDefaultAccountButton =>
+      isEn ? 'Set Default' : 'Jadikan Utama';
+  String get addAccountButton => isEn ? 'Add Account' : 'Tambah Akun';
+  String get addAccountSheetTitle =>
+      isEn ? 'Add Account / Wallet' : 'Tambah Dompet / Akun';
+  String get editAccountSheetTitle =>
+      isEn ? 'Edit Account / Wallet' : 'Edit Dompet / Akun';
+  String get accountNameLabel => isEn ? 'Account Name' : 'Nama Akun / Dompet';
+  String get accountNameHint =>
+      isEn ? 'e.g. BCA, OVO, GoPayLater' : 'Misal: BCA, OVO, GoPayLater';
+  String get accountNameRequiredError => isEn
+      ? 'Account name cannot be empty.'
+      : 'Nama akun tidak boleh kosong.';
+  String get accountTypeLabel => isEn ? 'Account Type' : 'Tipe Akun';
+  String get accountTypeLockedHint => isEn
+      ? 'Account type is locked after creation to protect transaction history.'
+      : 'Tipe akun dikunci setelah dibuat agar riwayat transaksi tetap akurat.';
+  String get initialBalanceLabel =>
+      isEn ? 'Initial Balance (Optional)' : 'Saldo Awal (Opsional)';
+  String get initialDebtLabel =>
+      isEn ? 'Current Running Debt (Optional)' : 'Utang Berjalan Saat Ini (Opsional)';
+  String get currentBalanceReadOnlyLabel =>
+      isEn ? 'Current Balance' : 'Saldo Saat Ini';
+  String get setAsDefaultPaymentTitle =>
+      isEn ? 'Set as Default Payment Account' : 'Jadikan Akun Utama';
+  String get setAsDefaultPaymentSubtitle => isEn
+      ? 'Auto-selected when opening Quick-Add or Scan Receipt.'
+      : 'Otomatis terpilih saat membuka Catat Cepat atau Scan Struk.';
+  String get defaultAccountLockedHint => isEn
+      ? 'This is currently your default wallet. Choose another wallet as default to change it.'
+      : 'Akun ini sedang menjadi akun utama. Pilih dompet lain sebagai utama untuk menggantinya.';
+  String get saveAccountButton => isEn ? 'Save Account' : 'Simpan Akun';
+  String get deleteAccountButton => isEn ? 'Delete Account' : 'Hapus Akun';
+  String get deleteAccountDialogTitle =>
+      isEn ? 'Delete Account?' : 'Hapus Akun?';
+  String deleteAccountDialogBody(String name) => isEn
+      ? 'Account "$name" will be permanently removed. Only unused, non-default accounts can be deleted.'
+      : 'Akun "$name" akan dihapus permanen. Hanya akun tanpa transaksi dan bukan akun utama yang dapat dihapus.';
+  String accountCreatedSnackbar(String name) =>
+      isEn ? 'Account "$name" added.' : 'Akun "$name" berhasil ditambahkan.';
+  String accountUpdatedSnackbar(String name) =>
+      isEn ? 'Account "$name" updated.' : 'Akun "$name" berhasil diperbarui.';
+  String accountDeletedSnackbar(String name) =>
+      isEn ? 'Account "$name" deleted.' : 'Akun "$name" berhasil dihapus.';
+  String defaultAccountChangedSnackbar(String name) => isEn
+      ? '"$name" is now your default payment account.'
+      : '"$name" sekarang menjadi akun pembayaran utama.';
+  String deleteAccountBlockedHasTransactions(int count) => isEn
+      ? 'Cannot delete: this account is still referenced by $count transaction(s).'
+      : 'Tidak dapat dihapus: akun ini masih dirujuk oleh $count transaksi.';
+  String get deleteAccountBlockedOnlyLiquid => isEn
+      ? 'Cannot delete your only liquid wallet account.'
+      : 'Tidak dapat menghapus satu-satunya akun dompet likuid.';
+  String get deleteAccountBlockedIsDefault => isEn
+      ? 'Set another wallet as default first before deleting this account.'
+      : 'Pindahkan akun utama ke dompet lain terlebih dahulu sebelum menghapus akun ini.';
+  String failedToLoadAccounts(Object err) =>
+      isEn ? 'Failed to load accounts: $err' : 'Gagal memuat akun: $err';
+
+  // Reconcile Sheet
+  String get reconcileSheetTitle =>
+      isEn ? 'Reconcile Balance' : 'Sesuaikan Saldo';
+  String get recordedBalanceLabel =>
+      isEn ? 'Recorded Balance' : 'Saldo Tercatat';
+  String get recordedDebtLabel =>
+      isEn ? 'Recorded Debt' : 'Utang Tercatat';
+  String get actualBalanceInputLabel =>
+      isEn ? 'Actual Balance Now' : 'Saldo Aktual Saat Ini';
+  String get actualDebtInputLabel =>
+      isEn ? 'Actual Running Debt Now' : 'Utang Aktual Saat Ini';
+  String get balanceDifferenceLabel => isEn ? 'Difference' : 'Selisih';
+  String get balanceAlreadyMatchesLabel =>
+      isEn ? 'Already matches' : 'Sudah sesuai';
+  String projectedSafeToSpendAfterReconcile(String formattedAmount) => isEn
+      ? 'Projected Safe-to-Spend: $formattedAmount'
+      : 'Proyeksi Uang Bebas Pakai: $formattedAmount';
+  String get reconcileModeLabel =>
+      isEn ? 'Adjustment Method' : 'Metode Penyesuaian';
+  String get reconcileDirectOptionTitle =>
+      isEn ? 'Direct Correction' : 'Koreksi Langsung';
+  String get reconcileDirectOptionSubtitle => isEn
+      ? 'Updates balance directly without affecting expense charts.'
+      : 'Perbarui saldo langsung tanpa mengotori grafik pengeluaran.';
+  String get reconcileRecordTxOptionTitle =>
+      isEn ? 'Record Adjustment Tx' : 'Catat Transaksi Penyesuaian';
+  String get reconcileRecordTxOptionSubtitle => isEn
+      ? 'Updates balance and logs a non-primary adjustment entry in history.'
+      : 'Perbarui saldo sekaligus catat transaksi penyesuaian non-utama di riwayat.';
+  String get reconcileNoteLabel =>
+      isEn ? 'Note (Optional)' : 'Catatan (Opsional)';
+  String get reconcileNoteHint => isEn
+      ? 'e.g. Monthly bank admin fee or balance check'
+      : 'Misal: Cek saldo ATM / biaya admin bank';
+  String get confirmReconcileButton =>
+      isEn ? 'Save Balance' : 'Simpan Saldo';
+  String reconcileSuccessSnackbar(String name, String formattedActual) => isEn
+      ? 'Balance of "$name" synced to $formattedActual.'
+      : 'Saldo "$name" disesuaikan menjadi $formattedActual.';
+  String get reconcileNoChangeSnackbar => isEn
+      ? 'Balance already matches actual amount.'
+      : 'Saldo sudah sesuai dengan nominal aktual.';
+
+  // ===========================================================================
+  // ARCHIVED POCKETS & RESTORE (TIKET 5.4)
+  // ===========================================================================
+  String archivedPocketsChipLabel(int count) =>
+      isEn ? 'Archive ($count)' : 'Arsip ($count)';
+  String get archivedPocketsSheetTitle =>
+      isEn ? 'Archived Pockets' : 'Arsip Pocket';
+  String get archivedPocketsEmptyTitle =>
+      isEn ? 'No Archived Pockets' : 'Tidak Ada Pocket di Arsip';
+  String get archivedPocketsEmptySubtitle => isEn
+      ? 'Deactivated or completed pockets will appear here so you can restore them anytime.'
+      : 'Pocket yang dinonaktifkan atau ditandai selesai akan tampil di sini agar bisa diaktifkan kembali kapan saja.';
+  String get archivedPocketDoneStatus =>
+      isEn ? 'Completed / Inactive' : 'Selesai / Nonaktif';
+  String archivedPocketTargetLabel(String formattedTarget) =>
+      isEn ? 'Last target: $formattedTarget' : 'Target terakhir: $formattedTarget';
+  String archivedPocketLockedLabel(String formattedLocked) =>
+      isEn ? 'Saved allocation: $formattedLocked' : 'Dana tersimpan: $formattedLocked';
+  String get restorePocketButton =>
+      isEn ? 'Restore' : 'Aktifkan Kembali';
+  String get deletePermanentlyButton =>
+      isEn ? 'Delete Permanently' : 'Hapus Permanen';
+  String get restorePocketDialogTitle =>
+      isEn ? 'Restore Pocket?' : 'Aktifkan Kembali Pocket?';
+  String restorePocketDialogBody(
+    String name,
+    String formattedLocked,
+    String formattedProjectedSafe,
+    bool willDeficit,
+  ) {
+    if (isEn) {
+      final base =
+          'Restoring "$name" will lock $formattedLocked back from your Safe-to-Spend (projected: $formattedProjectedSafe).';
+      return willDeficit
+          ? '$base\n\nWarning: Your Safe-to-Spend will become negative (deficit)!'
+          : base;
+    }
+    final base =
+        'Mengaktifkan kembali "$name" akan mengunci $formattedLocked dari Uang Bebas Pakai (proyeksi: $formattedProjectedSafe).';
+    return willDeficit
+        ? '$base\n\nPeringatan: Uang Bebas Pakai akan menjadi minus (defisit)!'
+        : base;
+  }
+  String pocketRestoredSnackbar(String name) => isEn
+      ? 'Pocket "$name" restored to Home.'
+      : 'Pocket "$name" berhasil diaktifkan kembali.';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

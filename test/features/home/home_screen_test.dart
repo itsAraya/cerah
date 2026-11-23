@@ -570,4 +570,100 @@ void main() {
 
     await db.close();
   });
+
+  testWidgets(
+      'Reactive Clock (Tiket 5.1): AppLifecycleState.resumed & pull-to-refresh menyegarkan Hari X/Y, Daily Limit, dan label Hari ini -> Kemarin',
+      (tester) async {
+    var fakeNow = DateTime(2026, 11, 10, 10, 0).millisecondsSinceEpoch;
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    await repo.initialize(currentTimestamp: fakeNow);
+
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_gaji_day1',
+        type: 'INCOME',
+        amount: 1400000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        merchantOrNote: 'Gaji Hari 1',
+        isPrimaryIncome: true,
+        timestamp: fakeNow,
+      ),
+    );
+
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final notifier = AppPreferencesNotifier(
+      initialState: const AppPreferencesState(
+        themeMode: ThemeMode.light,
+        locale: Locale('id'),
+      ),
+      prefs: prefs,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          recalculationEngineProvider.overrideWithValue(engine),
+          financeRepositoryProvider.overrideWithValue(repo),
+          appPreferencesProvider.overrideWith((_) => notifier),
+          // Sengaja hanya override transactionClockProvider (bukan currentTimeProvider)
+          // agar alur AppClockNotifier -> currentTimeProvider teruji penuh.
+          transactionClockProvider.overrideWithValue(() => fakeNow),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          locale: const Locale('id'),
+          localizationsDelegates: AppStrings.localizationsDelegates,
+          supportedLocales: AppStrings.supportedLocales,
+          home: const HomeScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Hari 1: Hari 1/14, Sisa 14 hr, Daily Limit = 1.400.000 ~/ 14 = 100.000, label 'Hari ini • 10:00'
+    expect(find.text('Hari 1/14'), findsOneWidget);
+    expect(find.text('Sisa 14 hr'), findsOneWidget);
+    expect(find.text('Batas aman hari ini: Rp 100.000 / hari'), findsOneWidget);
+    expect(find.text('Hari ini • 10:00'), findsOneWidget);
+
+    // 1. Pindah hari (+1 hari) -> trigger AppLifecycleState.resumed
+    fakeNow = DateTime(2026, 11, 11, 10, 0).millisecondsSinceEpoch;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    // Hari 2: Hari 2/14, Sisa 13 hr, Daily Limit = 1.400.000 ~/ 13 = 107.692, label 'Kemarin • 10:00'
+    expect(find.text('Hari 2/14'), findsOneWidget);
+    expect(find.text('Sisa 13 hr'), findsOneWidget);
+    expect(find.text('Batas aman hari ini: Rp 107.692 / hari'), findsOneWidget);
+    expect(find.text('Kemarin • 10:00'), findsOneWidget);
+
+    // 2. Pindah hari (+1 hari lagi) -> trigger pull-to-refresh di HomeScreen
+    fakeNow = DateTime(2026, 11, 12, 10, 0).millisecondsSinceEpoch;
+    await tester.fling(
+      find.byType(SingleChildScrollView),
+      const Offset(0, 350),
+      1000,
+    );
+    await tester.pumpAndSettle();
+
+    // Hari 3: Hari 3/14, Sisa 12 hr, Daily Limit = 1.400.000 ~/ 12 = 116.666, label '10 Nov • 10:00'
+    expect(find.text('Hari 3/14'), findsOneWidget);
+    expect(find.text('Sisa 12 hr'), findsOneWidget);
+    expect(find.text('Batas aman hari ini: Rp 116.666 / hari'), findsOneWidget);
+    expect(find.text('10 Nov • 10:00'), findsOneWidget);
+
+    // Pastikan dispose membersihkan WidgetsBindingObserver tanpa error
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await db.close();
+  });
 }

@@ -288,22 +288,40 @@ class RecalculationEngine {
     }
   }
 
-  /// Menyimulasikan potongan kewajiban otomatis untuk pocket aktif
-  /// (`FIXED_COMMITMENT`, `SINKING_FUND`, `DEBT_PAYABLE`, serta `INSTALLMENT_RESERVE` dengan `targetAmount > 0`)
-  /// pada durasi siklus tertentu tanpa memodifikasi state database.
+  /// Predikat tunggal bersama untuk menentukan apakah sebuah pocket berhak menerima
+  /// potongan kewajiban otomatis saat pemasukan utama dicatat maupun dalam simulasi
+  /// potongan siklus.
+  ///
+  /// Mengecualikan:
+  /// - Pocket nonaktif (`!pocket.isActive`)
+  /// - Piutang teman (`DEBT_RECEIVABLE`)
+  /// - Batas jajan (`SPENDING_CAP`)
+  /// - Akrual murni PayLater (`INSTALLMENT_RESERVE` dengan `targetAmount <= 0`)
+  bool isEligibleForAutomaticObligationCut(PocketModel pocket) {
+    if (!pocket.isActive) return false;
+    switch (pocket.behaviorType) {
+      case PocketModel.behaviorFixedCommitment:
+      case PocketModel.behaviorSinkingFund:
+      case PocketModel.behaviorDebtPayable:
+        return true;
+      case PocketModel.behaviorInstallmentReserve:
+        return pocket.targetAmount > 0;
+      case PocketModel.behaviorDebtReceivable:
+      case PocketModel.behaviorSpendingCap:
+      default:
+        return false;
+    }
+  }
+
+  /// Menyimulasikan potongan kewajiban otomatis untuk pocket aktif yang memenuhi
+  /// `isEligibleForAutomaticObligationCut` pada durasi siklus tertentu tanpa
+  /// memodifikasi state database.
   List<ObligationCutSimulation> simulateObligationCuts({
     required List<PocketModel> pockets,
     required int cycleDurationDays,
   }) {
     final safeDays = max(1, cycleDurationDays);
-    final eligiblePockets = pockets.where(
-      (p) =>
-          p.isActive &&
-          (p.behaviorType == 'FIXED_COMMITMENT' ||
-              p.behaviorType == 'SINKING_FUND' ||
-              p.behaviorType == behaviorDebtPayable ||
-              (p.behaviorType == 'INSTALLMENT_RESERVE' && p.targetAmount > 0)),
-    );
+    final eligiblePockets = pockets.where(isEligibleForAutomaticObligationCut);
 
     return eligiblePockets.map((pocket) {
       final rawCut = _calculateRawCut(pocket, safeDays);
@@ -358,14 +376,16 @@ class RecalculationEngine {
     }).toList();
   }
 
-  /// Menghitung potongan kewajiban otomatis pada pocket yang aktif dengan aturan anti-overdeduction.
-  /// Mengecualikan DEBT_RECEIVABLE agar pemasukan utama tidak pernah memotong otomatis ke pocket piutang.
+  /// Menghitung potongan kewajiban otomatis pada pocket yang memenuhi
+  /// `isEligibleForAutomaticObligationCut` dengan aturan anti-overdeduction.
+  /// Mengecualikan pocket nonaktif, `DEBT_RECEIVABLE`, `SPENDING_CAP`, serta
+  /// `INSTALLMENT_RESERVE` akrual murni (`targetAmount <= 0`).
   List<PocketModel> calculateObligationCuts({
     required List<PocketModel> pockets,
     required int cycleDurationDays,
   }) {
     return pockets.map((pocket) {
-      if (!pocket.isActive || pocket.behaviorType == behaviorDebtReceivable) {
+      if (!isEligibleForAutomaticObligationCut(pocket)) {
         return pocket;
       }
 

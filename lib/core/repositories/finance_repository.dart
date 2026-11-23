@@ -14,6 +14,44 @@ import '../models/pocket_model.dart';
 import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
 
+class AccountReconciliationResult {
+  final AccountModel updatedAccount;
+  final int previousBalance;
+  final int actualBalance;
+  final int delta;
+  final bool recordedTransaction;
+  final String? transactionId;
+
+  const AccountReconciliationResult({
+    required this.updatedAccount,
+    required this.previousBalance,
+    required this.actualBalance,
+    required this.delta,
+    required this.recordedTransaction,
+    this.transactionId,
+  });
+}
+
+enum AccountDeleteBlockReason {
+  hasTransactions,
+  onlyLiquidAccount,
+  isDefaultLiquidAccount,
+}
+
+class AccountDeleteBlockedException implements Exception {
+  final AccountDeleteBlockReason reason;
+  final int transactionCount;
+
+  const AccountDeleteBlockedException({
+    required this.reason,
+    this.transactionCount = 0,
+  });
+
+  @override
+  String toString() =>
+      'AccountDeleteBlockedException(reason: $reason, transactionCount: $transactionCount)';
+}
+
 class FinanceRepository {
   final AppDatabase db;
   final RecalculationEngine engine;
@@ -206,6 +244,22 @@ class FinanceRepository {
           allocatedAmount: Value(0),
           isActive: Value(true),
         ),
+      );
+    });
+  }
+
+  /// Mengaktifkan kembali pocket dari arsip secara atomik (`isActive = true`)
+  /// tanpa merusak riwayat transaksi maupun peserta piutang terkait.
+  Future<void> restorePocket(String pocketId) async {
+    await db.transaction(() async {
+      final existing = await (db.select(db.pockets)
+            ..where((p) => p.id.equals(pocketId)))
+          .getSingleOrNull();
+      if (existing == null) {
+        throw StateError('Pocket $pocketId tidak ditemukan');
+      }
+      await (db.update(db.pockets)..where((p) => p.id.equals(pocketId))).write(
+        const PocketsCompanion(isActive: Value(true)),
       );
     });
   }
@@ -494,21 +548,264 @@ class FinanceRepository {
   // ==========================================
 
   Future<void> createAccount(AccountModel account) async {
-    await db.into(db.accounts).insert(account.toCompanion());
+    final normalized = account.type == 'LIQUID'
+        ? account
+        : account.copyWith(isDefaultPayment: false);
+    await db.transaction(() async {
+      if (normalized.type == 'LIQUID' && normalized.isDefaultPayment) {
+        await db.update(db.accounts).write(
+              const AccountsCompanion(isDefaultPayment: Value(false)),
+            );
+      }
+      await db.into(db.accounts).insert(normalized.toCompanion());
+    });
   }
 
   Future<void> updateAccount(AccountModel account) async {
-    await (db.update(db.accounts)..where((a) => a.id.equals(account.id))).write(account.toCompanion());
+    await db.transaction(() async {
+      final existingRow = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(account.id)))
+          .getSingleOrNull();
+      if (existingRow == null) {
+        throw StateError('Account ${account.id} tidak ditemukan');
+      }
+      final existing = existingRow.toModel();
+
+      var normalized = account.type == 'LIQUID'
+          ? account
+          : account.copyWith(isDefaultPayment: false);
+
+      // Proteksi Akun Default Tunggal: cegah aplikasi kehilangan akun pembayaran
+      // default ketika user menyimpan perubahan pada akun LIQUID default aktif.
+      if (existing.type == 'LIQUID' &&
+          existing.isDefaultPayment &&
+          (!normalized.isDefaultPayment || normalized.type != 'LIQUID')) {
+        final otherDefaults = await (db.select(db.accounts)
+              ..where(
+                (a) =>
+                    a.id.isNotValue(existing.id) &
+                    a.type.equals('LIQUID') &
+                    a.isDefaultPayment.equals(true),
+              ))
+            .get();
+        if (otherDefaults.isEmpty) {
+          normalized = normalized.copyWith(
+            type: 'LIQUID',
+            isDefaultPayment: true,
+          );
+        }
+      }
+
+      if (normalized.type == 'LIQUID' && normalized.isDefaultPayment) {
+        await (db.update(db.accounts)
+              ..where((a) => a.id.isNotValue(normalized.id)))
+            .write(const AccountsCompanion(isDefaultPayment: Value(false)));
+      }
+
+      await (db.update(db.accounts)..where((a) => a.id.equals(normalized.id)))
+          .write(normalized.toCompanion());
+    });
   }
 
   Future<void> setDefaultAccount(String accountId) async {
     await db.transaction(() async {
+      final targetRow = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(accountId)))
+          .getSingleOrNull();
+      if (targetRow == null) {
+        throw StateError('Account $accountId tidak ditemukan');
+      }
+      if (targetRow.type != 'LIQUID') {
+        throw ArgumentError(
+          'Hanya akun bertipe LIQUID yang dapat dijadikan akun pembayaran utama ($accountId)',
+        );
+      }
       await db.update(db.accounts).write(
             const AccountsCompanion(isDefaultPayment: Value(false)),
           );
       await (db.update(db.accounts)..where((a) => a.id.equals(accountId))).write(
             const AccountsCompanion(isDefaultPayment: Value(true)),
           );
+    });
+  }
+
+  /// Menyesuaikan (reconcile) saldo akun secara atomik (100% `int` murni).
+  ///
+  /// - Menghitung `delta = actualBalance - previousBalance`.
+  /// - Memperbarui `accounts.balance = actualBalance` secara langsung di dalam
+  ///   `db.transaction(...)`.
+  /// - Jika [recordAdjustmentTransaction] bernilai `false`, saldo dikoreksi
+  ///   langsung tanpa mencatat transaksi agar grafik pengeluaran/Analitik bersih.
+  /// - Jika [recordAdjustmentTransaction] bernilai `true` dan `delta != 0`,
+  ///   menyisipkan baris transaksi penyesuaian langsung ke tabel `transactions`
+  ///   (BUKAN memanggil `recordTransaction`) agar tidak terjadi mutasi ganda pada
+  ///   saldo akun, tidak me-reset siklus, dan tidak mengubah `INSTALLMENT_RESERVE`.
+  Future<AccountReconciliationResult> reconcileAccountBalance({
+    required String accountId,
+    required int actualBalance,
+    required bool recordAdjustmentTransaction,
+    int? timestamp,
+    String? note,
+  }) async {
+    const uuid = Uuid();
+    return await db.transaction<AccountReconciliationResult>(() async {
+      final accountRow = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(accountId)))
+          .getSingleOrNull();
+      if (accountRow == null) {
+        throw StateError('Account $accountId tidak ditemukan');
+      }
+      final account = accountRow.toModel();
+      if (account.type == 'LIABILITY' && actualBalance < 0) {
+        throw ArgumentError(
+          'Saldo utang akun LIABILITY tidak boleh bernilai negatif ($actualBalance)',
+        );
+      }
+
+      final previousBalance = account.balance;
+      final delta = actualBalance - previousBalance;
+      if (delta == 0) {
+        return AccountReconciliationResult(
+          updatedAccount: account,
+          previousBalance: previousBalance,
+          actualBalance: actualBalance,
+          delta: 0,
+          recordedTransaction: false,
+        );
+      }
+
+      final updatedAccount = account.copyWith(balance: actualBalance);
+      await (db.update(db.accounts)..where((a) => a.id.equals(account.id)))
+          .write(AccountsCompanion(balance: Value(actualBalance)));
+
+      String? createdTxId;
+      if (recordAdjustmentTransaction) {
+        final allCategories = (await db.select(db.categories).get())
+            .map((c) => c.toModel())
+            .toList();
+        if (allCategories.isEmpty) {
+          throw StateError('Tidak ada kategori untuk mencatat transaksi penyesuaian');
+        }
+
+        final String txType;
+        final String resolvedCategoryId;
+        if (account.type == 'LIQUID') {
+          if (delta > 0) {
+            txType = 'INCOME';
+            resolvedCategoryId = _resolveAdjustmentCategoryId(
+              allCategories,
+              preferredIds: const ['cat_income_lainnya'],
+              fallbackType: 'INCOME',
+            );
+          } else {
+            txType = 'EXPENSE';
+            resolvedCategoryId = _resolveAdjustmentCategoryId(
+              allCategories,
+              preferredIds: const ['cat_lainnya'],
+              fallbackType: 'EXPENSE',
+            );
+          }
+        } else {
+          // Akun LIABILITY: kenaikan utang dicatat sebagai EXPENSE; penurunan
+          // utang dicatat sebagai TRANSFER agar tidak mencemari arus kas INCOME.
+          txType = delta > 0 ? 'EXPENSE' : 'TRANSFER';
+          resolvedCategoryId = _resolveAdjustmentCategoryId(
+            allCategories,
+            preferredIds: const ['cat_cicilan', 'cat_lainnya'],
+            fallbackType: 'EXPENSE',
+          );
+        }
+
+        final trimmedNote = note?.trim() ?? '';
+        createdTxId = 'tx_${uuid.v4()}';
+        final adjustmentTx = TransactionModel(
+          id: createdTxId,
+          type: txType,
+          amount: delta.abs(),
+          accountId: account.id,
+          pocketId: null,
+          categoryId: resolvedCategoryId,
+          merchantOrNote: trimmedNote.isNotEmpty
+              ? trimmedNote
+              : 'Penyesuaian Saldo (${account.name})',
+          isPrimaryIncome: false,
+          timestamp: timestamp ?? DateTime.now().millisecondsSinceEpoch,
+        );
+        await db.into(db.transactions).insert(adjustmentTx.toCompanion());
+      }
+
+      return AccountReconciliationResult(
+        updatedAccount: updatedAccount,
+        previousBalance: previousBalance,
+        actualBalance: actualBalance,
+        delta: delta,
+        recordedTransaction: createdTxId != null,
+        transactionId: createdTxId,
+      );
+    });
+  }
+
+  String _resolveAdjustmentCategoryId(
+    List<CategoryModel> categories, {
+    required List<String> preferredIds,
+    required String fallbackType,
+  }) {
+    for (final preferredId in preferredIds) {
+      for (final category in categories) {
+        if (category.id == preferredId) {
+          return category.id;
+        }
+      }
+    }
+    for (final category in categories) {
+      if (category.type == fallbackType) {
+        return category.id;
+      }
+    }
+    return categories.first.id;
+  }
+
+  /// Menghapus akun secara atomik dengan proteksi integritas FK & akun default:
+  /// - Ditolak jika akun masih dirujuk oleh minimal 1 transaksi.
+  /// - Ditolak jika akun adalah satu-satunya akun `LIQUID`.
+  /// - Ditolak jika akun `LIQUID` sedang menjadi akun pembayaran utama (`isDefaultPayment`).
+  Future<void> deleteAccount(String accountId) async {
+    await db.transaction(() async {
+      final accountRow = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(accountId)))
+          .getSingleOrNull();
+      if (accountRow == null) {
+        throw StateError('Account $accountId tidak ditemukan');
+      }
+      final account = accountRow.toModel();
+
+      final referencedTxs = await (db.select(db.transactions)
+            ..where((t) => t.accountId.equals(accountId)))
+          .get();
+      if (referencedTxs.isNotEmpty) {
+        throw AccountDeleteBlockedException(
+          reason: AccountDeleteBlockReason.hasTransactions,
+          transactionCount: referencedTxs.length,
+        );
+      }
+
+      if (account.type == 'LIQUID') {
+        final liquidAccounts = await (db.select(db.accounts)
+              ..where((a) => a.type.equals('LIQUID')))
+            .get();
+        if (liquidAccounts.length <= 1) {
+          throw const AccountDeleteBlockedException(
+            reason: AccountDeleteBlockReason.onlyLiquidAccount,
+          );
+        }
+        if (account.isDefaultPayment) {
+          throw const AccountDeleteBlockedException(
+            reason: AccountDeleteBlockReason.isDefaultLiquidAccount,
+          );
+        }
+      }
+
+      await (db.delete(db.accounts)..where((a) => a.id.equals(accountId))).go();
     });
   }
 

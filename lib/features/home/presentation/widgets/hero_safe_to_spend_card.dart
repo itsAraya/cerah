@@ -9,6 +9,7 @@ import '../../../../core/providers/finance_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
+import '../../../accounts/presentation/accounts_screen.dart';
 
 class HeroSafeToSpendCard extends ConsumerStatefulWidget {
   const HeroSafeToSpendCard({super.key});
@@ -412,20 +413,58 @@ class _HeroSafeToSpendCardState extends ConsumerState<HeroSafeToSpendCard>
                             spacing: 12,
                             runSpacing: 6,
                             alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Text(
-                                strings.totalBankBalance(
-                                  CurrencyFormatter.formatRupiah(totalLiquid),
-                                ),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isDeficit
-                                      ? palette.textSecondary
-                                      : Colors.white.withValues(alpha: 0.88),
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
+                              GestureDetector(
+                                key: const Key('hero_total_bank_balance_tap'),
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => const AccountsScreen(),
+                                    ),
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          strings.totalBankBalance(
+                                            CurrencyFormatter.formatRupiah(
+                                              totalLiquid,
+                                            ),
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: isDeficit
+                                                ? palette.textSecondary
+                                                : Colors.white
+                                                    .withValues(alpha: 0.92),
+                                            fontWeight: FontWeight.w700,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 14,
+                                        color: isDeficit
+                                            ? palette.textSecondary
+                                            : Colors.white
+                                                .withValues(alpha: 0.88),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                               Text(

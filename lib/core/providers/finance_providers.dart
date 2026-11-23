@@ -78,12 +78,29 @@ final recalculationEngineProvider = Provider<RecalculationEngine>((ref) {
   return const RecalculationEngine();
 });
 
-final currentTimeProvider = Provider<int>((ref) {
-  return DateTime.now().millisecondsSinceEpoch;
-});
+class AppClockNotifier extends StateNotifier<int> {
+  final int Function() _nowProvider;
+
+  AppClockNotifier(this._nowProvider) : super(_nowProvider());
+
+  /// Menyegarkan timestamp aktif dari sumber jam terkini (dipanggil saat
+  /// `AppLifecycleState.resumed`, gestur *pull-to-refresh*, atau restore DB).
+  void refresh() {
+    state = _nowProvider();
+  }
+}
 
 final transactionClockProvider = Provider<int Function()>((ref) {
   return () => DateTime.now().millisecondsSinceEpoch;
+});
+
+final appClockProvider = StateNotifierProvider<AppClockNotifier, int>((ref) {
+  final clock = ref.watch(transactionClockProvider);
+  return AppClockNotifier(clock);
+});
+
+final currentTimeProvider = Provider<int>((ref) {
+  return ref.watch(appClockProvider);
 });
 
 final financeRepositoryProvider = Provider<FinanceRepository>((ref) {
@@ -364,11 +381,20 @@ final analyticsSnapshotProvider =
   return const AsyncValue.loading();
 });
 
+final archivedPocketsProvider = Provider<AsyncValue<List<PocketModel>>>((ref) {
+  final pocketsAsync = ref.watch(pocketsStreamProvider);
+  return pocketsAsync.whenData(
+    (pockets) => pockets.where((p) => !p.isActive).toList(),
+  );
+});
+
 /// Menyegarkan seluruh stream & derived Riverpod providers setelah proses
 /// restore database selesai, TANPA menyentuh / meng-invalidate `appDatabaseProvider`.
 void invalidateFinanceProviders(WidgetRef ref) {
+  ref.read(appClockProvider.notifier).refresh();
   ref.invalidate(accountsStreamProvider);
   ref.invalidate(pocketsStreamProvider);
+  ref.invalidate(archivedPocketsProvider);
   ref.invalidate(categoriesStreamProvider);
   ref.invalidate(cycleSettingsStreamProvider);
   ref.invalidate(transactionsStreamProvider);

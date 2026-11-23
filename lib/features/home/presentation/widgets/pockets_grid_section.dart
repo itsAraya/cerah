@@ -10,6 +10,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../pockets/presentation/utils/pocket_ui_helpers.dart';
+import '../../../pockets/presentation/widgets/archived_pockets_sheet.dart';
 import '../../../pockets/presentation/widgets/pocket_form_bottom_sheet.dart';
 import '../../../pockets/presentation/widgets/receivable_detail_sheet.dart';
 
@@ -26,6 +27,8 @@ class PocketsGridSection extends ConsumerWidget {
     final strings = AppStrings.of(context);
     final palette = AppPalette.of(context);
     final pocketsAsync = ref.watch(pocketsStreamProvider);
+    final archivedPockets =
+        ref.watch(archivedPocketsProvider).valueOrNull ?? const [];
     final allParticipants =
         ref.watch(allReceivableParticipantsStreamProvider).value ?? const [];
     final participantsByPocket = <String, List<ReceivableParticipantModel>>{};
@@ -38,7 +41,7 @@ class PocketsGridSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: Text(
@@ -54,28 +57,83 @@ class PocketsGridSection extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 8),
-            pocketsAsync.when(
-              data: (pockets) {
-                final totalLocked = engine.calculateTotalLockedPockets(pockets);
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: palette.softContainer,
-                    borderRadius: BorderRadius.circular(100),
-                  ),
-                  child: Text(
-                    CurrencyFormatter.formatRupiah(totalLocked),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: palette.softContainerText,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 226),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (archivedPockets.isNotEmpty)
+                    Material(
+                      color: palette.surfaceCard,
+                      borderRadius: BorderRadius.circular(100),
+                      child: InkWell(
+                        key: const Key('btn_open_archived_pockets'),
+                        onTap: () => showArchivedPocketsSheet(context),
+                        borderRadius: BorderRadius.circular(100),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.inventory_2_outlined,
+                                size: 13,
+                                color: palette.textSecondary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                strings.archivedPocketsChipLabel(
+                                  archivedPockets.length,
+                                ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.textSecondary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
+                  pocketsAsync.when(
+                    data: (pockets) {
+                      final totalLocked =
+                          engine.calculateTotalLockedPockets(pockets);
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.softContainer,
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                        child: Text(
+                          CurrencyFormatter.formatRupiah(totalLocked),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: palette.softContainerText,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      );
+                    },
+                    loading: () => const SizedBox.shrink(),
+                    error: (err, stack) => const SizedBox.shrink(),
                   ),
-                );
-              },
-              loading: () => const SizedBox.shrink(),
-              error: (err, stack) => const SizedBox.shrink(),
+                ],
+              ),
             ),
           ],
         ),

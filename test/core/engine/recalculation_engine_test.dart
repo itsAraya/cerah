@@ -1167,4 +1167,190 @@ void main() {
       },
     );
   });
+
+  group('RecalculationEngine — Predikat Tunggal SPENDING_CAP (Tiket 5.1)', () {
+    const engine = RecalculationEngine();
+
+    test(
+      'isEligibleForAutomaticObligationCut sinkron 100% antara calculateObligationCuts, processTransaction, dan simulateObligationCuts',
+      () {
+        const fixedActive = PocketModel(
+          id: 'p_fixed',
+          name: 'Kirim Kakak',
+          icon: 'family_restroom',
+          behaviorType: PocketModel.behaviorFixedCommitment,
+          targetAmount: 200000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        );
+        const sinkingActive = PocketModel(
+          id: 'p_sinking',
+          name: 'Servis',
+          icon: 'build',
+          behaviorType: PocketModel.behaviorSinkingFund,
+          targetAmount: 300000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        );
+        const debtPayableActive = PocketModel(
+          id: 'p_debt',
+          name: 'Hutangku',
+          icon: 'handshake',
+          behaviorType: PocketModel.behaviorDebtPayable,
+          targetAmount: 400000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        );
+        const installmentWithTarget = PocketModel(
+          id: 'p_inst_target',
+          name: 'Cicilan HP',
+          icon: 'credit_card',
+          behaviorType: PocketModel.behaviorInstallmentReserve,
+          targetAmount: 100000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        );
+        const installmentAccrualOnly = PocketModel(
+          id: 'p_inst_zero',
+          name: 'Cadangan PayLater',
+          icon: 'credit_card',
+          behaviorType: PocketModel.behaviorInstallmentReserve,
+          targetAmount: 0,
+          allocatedAmount: 0,
+          allocationRule: 'FIXED_PER_INCOME',
+          customSplitValue: 50000,
+          isActive: true,
+        );
+        const spendingCapAuto = PocketModel(
+          id: 'p_cap_auto',
+          name: 'Batas Jajan Auto',
+          icon: 'wallet',
+          behaviorType: PocketModel.behaviorSpendingCap,
+          targetAmount: 200000,
+          allocatedAmount: 0,
+          allocationRule: 'AUTO_BY_CYCLE',
+          isActive: true,
+        );
+        const spendingCapFixed = PocketModel(
+          id: 'p_cap_fixed',
+          name: 'Batas Jajan Tetap',
+          icon: 'wallet',
+          behaviorType: PocketModel.behaviorSpendingCap,
+          targetAmount: 200000,
+          allocatedAmount: 25000,
+          allocationRule: 'FIXED_PER_INCOME',
+          customSplitValue: 50000,
+          isActive: true,
+        );
+        const receivableActive = PocketModel(
+          id: 'p_receivable',
+          name: 'Piutang Teman',
+          icon: 'handshake',
+          behaviorType: PocketModel.behaviorDebtReceivable,
+          targetAmount: 0,
+          allocatedAmount: 50000,
+          isActive: true,
+        );
+        const inactiveFixed = PocketModel(
+          id: 'p_inactive',
+          name: 'Arsip',
+          icon: 'savings',
+          behaviorType: PocketModel.behaviorFixedCommitment,
+          targetAmount: 200000,
+          allocatedAmount: 0,
+          isActive: false,
+        );
+
+        expect(engine.isEligibleForAutomaticObligationCut(fixedActive), isTrue);
+        expect(engine.isEligibleForAutomaticObligationCut(sinkingActive), isTrue);
+        expect(engine.isEligibleForAutomaticObligationCut(debtPayableActive), isTrue);
+        expect(engine.isEligibleForAutomaticObligationCut(installmentWithTarget), isTrue);
+        expect(engine.isEligibleForAutomaticObligationCut(installmentAccrualOnly), isFalse);
+        expect(engine.isEligibleForAutomaticObligationCut(spendingCapAuto), isFalse);
+        expect(engine.isEligibleForAutomaticObligationCut(spendingCapFixed), isFalse);
+        expect(engine.isEligibleForAutomaticObligationCut(receivableActive), isFalse);
+        expect(engine.isEligibleForAutomaticObligationCut(inactiveFixed), isFalse);
+
+        const allPockets = [
+          fixedActive,
+          sinkingActive,
+          debtPayableActive,
+          installmentWithTarget,
+          installmentAccrualOnly,
+          spendingCapAuto,
+          spendingCapFixed,
+          receivableActive,
+          inactiveFixed,
+        ];
+
+        // 1. simulateObligationCuts hanya mengembalikan 4 pocket eligible
+        final sims = engine.simulateObligationCuts(
+          pockets: allPockets,
+          cycleDurationDays: 14,
+        );
+        expect(
+          sims.map((s) => s.pocket.id).toList(),
+          equals(['p_fixed', 'p_sinking', 'p_debt', 'p_inst_target']),
+        );
+
+        // 2. calculateObligationCuts tidak memotong SPENDING_CAP, DEBT_RECEIVABLE, akrual murni, maupun nonaktif
+        final cutResult = engine.calculateObligationCuts(
+          pockets: allPockets,
+          cycleDurationDays: 14,
+        );
+        final byId = {for (final p in cutResult) p.id: p};
+        expect(byId['p_fixed']!.allocatedAmount, equals(100000));
+        expect(byId['p_sinking']!.allocatedAmount, equals(150000));
+        expect(byId['p_debt']!.allocatedAmount, equals(200000));
+        expect(byId['p_inst_target']!.allocatedAmount, equals(50000));
+        expect(byId['p_inst_zero']!.allocatedAmount, equals(0));
+        expect(byId['p_cap_auto']!.allocatedAmount, equals(0));
+        expect(byId['p_cap_fixed']!.allocatedAmount, equals(25000));
+        expect(byId['p_receivable']!.allocatedAmount, equals(50000));
+        expect(byId['p_inactive']!.allocatedAmount, equals(0));
+
+        // 3. processTransaction (pemasukan utama) juga tidak memotong SPENDING_CAP
+        const now = 1700000000000;
+        final txResult = engine.processTransaction(
+          transaction: const TransactionModel(
+            id: 'tx_primary',
+            type: 'INCOME',
+            amount: 1000000,
+            accountId: 'acc_jago',
+            categoryId: 'cat_gaji',
+            isPrimaryIncome: true,
+            timestamp: now,
+          ),
+          accounts: const [
+            AccountModel(
+              id: 'acc_jago',
+              name: 'Bank Jago',
+              type: 'LIQUID',
+              balance: 0,
+              isDefaultPayment: true,
+            ),
+          ],
+          pockets: const [fixedActive, spendingCapAuto, spendingCapFixed],
+          cycleSettings: const CycleSettingsModel(
+            id: 1,
+            cycleDurationDays: 14,
+            triggerMode: 'EVENT_DRIVEN',
+            activeCycleStart: now,
+            activeCycleEnd: now + (14 * 86400000),
+          ),
+          currentTimestamp: now,
+        );
+        final txPocketsById = {for (final p in txResult.pockets) p.id: p};
+        expect(txPocketsById['p_fixed']!.allocatedAmount, equals(100000));
+        expect(txPocketsById['p_cap_auto']!.allocatedAmount, equals(0));
+        expect(txPocketsById['p_cap_fixed']!.allocatedAmount, equals(25000));
+        // Main Safe-to-Spend = 1.000.000 - (100.000 + 0 + 25.000) = 875.000
+        expect(txResult.mainSafeToSpend, equals(875000));
+      },
+    );
+  });
 }
