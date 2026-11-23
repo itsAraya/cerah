@@ -1,4 +1,4 @@
-package com.example.cerah
+package com.araya.cerah
 
 import android.Manifest
 import android.app.Notification
@@ -21,6 +21,9 @@ class CerahNotificationListener : NotificationListenerService() {
     companion object {
         const val PREFS_NAME = "cerah_notification_prefs"
         const val KEY_WHITELIST = "whitelisted_packages"
+        const val KEY_LOCALE_CODE = "locale_code"
+        private const val FLUTTER_PREFS_NAME = "FlutterSharedPreferences"
+        private const val FLUTTER_LOCALE_KEY = "flutter.cerah_locale_code"
 
         val DEFAULT_WHITELIST: Set<String> = setOf(
             "com.jago.digitalBanking",
@@ -47,6 +50,63 @@ class CerahNotificationListener : NotificationListenerService() {
         private val listenerConnected = AtomicBoolean(false)
 
         fun isServiceConnected(): Boolean = listenerConnected.get()
+
+        fun normalizeLocaleCode(raw: String?): String {
+            return if (raw?.trim()?.lowercase(Locale.ROOT)?.startsWith("en") == true) {
+                "en"
+            } else {
+                "id"
+            }
+        }
+
+        fun readLocaleCode(context: Context): String {
+            val nativePrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val nativeLocale = nativePrefs.getString(KEY_LOCALE_CODE, null)
+            if (!nativeLocale.isNullOrBlank()) {
+                return normalizeLocaleCode(nativeLocale)
+            }
+            val flutterPrefs = context.getSharedPreferences(FLUTTER_PREFS_NAME, Context.MODE_PRIVATE)
+            val flutterLocale = flutterPrefs.getString(FLUTTER_LOCALE_KEY, null)
+            return normalizeLocaleCode(flutterLocale)
+        }
+
+        fun saveLocaleCode(context: Context, rawLocaleCode: String?) {
+            val normalized = normalizeLocaleCode(rawLocaleCode)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putString(KEY_LOCALE_CODE, normalized).apply()
+            syncNotificationChannelLocale(context, normalized)
+        }
+
+        fun syncNotificationChannelLocale(
+            context: Context,
+            overrideLocaleCode: String? = null,
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                        ?: return
+                val isEnglish =
+                    normalizeLocaleCode(overrideLocaleCode ?: readLocaleCode(context)) == "en"
+                val channelName = if (isEnglish) {
+                    "Automatic Transaction Detection"
+                } else {
+                    "Deteksi Transaksi Otomatis"
+                }
+                val channelDescription = if (isEnglish) {
+                    "Instant local notification when a bank/e-wallet transaction is detected in RAM."
+                } else {
+                    "Notifikasi lokal cepat saat transaksi bank/e-wallet terdeteksi di RAM."
+                }
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    channelName,
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = channelDescription
+                }
+                manager.createNotificationChannel(channel)
+            }
+        }
 
         /**
          * Mengirim 1 notifikasi lokal uji statis ke channel `cerah_tx_detection_v2`
@@ -80,16 +140,9 @@ class CerahNotificationListener : NotificationListenerService() {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return false
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "Deteksi Transaksi Otomatis",
-                    NotificationManager.IMPORTANCE_HIGH,
-                ).apply {
-                    description = "Notifikasi lokal cepat saat transaksi bank/e-wallet terdeteksi di RAM."
-                }
-                manager.createNotificationChannel(channel)
-            }
+            val localeCode = readLocaleCode(context)
+            val isEnglish = localeCode == "en"
+            syncNotificationChannelLocale(context, localeCode)
 
             val notificationId = ((System.currentTimeMillis() and 0x7FFFFFFFL).toInt()).let {
                 if (it == 0) 1 else it
@@ -125,20 +178,33 @@ class CerahNotificationListener : NotificationListenerService() {
                 .format(amount)
 
             val contentTitle = if (type == "INCOME") {
-                "Pemasukan Terdeteksi"
+                if (isEnglish) "Income Detected" else "Pemasukan Terdeteksi"
             } else {
-                "Transaksi Terdeteksi"
+                if (isEnglish) "Transaction Detected" else "Transaksi Terdeteksi"
             }
 
-            val contentText = when {
-                type == "INCOME" && !merchant.isNullOrEmpty() ->
-                    "Pemasukan Rp$formattedAmount dari $merchant terdeteksi — Ketuk untuk catat"
-                type == "INCOME" ->
-                    "Pemasukan Rp$formattedAmount terdeteksi — Ketuk untuk catat"
-                !merchant.isNullOrEmpty() ->
-                    "Transaksi Rp$formattedAmount di $merchant terdeteksi — Ketuk untuk catat"
-                else ->
-                    "Transaksi Rp$formattedAmount terdeteksi — Ketuk untuk catat"
+            val contentText = if (isEnglish) {
+                when {
+                    type == "INCOME" && !merchant.isNullOrEmpty() ->
+                        "Income of Rp$formattedAmount from $merchant detected — Tap to record"
+                    type == "INCOME" ->
+                        "Income of Rp$formattedAmount detected — Tap to record"
+                    !merchant.isNullOrEmpty() ->
+                        "Transaction of Rp$formattedAmount at $merchant detected — Tap to record"
+                    else ->
+                        "Transaction of Rp$formattedAmount detected — Tap to record"
+                }
+            } else {
+                when {
+                    type == "INCOME" && !merchant.isNullOrEmpty() ->
+                        "Pemasukan Rp$formattedAmount dari $merchant terdeteksi — Ketuk untuk catat"
+                    type == "INCOME" ->
+                        "Pemasukan Rp$formattedAmount terdeteksi — Ketuk untuk catat"
+                    !merchant.isNullOrEmpty() ->
+                        "Transaksi Rp$formattedAmount di $merchant terdeteksi — Ketuk untuk catat"
+                    else ->
+                        "Transaksi Rp$formattedAmount terdeteksi — Ketuk untuk catat"
+                }
             }
 
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

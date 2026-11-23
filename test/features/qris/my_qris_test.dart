@@ -23,9 +23,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
-// 1x1 PNG transparan valid untuk unit/widget test tanpa tergantung file asset berat
+// 1x1 PNG transparan valid untuk unit/widget test tanpa tergantung file asset
 final Uint8List _kSamplePngBytes = Uint8List.fromList(const [
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
   0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -64,9 +65,9 @@ void main() {
     return (db, repo);
   }
 
-  group('MyQrisService Unit Tests', () {
+  group('MyQrisService Unit Tests (User-Uploaded Only)', () {
     test(
-      'Load bawaan, ganti QRIS kustom lokal, kembalikan ke bawaan, & download Desktop/Android',
+      'Default empty state (null), file 0-byte aman null, unggah lokal, share, download Desktop/Android, & hapus lokal',
       () async {
         final tempDocs = Directory.systemTemp.createTempSync('cerah_qris_docs_');
         final tempDownloads =
@@ -85,7 +86,6 @@ void main() {
           debugIsAndroidOverride: false,
           customDocumentsDirProvider: () async => tempDocs,
           customDownloadsDirProvider: () async => tempDownloads,
-          customAssetLoader: () async => _kSamplePngBytes,
           customImagePicker: () async => _kSamplePngBytes,
           customShareHandler: (bytes, caption) async {
             capturedShareBytes = bytes;
@@ -93,19 +93,31 @@ void main() {
           },
         );
 
-        // 1. Default asset load
-        final defaultData = await desktopService.loadQrisImage();
-        expect(defaultData.isCustom, isFalse);
-        expect(defaultData.bytes, isNotEmpty);
+        // 1. Default tanpa file lokal -> null (tidak ada aset QRIS pribadi di APK)
+        expect(await desktopService.loadQrisImage(), isNull);
+        await expectLater(
+          () => desktopService.shareQris(),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          () => desktopService.downloadQris(),
+          throwsA(isA<StateError>()),
+        );
+
+        // 1B. File kosong (0 byte) di disk -> aman mengembalikan null
+        final emptyFile =
+            File(p.join(tempDocs.path, MyQrisService.customFileName));
+        emptyFile.writeAsBytesSync(const []);
+        expect(await desktopService.loadQrisImage(), isNull);
 
         // 2. Pick & save custom QRIS locally
         final customData = await desktopService.pickAndSaveCustomQris();
         expect(customData, isNotNull);
-        expect(customData!.isCustom, isTrue);
-        expect(File(customData.localFilePath!).existsSync(), isTrue);
+        expect(File(customData!.localFilePath).existsSync(), isTrue);
 
         final reloaded = await desktopService.loadQrisImage();
-        expect(reloaded.isCustom, isTrue);
+        expect(reloaded, isNotNull);
+        expect(reloaded!.bytes, equals(_kSamplePngBytes));
 
         // 3. Share QRIS with bill caption
         await desktopService.shareQris(
@@ -121,12 +133,7 @@ void main() {
         expect(File(downloadedPath).existsSync(), isTrue);
         expect(downloadedPath, endsWith('.png'));
 
-        // 5. Restore default deletes custom file
-        final restored = await desktopService.resetToDefaultQris();
-        expect(restored.isCustom, isFalse);
-        expect(File(customData.localFilePath!).existsSync(), isFalse);
-
-        // 6. Android download invokes MediaStore MethodChannel
+        // 5. Android download invokes MediaStore MethodChannel
         String? savedFileNameOnAndroid;
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(mediaStoreChannel, (call) async {
@@ -141,18 +148,22 @@ void main() {
         final androidService = MyQrisService(
           debugIsAndroidOverride: true,
           customDocumentsDirProvider: () async => tempDocs,
-          customAssetLoader: () async => _kSamplePngBytes,
         );
         final galleryPath = await androidService.downloadQris();
         expect(savedFileNameOnAndroid, startsWith('Cerah_QRIS_'));
         expect(galleryPath, startsWith('Pictures/Cerah/'));
+
+        // 6. Delete local QRIS returns to null
+        await desktopService.deleteCustomQris();
+        expect(File(customData.localFilePath).existsSync(), isFalse);
+        expect(await desktopService.loadQrisImage(), isNull);
       },
     );
   });
 
   group('MyQrisSheet Widget & Integration Tests', () {
     testWidgets(
-      '1. Membuka MyQrisSheet dari HomeHeader & CycleSettingsScreen (Share, Download, Change, Restore)',
+      '1. Membuka MyQrisSheet dari HomeHeader & CycleSettingsScreen: Empty State -> Unggah -> Share/Download/Change -> Hapus kembali ke Empty State',
       (tester) async {
         final (db, repo) = await createSeededRepo();
         final tempDocs = Directory.systemTemp.createTempSync('cerah_qris_ui_');
@@ -170,7 +181,6 @@ void main() {
           debugIsAndroidOverride: false,
           customDocumentsDirProvider: () async => tempDocs,
           customDownloadsDirProvider: () async => tempDownloads,
-          customAssetLoader: () async => _kSamplePngBytes,
           customImagePicker: () async => _kSamplePngBytes,
           customShareHandler: (_, _) async {
             shareCalled = true;
@@ -197,21 +207,31 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Buka dari HomeHeader
+        // Buka dari HomeHeader -> default menampilkan Empty State
         await tester.tap(find.byKey(const Key('btn_my_qris')));
         await tester.pumpAndSettle();
 
         expect(find.byType(MyQrisSheet), findsOneWidget);
-        expect(find.byKey(const Key('my_qris_white_card')), findsOneWidget);
+        expect(find.byKey(const Key('my_qris_empty_state')), findsOneWidget);
+        expect(find.byKey(const Key('btn_upload_my_qris')), findsOneWidget);
+        expect(find.byKey(const Key('my_qris_white_card')), findsNothing);
 
-        // Uji tombol Share, Download, Change, dan Restore
-        await tester.ensureVisible(find.byKey(const Key('btn_share_my_qris')));
+        // Pilih & simpan gambar QRIS lokal -> berpindah ke kartu putih #FFFFFF
+        await tester.tap(find.byKey(const Key('btn_upload_my_qris')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('my_qris_empty_state')), findsNothing);
+        expect(find.byKey(const Key('my_qris_white_card')), findsOneWidget);
+        expect(find.byKey(const Key('btn_delete_my_qris')), findsOneWidget);
+
+        // Uji tombol Share, Download, dan Ganti QRIS
         await tester.ensureVisible(find.byKey(const Key('btn_share_my_qris')));
         await tester.tap(find.byKey(const Key('btn_share_my_qris')));
         await tester.pumpAndSettle();
         expect(shareCalled, isTrue);
 
-        await tester.ensureVisible(find.byKey(const Key('btn_download_my_qris')));
+        await tester
+            .ensureVisible(find.byKey(const Key('btn_download_my_qris')));
         await tester.tap(find.byKey(const Key('btn_download_my_qris')));
         await tester.pumpAndSettle();
         expect(find.byType(SnackBar), findsOneWidget);
@@ -219,12 +239,18 @@ void main() {
         await tester.ensureVisible(find.byKey(const Key('btn_change_my_qris')));
         await tester.tap(find.byKey(const Key('btn_change_my_qris')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('btn_reset_my_qris')), findsOneWidget);
+        expect(find.byKey(const Key('my_qris_white_card')), findsOneWidget);
 
-        await tester.ensureVisible(find.byKey(const Key('btn_reset_my_qris')));
-        await tester.tap(find.byKey(const Key('btn_reset_my_qris')));
+        // Uji Hapus QRIS melalui dialog konfirmasi -> kembali ke Empty State
+        await tester.ensureVisible(find.byKey(const Key('btn_delete_my_qris')));
+        await tester.tap(find.byKey(const Key('btn_delete_my_qris')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('btn_reset_my_qris')), findsNothing);
+        expect(find.byKey(const Key('btn_confirm_delete_qris')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('btn_confirm_delete_qris')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('my_qris_empty_state')), findsOneWidget);
+        expect(find.byKey(const Key('my_qris_white_card')), findsNothing);
 
         // Tutup sheet, navigasi ke CycleSettingsScreen dan buka My QRIS dari sana
         Navigator.of(tester.element(find.byType(MyQrisSheet))).pop();
@@ -238,6 +264,7 @@ void main() {
         await tester.tap(find.byKey(const Key('btn_settings_my_qris')));
         await tester.pumpAndSettle();
         expect(find.byType(MyQrisSheet), findsOneWidget);
+        expect(find.byKey(const Key('my_qris_empty_state')), findsOneWidget);
 
         await db.close();
       },
@@ -289,7 +316,7 @@ void main() {
         final mockQrisService = MyQrisService(
           debugIsAndroidOverride: false,
           customDocumentsDirProvider: () async => tempDocs,
-          customAssetLoader: () async => _kSamplePngBytes,
+          customImagePicker: () async => _kSamplePngBytes,
           customShareHandler: (_, caption) async {
             sharedCaption = caption;
           },
@@ -341,6 +368,11 @@ void main() {
           find.text('Tagihan: Lapangan Futsal • Rp 10.500'),
           findsOneWidget,
         );
+        expect(find.byKey(const Key('my_qris_empty_state')), findsOneWidget);
+
+        // Unggah QRIS langsung dari sheet -> lalu bagikan dengan caption WhatsApp
+        await tester.tap(find.byKey(const Key('btn_upload_my_qris')));
+        await tester.pumpAndSettle();
 
         await tester.ensureVisible(find.byKey(const Key('btn_share_my_qris')));
         await tester.tap(find.byKey(const Key('btn_share_my_qris')));
@@ -354,7 +386,7 @@ void main() {
     );
 
     testWidgets(
-      '3. Regression 360x800: 0 overflow pada HomeHeader, MyQrisSheet (kartu tetap putih #FFFFFF di Dark Mode), & ReceiptScannerScreen untuk ID/EN & Light/Dark',
+      '3. Regression 360x800: 0 overflow pada HomeHeader, MyQrisSheet (empty state & kartu putih #FFFFFF di Dark Mode), & ReceiptScannerScreen untuk ID/EN & Light/Dark',
       (tester) async {
         tester.view.physicalSize = const Size(360, 800);
         tester.view.devicePixelRatio = 1.0;
@@ -372,11 +404,13 @@ void main() {
         final mockQrisService = MyQrisService(
           debugIsAndroidOverride: false,
           customDocumentsDirProvider: () async => tempDocs,
-          customAssetLoader: () async => _kSamplePngBytes,
+          customImagePicker: () async => _kSamplePngBytes,
         );
 
         for (final locale in [const Locale('id'), const Locale('en')]) {
           for (final isDark in [false, true]) {
+            await mockQrisService.deleteCustomQris();
+
             SharedPreferences.setMockInitialValues({});
             final prefs = await SharedPreferences.getInstance();
             final notifier = AppPreferencesNotifier(
@@ -387,7 +421,7 @@ void main() {
               prefs: prefs,
             );
 
-            // A. HomeScreen + MyQrisSheet (verifikasi 0 overflow & kartu putih di Dark Mode)
+            // A. HomeScreen + MyQrisSheet (verifikasi 0 overflow di empty state & populated white card)
             await tester.pumpWidget(
               ProviderScope(
                 key: UniqueKey(),
@@ -415,8 +449,13 @@ void main() {
             await tester.tap(find.byKey(const Key('btn_my_qris')));
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
+            expect(find.byKey(const Key('my_qris_empty_state')), findsOneWidget);
 
-            // Pastikan kartu QRIS selalu putih murni (#FFFFFF) meski Dark Mode
+            // Unggah QRIS -> pastikan kartu QRIS selalu putih murni (#FFFFFF) meski Dark Mode
+            await tester.tap(find.byKey(const Key('btn_upload_my_qris')));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
             final whiteCard = tester.widget<Container>(
               find.byKey(const Key('my_qris_white_card')),
             );
@@ -462,7 +501,7 @@ void main() {
     );
 
     testWidgets(
-      '4. Auto-Brightness MyQrisSheet: setBrightness(1.0) saat dibuka & resetBrightness() tepat sekali saat ditutup (Android), serta aman di non-Android',
+      '4. Auto-Brightness MyQrisSheet: setBrightness(1.0) & resetBrightness() tepat sekali saat ditutup dari empty state maupun setelah unggah/hapus (Android), serta aman di non-Android',
       (tester) async {
         final (db, repo) = await createSeededRepo();
         final tempDocs = Directory.systemTemp.createTempSync('cerah_qris_br_');
@@ -480,10 +519,10 @@ void main() {
         final mockQrisService = MyQrisService(
           debugIsAndroidOverride: false,
           customDocumentsDirProvider: () async => tempDocs,
-          customAssetLoader: () async => _kSamplePngBytes,
+          customImagePicker: () async => _kSamplePngBytes,
         );
 
-        // A. Mode Android: boost 1.0 saat dibuka, restore tepat 1x saat ditutup lewat pop
+        // A. Mode Android: boost 1.0 saat dibuka di empty state, restore tepat 1x saat ditutup
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -508,9 +547,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(brightnessCalls, isEmpty);
 
+        // Sesi 1: Tutup langsung dari Empty State
         await tester.tap(find.byKey(const Key('btn_my_qris')));
         await tester.pumpAndSettle();
-        expect(find.byType(MyQrisSheet), findsOneWidget);
+        expect(find.byKey(const Key('my_qris_empty_state')), findsOneWidget);
 
         expect(brightnessCalls.length, equals(1));
         expect(brightnessCalls.first.$1, equals('setBrightness'));
@@ -519,11 +559,28 @@ void main() {
           equals(1.0),
         );
 
-        // Tutup sheet -> resetBrightness wajib terpanggil tepat 1 kali (tidak ganda)
         Navigator.of(tester.element(find.byType(MyQrisSheet))).pop();
         await tester.pumpAndSettle();
         expect(find.byType(MyQrisSheet), findsNothing);
         expect(brightnessCalls.length, equals(2));
+        expect(brightnessCalls[1].$1, equals('resetBrightness'));
+
+        // Sesi 2: Buka -> unggah -> hapus -> tutup -> tetap boost 1x & restore 1x
+        brightnessCalls.clear();
+        await tester.tap(find.byKey(const Key('btn_my_qris')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn_upload_my_qris')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const Key('btn_delete_my_qris')));
+        await tester.tap(find.byKey(const Key('btn_delete_my_qris')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn_confirm_delete_qris')));
+        await tester.pumpAndSettle();
+
+        Navigator.of(tester.element(find.byType(MyQrisSheet))).pop();
+        await tester.pumpAndSettle();
+        expect(brightnessCalls.length, equals(2));
+        expect(brightnessCalls[0].$1, equals('setBrightness'));
         expect(brightnessCalls[1].$1, equals('resetBrightness'));
 
         // B. Mode non-Android: tidak memanggil channel sama sekali
@@ -656,16 +713,26 @@ void main() {
             await tester.tap(find.byKey(const Key('open_quick_add_360')));
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
-            expect(find.byKey(const Key('chip_account_account_shopeepay')), findsOneWidget);
-            expect(find.byKey(const Key('chip_account_account_flip')), findsOneWidget);
+            expect(
+              find.byKey(const Key('chip_account_account_shopeepay')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const Key('chip_account_account_flip')),
+              findsOneWidget,
+            );
 
             // Pindah ke tab Transfer (menampilkan 2 daftar Wrap 10 akun)
             await tester.tap(find.byKey(const Key('tab_type_transfer')));
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
-            expect(find.byKey(const Key('chip_dest_account_account_bsi')), findsOneWidget);
+            expect(
+              find.byKey(const Key('chip_dest_account_account_bsi')),
+              findsOneWidget,
+            );
 
-            Navigator.of(tester.element(find.byType(QuickAddTransactionSheet))).pop();
+            Navigator.of(tester.element(find.byType(QuickAddTransactionSheet)))
+                .pop();
             await tester.pumpAndSettle();
 
             // B. SplitBillScreen dengan 9 akun LIQUID
@@ -751,7 +818,10 @@ void main() {
             await tester.tap(fullBtn);
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
-            expect(find.byKey(const Key('settle_account_account_bsi')), findsOneWidget);
+            expect(
+              find.byKey(const Key('settle_account_account_bsi')),
+              findsOneWidget,
+            );
           }
         }
 

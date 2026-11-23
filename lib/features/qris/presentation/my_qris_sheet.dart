@@ -133,8 +133,9 @@ class _MyQrisSheetState extends ConsumerState<MyQrisSheet> {
     final title = widget.billTitle?.trim();
     final amount = widget.billAmount;
     if ((title != null && title.isNotEmpty) || (amount != null && amount > 0)) {
-      final formatted =
-          (amount != null && amount > 0) ? CurrencyFormatter.formatRupiah(amount) : null;
+      final formatted = (amount != null && amount > 0)
+          ? CurrencyFormatter.formatRupiah(amount)
+          : null;
       return strings.qrisBillHeader(title ?? strings.myQrisTitle, formatted);
     }
     return null;
@@ -194,18 +195,24 @@ class _MyQrisSheetState extends ConsumerState<MyQrisSheet> {
     }
   }
 
-  Future<void> _handleChangeQris() async {
+  Future<void> _handlePickOrChangeQris() async {
     if (_isBusy) return;
     final strings = AppStrings.of(context);
+    final hadExistingQris = _qrisData != null;
     setState(() => _isBusy = true);
     try {
       final updated =
           await ref.read(myQrisServiceProvider).pickAndSaveCustomQris();
       if (!mounted || updated == null) return;
-      setState(() => _qrisData = updated);
+      setState(() {
+        _qrisData = updated;
+        _loadError = null;
+      });
       showCerahSnackBar(
         context,
-        message: strings.qrisUpdatedSnackbar,
+        message: hadExistingQris
+            ? strings.qrisUpdatedSnackbar
+            : strings.qrisSavedSnackbar,
         icon: Icons.qr_code_2_rounded,
       );
     } catch (e) {
@@ -223,20 +230,49 @@ class _MyQrisSheetState extends ConsumerState<MyQrisSheet> {
     }
   }
 
-  Future<void> _handleResetDefault() async {
-    if (_isBusy) return;
+  Future<void> _handleDeleteQris() async {
+    if (_isBusy || _qrisData == null) return;
     final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.deleteQrisDialogTitle),
+        content: Text(strings.deleteQrisDialogBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(strings.cancelButton),
+          ),
+          FilledButton(
+            key: const Key('btn_confirm_delete_qris'),
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.deficitAlert,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(strings.deleteButton),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
     setState(() => _isBusy = true);
     try {
-      final restored =
-          await ref.read(myQrisServiceProvider).resetToDefaultQris();
+      await ref.read(myQrisServiceProvider).deleteCustomQris();
       if (!mounted) return;
-      setState(() => _qrisData = restored);
+      setState(() {
+        _qrisData = null;
+        _loadError = null;
+      });
       showCerahSnackBar(
         context,
-        message: strings.qrisRestoredSnackbar,
+        message: strings.qrisDeletedSnackbar,
         tone: CerahSnackBarTone.info,
-        icon: Icons.restore_rounded,
+        icon: Icons.delete_outline_rounded,
       );
     } catch (e) {
       if (!mounted) return;
@@ -251,6 +287,239 @@ class _MyQrisSheetState extends ConsumerState<MyQrisSheet> {
         setState(() => _isBusy = false);
       }
     }
+  }
+
+  Widget _buildEmptyState(AppPalette palette, AppStrings strings) {
+    return Container(
+      key: const Key('my_qris_empty_state'),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      decoration: BoxDecoration(
+        color: palette.backgroundCanvas,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: palette.surfaceBorder),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: palette.softContainer,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Icon(
+              Icons.qr_code_scanner_rounded,
+              size: 32,
+              color: palette.softContainerText,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            strings.qrisEmptyTitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            strings.qrisEmptySubtitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: palette.textSecondary,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: FilledButton.icon(
+              key: const Key('btn_upload_my_qris'),
+              onPressed: _isBusy ? null : _handlePickOrChangeQris,
+              icon: const Icon(Icons.add_photo_alternate_outlined, size: 19),
+              label: Text(
+                strings.uploadQrisButton,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQrisContent(AppPalette palette, AppStrings strings) {
+    if (_isLoading) {
+      return Container(
+        height: 260,
+        decoration: BoxDecoration(
+          color: palette.backgroundCanvas,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: palette.surfaceBorder),
+        ),
+        child: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_loadError != null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+        decoration: BoxDecoration(
+          color: palette.deficitBackground,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _loadError!,
+              style: TextStyle(
+                color: palette.deficitAlert,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              key: const Key('btn_upload_my_qris'),
+              onPressed: _isBusy ? null : _handlePickOrChangeQris,
+              icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+              label: Text(strings.uploadQrisButton),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_qrisData == null) {
+      return _buildEmptyState(palette, strings);
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Kartu QRIS selalu berlatar putih murni (#FFFFFF) meski Dark Mode
+        Container(
+          key: const Key('my_qris_white_card'),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: palette.isDark ? 0.35 : 0.08,
+                ),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 340),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.memory(
+                _qrisData!.bytes,
+                key: const Key('my_qris_image'),
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          strings.qrisScanHelperText,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12,
+            color: palette.textSecondary,
+            height: 1.35,
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Tombol Utama: Bagikan QRIS
+        SizedBox(
+          width: double.infinity,
+          height: 50,
+          child: FilledButton.icon(
+            key: const Key('btn_share_my_qris'),
+            onPressed: _isBusy ? null : _handleShare,
+            icon: const Icon(Icons.share_rounded, size: 18),
+            label: Text(strings.shareQrisButton),
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // 2 Tombol Sekunder: Simpan/Download & Ganti QRIS (0 overflow di 360dp)
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.tonalIcon(
+                key: const Key('btn_download_my_qris'),
+                onPressed: _isBusy ? null : _handleDownload,
+                style: FilledButton.styleFrom(
+                  backgroundColor: palette.softContainer,
+                  foregroundColor: palette.softContainerText,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 12,
+                  ),
+                ),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: Text(
+                  strings.downloadQrisButton,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                key: const Key('btn_change_my_qris'),
+                onPressed: _isBusy ? null : _handlePickOrChangeQris,
+                style: FilledButton.styleFrom(
+                  backgroundColor: palette.backgroundCanvas,
+                  foregroundColor: palette.textPrimary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 12,
+                  ),
+                ),
+                icon: const Icon(Icons.photo_library_outlined, size: 18),
+                label: Text(
+                  strings.changeQrisButton,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Center(
+          child: TextButton.icon(
+            key: const Key('btn_delete_my_qris'),
+            onPressed: _isBusy ? null : _handleDeleteQris,
+            style: TextButton.styleFrom(
+              foregroundColor: palette.deficitAlert,
+            ),
+            icon: const Icon(Icons.delete_outline_rounded, size: 16),
+            label: Text(strings.deleteQrisButton),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -317,9 +586,7 @@ class _MyQrisSheetState extends ConsumerState<MyQrisSheet> {
                       if (_qrisData != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          _qrisData!.isCustom
-                              ? strings.qrisCustomBadge
-                              : strings.qrisDefaultBadge,
+                          strings.qrisLocalBadge,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -377,144 +644,7 @@ class _MyQrisSheetState extends ConsumerState<MyQrisSheet> {
               ),
             ],
             const SizedBox(height: 16),
-
-            // Kartu QRIS selalu berlatar putih murni (#FFFFFF) meski Dark Mode
-            Container(
-              key: const Key('my_qris_white_card'),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: palette.isDark ? 0.35 : 0.08,
-                    ),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: _isLoading
-                  ? const SizedBox(
-                      height: 260,
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  : _loadError != null || _qrisData == null
-                      ? SizedBox(
-                          height: 220,
-                          child: Center(
-                            child: Text(
-                              _loadError ?? 'QRIS tidak tersedia',
-                              style: const TextStyle(
-                                color: AppColors.deficitAlert,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        )
-                      : ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 340),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: Image.memory(
-                              _qrisData!.bytes,
-                              key: const Key('my_qris_image'),
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
-            ),
-
-            const SizedBox(height: 10),
-            Text(
-              strings.qrisScanHelperText,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: palette.textSecondary,
-                height: 1.35,
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Tombol Utama: Bagikan QRIS
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: FilledButton.icon(
-                key: const Key('btn_share_my_qris'),
-                onPressed: (_isLoading || _isBusy || _qrisData == null)
-                    ? null
-                    : _handleShare,
-                icon: const Icon(Icons.share_rounded, size: 18),
-                label: Text(strings.shareQrisButton),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // 2 Tombol Sekunder: Simpan/Download & Ganti QRIS (0 overflow di 360dp)
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    key: const Key('btn_download_my_qris'),
-                    onPressed: (_isLoading || _isBusy || _qrisData == null)
-                        ? null
-                        : _handleDownload,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: palette.softContainer,
-                      foregroundColor: palette.softContainerText,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 12,
-                      ),
-                    ),
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: Text(
-                      strings.downloadQrisButton,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    key: const Key('btn_change_my_qris'),
-                    onPressed: (_isLoading || _isBusy) ? null : _handleChangeQris,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: palette.backgroundCanvas,
-                      foregroundColor: palette.textPrimary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 12,
-                      ),
-                    ),
-                    icon: const Icon(Icons.photo_library_outlined, size: 18),
-                    label: Text(
-                      strings.changeQrisButton,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-
-            if (_qrisData?.isCustom == true) ...[
-              const SizedBox(height: 6),
-              Center(
-                child: TextButton.icon(
-                  key: const Key('btn_reset_my_qris'),
-                  onPressed: _isBusy ? null : _handleResetDefault,
-                  icon: const Icon(Icons.restore_rounded, size: 16),
-                  label: Text(strings.restoreDefaultQrisButton),
-                ),
-              ),
-            ],
+            _buildQrisContent(palette, strings),
           ],
         ),
       ),

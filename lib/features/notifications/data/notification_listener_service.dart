@@ -255,6 +255,28 @@ class NotificationListenerService {
     }
   }
 
+  /// Menyinkronkan preferensi bahasa aktif (`id` / `en`) ke `SharedPreferences`
+  /// native `CerahNotificationListener` agar judul, isi, dan nama channel notifikasi
+  /// lokal Android selalu sesuai bahasa aplikasi (tanpa menyimpan konten sensitif).
+  Future<bool> setNotificationLocale(String localeCode) async {
+    if (!isAndroidPlatform) {
+      return false;
+    }
+    final normalized =
+        localeCode.trim().toLowerCase().startsWith('en') ? 'en' : 'id';
+    try {
+      final synced = await _channel.invokeMethod<bool>(
+        'setNotificationLocale',
+        <String, Object?>{'localeCode': normalized},
+      );
+      return synced ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Mengecek apakah service native `CerahNotificationListener` sedang terhubung di RAM
   /// (`onListenerConnected`). Jika izin akses notifikasi sudah aktif tetapi service
   /// belum terhubung (misal di Xiaomi MIUI/HyperOS), sisi native otomatis meminta `requestRebind`.

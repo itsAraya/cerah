@@ -45,7 +45,7 @@ class OcrTextLineBox {
 
 /// Service OCR on-device dengan:
 /// 1. Pre-processing gambar thermal/dot-matrix di background isolate (`compute`)
-/// 2. Abstraksi `OcrEngine` (PaddleOCR ONNX -> automatic fallback ML Kit)
+/// 2. Abstraksi `OcrEngine` (default langsung ke `MlKitOcrEngine` tanpa overhead channel ONNX)
 /// 3. Strategi Dual-Pass (Pass 1 gambar hasil pre-processing; jika skor < 4, Pass 2 gambar asli)
 /// 4. Spatial Row-Aware Reconstruction berbasis `boundingBox`
 /// 5. Auto-cleanup file temporer di blok `finally` & nol logging teks mentah.
@@ -55,10 +55,7 @@ class ReceiptOcrService {
   static const int maxCompletenessScore = 4;
 
   static OcrEngine createDefaultEngine() {
-    return FallbackOcrEngine(
-      primary: PaddleOnnxOcrEngine(),
-      fallback: const MlKitOcrEngine(),
-    );
+    return const MlKitOcrEngine();
   }
 
   /// Menghitung skor kelengkapan hasil ekstraksi struk (maksimal 4):

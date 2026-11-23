@@ -1,4 +1,4 @@
-package com.example.cerah
+package com.araya.cerah
 
 import android.Manifest
 import android.content.ComponentName
@@ -21,15 +21,12 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val SHARE_CHANNEL = "com.cerah.app/share_intake"
         private const val NOTIFICATION_CHANNEL = "com.cerah.app/notification_listener"
         private const val MEDIA_STORE_CHANNEL = "com.cerah.app/media_store"
-        private const val PADDLE_OCR_CHANNEL = "com.cerah.app/paddle_ocr"
         private const val APP_ICON_CHANNEL = "com.cerah.app/app_icon"
         private const val SCREEN_BRIGHTNESS_CHANNEL = "com.cerah.app/screen_brightness"
         private const val SHARED_FILE_PREFIX = "shared_receipt_"
@@ -40,11 +37,8 @@ class MainActivity : FlutterActivity() {
     private var shareChannel: MethodChannel? = null
     private var notificationChannel: MethodChannel? = null
     private var mediaStoreChannel: MethodChannel? = null
-    private var paddleOcrChannel: MethodChannel? = null
     private var appIconChannel: MethodChannel? = null
     private var screenBrightnessChannel: MethodChannel? = null
-    private var paddleOcrRunner: PaddleOnnxOcrRunner? = null
-    private var ocrExecutor: ExecutorService? = null
 
     private var pendingSharedPayload: Map<String, String>? = null
     private var pendingDetectedTransaction: Map<String, Any?>? = null
@@ -101,6 +95,11 @@ class MainActivity : FlutterActivity() {
                     setWhitelistedPackages(packages)
                     result.success(true)
                 }
+                "setNotificationLocale" -> {
+                    val localeCode = call.argument<String>("localeCode")
+                    CerahNotificationListener.saveLocaleCode(applicationContext, localeCode)
+                    result.success(true)
+                }
                 "getInitialDetectedTransaction" -> {
                     val payload = pendingDetectedTransaction
                     pendingDetectedTransaction = null
@@ -145,41 +144,6 @@ class MainActivity : FlutterActivity() {
             }
         }
         mediaStoreChannel = mChannel
-
-        val runner = paddleOcrRunner ?: PaddleOnnxOcrRunner(applicationContext).also {
-            paddleOcrRunner = it
-        }
-        val executor = ocrExecutor ?: Executors.newSingleThreadExecutor().also {
-            ocrExecutor = it
-        }
-
-        val pChannel = MethodChannel(messenger, PADDLE_OCR_CHANNEL)
-        pChannel.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "isAvailable" -> {
-                    result.success(runner.isAvailable())
-                }
-                "recognizeLines" -> {
-                    val imagePath = call.argument<String>("imagePath")
-                    if (imagePath.isNullOrBlank()) {
-                        result.success(emptyList<Map<String, Any>>())
-                        return@setMethodCallHandler
-                    }
-                    executor.execute {
-                        try {
-                            val lines = runner.recognizeLines(imagePath)
-                            runOnUiThread { result.success(lines) }
-                        } catch (_: Exception) {
-                            runOnUiThread {
-                                result.error("OCR_FAILED", "Gagal menjalankan inferensi OCR lokal.", null)
-                            }
-                        }
-                    }
-                }
-                else -> result.notImplemented()
-            }
-        }
-        paddleOcrChannel = pChannel
 
         val iconChannel = MethodChannel(messenger, APP_ICON_CHANNEL)
         iconChannel.setMethodCallHandler { call, result ->
@@ -271,16 +235,10 @@ class MainActivity : FlutterActivity() {
         notificationChannel = null
         mediaStoreChannel?.setMethodCallHandler(null)
         mediaStoreChannel = null
-        paddleOcrChannel?.setMethodCallHandler(null)
-        paddleOcrChannel = null
         appIconChannel?.setMethodCallHandler(null)
         appIconChannel = null
         screenBrightnessChannel?.setMethodCallHandler(null)
         screenBrightnessChannel = null
-        ocrExecutor?.shutdownNow()
-        ocrExecutor = null
-        paddleOcrRunner?.close()
-        paddleOcrRunner = null
         pendingPostNotificationResult = null
         super.onDestroy()
     }
@@ -288,14 +246,14 @@ class MainActivity : FlutterActivity() {
     private fun lightLauncherComponent(): ComponentName {
         return ComponentName(
             applicationContext,
-            "${applicationContext.packageName}.MainActivityLight",
+            "${MainActivity::class.java.name}Light",
         )
     }
 
     private fun darkLauncherComponent(): ComponentName {
         return ComponentName(
             applicationContext,
-            "${applicationContext.packageName}.MainActivityDark",
+            "${MainActivity::class.java.name}Dark",
         )
     }
 

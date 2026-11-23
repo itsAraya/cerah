@@ -1,11 +1,49 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        FileInputStream(keystorePropertiesFile).use { load(it) }
+    }
+}
+
+val releaseStoreFilePath: String? =
+    (keystoreProperties.getProperty("storeFile") ?: System.getenv("CERAH_KEYSTORE_PATH"))
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+val releaseStorePassword: String? =
+    (keystoreProperties.getProperty("storePassword") ?: System.getenv("CERAH_KEYSTORE_PASSWORD"))
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias: String? =
+    (keystoreProperties.getProperty("keyAlias") ?: System.getenv("CERAH_KEY_ALIAS"))
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword: String? =
+    (keystoreProperties.getProperty("keyPassword") ?: System.getenv("CERAH_KEY_PASSWORD"))
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+
+val resolvedReleaseKeystoreFile = releaseStoreFilePath?.let { path ->
+    val candidate = file(path)
+    if (candidate.exists()) candidate else rootProject.file(path).takeIf { it.exists() }
+}
+
+val hasValidReleaseSigning =
+    resolvedReleaseKeystoreFile != null &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+
 android {
-    namespace = "com.example.cerah"
+    namespace = "com.araya.cerah"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,8 +53,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.cerah"
+        applicationId = "com.araya.cerah"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(21, flutter.minSdkVersion)
@@ -29,11 +66,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasValidReleaseSigning) {
+            create("release") {
+                storeFile = resolvedReleaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasValidReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -50,9 +100,4 @@ kotlin {
 
 flutter {
     source = "../.."
-}
-
-dependencies {
-    // Microsoft ONNX Runtime Android resmi untuk inferensi offline PaddleOCR (kompatibel AGP 9.3.1 & JDK 21)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:device_preview/device_preview.dart';
@@ -27,8 +28,12 @@ void main() async {
   // Inisialisasi database dan seeder otomatis jika masih kosong.
   await repository.initialize();
 
-  // Muat preferensi tema & bahasa lokal dari SharedPreferences.
+  // Muat preferensi tema & bahasa lokal dari SharedPreferences dan sinkronkan
+  // bahasa notifikasi lokal Android (aman no-op pada Desktop/Web).
   final initialPrefs = await AppPreferencesNotifier.loadFromPrefs();
+  final preferencesNotifier =
+      AppPreferencesNotifier(initialState: initialPrefs);
+  unawaited(preferencesNotifier.syncNotificationLocale());
 
   final isDesktopPreview =
       !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
@@ -40,7 +45,7 @@ void main() async {
         recalculationEngineProvider.overrideWithValue(engine),
         financeRepositoryProvider.overrideWithValue(repository),
         appPreferencesProvider.overrideWith(
-          (ref) => AppPreferencesNotifier(initialState: initialPrefs),
+          (ref) => preferencesNotifier,
         ),
       ],
       child: DevicePreview(

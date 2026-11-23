@@ -1028,14 +1028,25 @@ class AppStrings {
   String get myQrisTitle => isEn ? 'My QRIS' : 'QRIS Saya';
   String get myQrisTooltip => isEn ? 'Show My QRIS' : 'Tampilkan QRIS Saya';
   String get myQrisSettingsSubtitle => isEn
-      ? 'Show, share, download, or replace your QRIS image offline'
-      : 'Tampilkan, bagikan, simpan, atau ganti gambar QRIS secara offline';
+      ? 'Save, show, share, or replace your QRIS image offline'
+      : 'Simpan, tampilkan, bagikan, atau ganti gambar QRIS secara offline';
   String get showMyQrisButton => isEn ? 'Show My QRIS' : 'Tampilkan QRIS Saya';
   String get shareQrisButton => isEn ? 'Share QRIS' : 'Bagikan QRIS';
   String get downloadQrisButton => isEn ? 'Download' : 'Simpan';
   String get changeQrisButton => isEn ? 'Change QRIS' : 'Ganti QRIS';
-  String get restoreDefaultQrisButton =>
-      isEn ? 'Restore Default' : 'Kembalikan ke Bawaan';
+  String get uploadQrisButton =>
+      isEn ? 'Choose QRIS Image' : 'Pilih Gambar QRIS';
+  String get deleteQrisButton => isEn ? 'Remove QRIS' : 'Hapus QRIS';
+  String get deleteQrisDialogTitle =>
+      isEn ? 'Remove QRIS Image?' : 'Hapus Gambar QRIS?';
+  String get deleteQrisDialogBody => isEn
+      ? 'Your local QRIS image will be removed from Cerah. You can choose another image anytime.'
+      : 'Gambar QRIS lokal akan dihapus dari Cerah. Anda dapat memilih gambar lain kapan saja.';
+  String get qrisEmptyTitle =>
+      isEn ? 'No QRIS Image Yet' : 'Belum Ada Gambar QRIS';
+  String get qrisEmptySubtitle => isEn
+      ? 'Choose your personal QRIS image from your gallery. Stored 100% locally on this device.'
+      : 'Pilih gambar QRIS pribadi Anda dari galeri. Disimpan 100% lokal di perangkat ini.';
   String get qrisScanHelperText => isEn
       ? 'Ask your friend to scan this QRIS directly or tap Share to send via WhatsApp.'
       : 'Minta teman memindai QRIS ini langsung atau ketuk Bagikan untuk kirim ke WhatsApp.';
@@ -1050,15 +1061,16 @@ class AppStrings {
   String qrisDownloadedSnackbar(String destination) => isEn
       ? 'QRIS saved to $destination'
       : 'QRIS berhasil disimpan ke $destination';
+  String get qrisSavedSnackbar =>
+      isEn ? 'QRIS image saved locally!' : 'Gambar QRIS berhasil disimpan!';
   String get qrisUpdatedSnackbar =>
-      isEn ? 'Custom QRIS updated!' : 'Gambar QRIS berhasil diganti!';
-  String get qrisRestoredSnackbar => isEn
-      ? 'Restored default QRIS image.'
-      : 'QRIS dikembalikan ke gambar bawaan.';
+      isEn ? 'QRIS image updated!' : 'Gambar QRIS berhasil diganti!';
+  String get qrisDeletedSnackbar => isEn
+      ? 'Local QRIS image removed.'
+      : 'Gambar QRIS lokal telah dihapus.';
   String qrisActionFailedSnackbar(Object error) =>
       isEn ? 'Action failed: $error' : 'Gagal memproses QRIS: $error';
-  String get qrisCustomBadge => isEn ? 'Custom Image' : 'Gambar Kustom';
-  String get qrisDefaultBadge => isEn ? 'Default QRIS' : 'QRIS Bawaan';
+  String get qrisLocalBadge => isEn ? 'Saved Locally' : 'Tersimpan Lokal';
 
   // ===========================================================================
   // CUSTOM CATEGORY CREATION (BAGIAN 3)

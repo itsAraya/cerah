@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/notifications/data/notification_listener_service.dart';
+
 class AppPreferencesState {
   final ThemeMode themeMode;
   final Locale locale;
@@ -40,11 +42,15 @@ class AppPreferencesNotifier extends StateNotifier<AppPreferencesState> {
   static const String localeCodeKey = 'cerah_locale_code';
 
   final SharedPreferences? _injectedPrefs;
+  final NotificationListenerService _notificationService;
 
   AppPreferencesNotifier({
     AppPreferencesState initialState = const AppPreferencesState(),
     SharedPreferences? prefs,
+    NotificationListenerService? notificationService,
   })  : _injectedPrefs = prefs,
+        _notificationService =
+            notificationService ?? NotificationListenerService(),
         super(initialState);
 
   static ThemeMode parseThemeMode(String? raw) {
@@ -93,11 +99,24 @@ class AppPreferencesNotifier extends StateNotifier<AppPreferencesState> {
     }
   }
 
+  /// Menyinkronkan bahasa aktif (`id` / `en`) ke `SharedPreferences` native
+  /// `CerahNotificationListener` pada Android (aman no-op pada Desktop/Web/test).
+  Future<void> syncNotificationLocale([String? localeCode]) async {
+    try {
+      await _notificationService.setNotificationLocale(
+        localeCode ?? state.locale.languageCode,
+      );
+    } catch (_) {
+      // Abaikan kegagalan sinkronisasi native agar preferensi UI tetap berjalan mulus
+    }
+  }
+
   Future<void> reloadFromPrefs() async {
     final loaded = await loadFromPrefs(_injectedPrefs);
     if (mounted) {
       state = loaded;
     }
+    await syncNotificationLocale(loaded.locale.languageCode);
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -127,6 +146,7 @@ class AppPreferencesNotifier extends StateNotifier<AppPreferencesState> {
     } catch (_) {
       // Tetap pertahankan state di RAM apabila lingkungan test belum menginisialisasi disk
     }
+    await syncNotificationLocale(normalized.languageCode);
   }
 }
 

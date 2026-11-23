@@ -610,6 +610,9 @@ Get Reward
         final desktopPaddle = PaddleOnnxOcrEngine(debugIsAndroidOverride: false);
         expect(await desktopPaddle.isAvailable(), isFalse);
         expect(await desktopPaddle.recognizeLines('/tmp/dummy.jpg'), isEmpty);
+
+        // Kasus D: Engine default ReceiptOcrService langsung menggunakan MlKitOcrEngine
+        expect(ReceiptOcrService.createDefaultEngine(), isA<MlKitOcrEngine>());
       },
     );
 

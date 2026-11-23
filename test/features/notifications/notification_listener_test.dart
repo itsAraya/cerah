@@ -88,6 +88,7 @@ void main() {
       expect(await desktopService.isPostNotificationGranted(), isFalse);
       expect(await desktopService.isListenerServiceConnected(), isFalse);
       expect(await desktopService.sendTestDetectionNotification(), isFalse);
+      expect(await desktopService.setNotificationLocale('en'), isFalse);
       expect(await desktopService.getInitialDetectedTransaction(), isNull);
       expect(
         await desktopService.getWhitelistedPackages(),
@@ -95,6 +96,43 @@ void main() {
       );
       expect(invoked, isFalse);
     });
+
+    test(
+      'setNotificationLocale menyinkronkan kode bahasa ternormalisasi (en/id) ke MethodChannel pada Android & aman saat AppPreferencesNotifier berubah',
+      () async {
+        final syncedLocales = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(notifChannel, (call) async {
+          if (call.method == 'setNotificationLocale') {
+            final args = call.arguments as Map<Object?, Object?>;
+            syncedLocales.add(args['localeCode']?.toString() ?? '');
+            return true;
+          }
+          return null;
+        });
+
+        final androidService =
+            NotificationListenerService(debugIsAndroidOverride: true);
+        expect(await androidService.setNotificationLocale('en_US'), isTrue);
+        expect(await androidService.setNotificationLocale('id'), isTrue);
+        expect(await androidService.setNotificationLocale('fr'), isTrue);
+        expect(syncedLocales, equals(['en', 'id', 'id']));
+
+        // Verifikasi integrasi dengan AppPreferencesNotifier
+        syncedLocales.clear();
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final notifier = AppPreferencesNotifier(
+          initialState: const AppPreferencesState(locale: Locale('id')),
+          prefs: prefs,
+          notificationService: androidService,
+        );
+
+        await notifier.setLocale(const Locale('en'));
+        await notifier.setLocale(const Locale('id'));
+        expect(syncedLocales, equals(['en', 'id']));
+      },
+    );
 
     testWidgets(
       'HomeScreen Cold Start & Warm Start dari ketukan notifikasi membuka QuickAddTransactionSheet tanpa duplikasi dan berurutan dengan ShareIntakeService',

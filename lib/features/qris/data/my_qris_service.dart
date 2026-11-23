@@ -14,27 +14,26 @@ typedef QrisShareCallback = Future<void> Function(
 );
 typedef QrisDirectoryProvider = Future<Directory> Function();
 
-/// Data gambar QRIS aktif milik user (bawaan atau kustom lokal).
+/// Data gambar QRIS pribadi yang dipilih dan disimpan lokal oleh user.
 class MyQrisImageData {
   final Uint8List bytes;
-  final bool isCustom;
-  final String? localFilePath;
+  final String localFilePath;
 
   const MyQrisImageData({
     required this.bytes,
-    required this.isCustom,
-    this.localFilePath,
+    required this.localFilePath,
   });
 }
 
 /// Service 100% offline untuk mengelola gambar QRIS pribadi user ("QRIS Saya"):
-/// - Memuat aset bawaan `assets/qris/my_qris.png` atau override lokal `my_qris_custom.png`
-/// - Mengganti gambar QRIS dari Galeri (tersimpan lokal di `ApplicationDocumentsDirectory`)
-/// - Mengembalikan ke QRIS bawaan
+/// - Tidak membundel gambar QRIS pribadi apa pun di dalam APK
+/// - Memuat gambar lokal `my_qris_custom.png` dari `ApplicationDocumentsDirectory`
+///   (mengembalikan `null` secara aman bila belum diunggah, file kosong `0` byte, atau rusak)
+/// - Memilih & menyimpan gambar QRIS baru dari Galeri secara 100% lokal
+/// - Menghapus gambar QRIS lokal dari perangkat
 /// - Membagikan gambar QRIS (+ caption tagihan opsional) via `SharePlus`
 /// - Menyimpan/Download PNG ke Galeri Android (`MediaStore` Scoped Storage) atau folder `Downloads` Linux Desktop
 class MyQrisService {
-  static const String defaultAssetPath = 'assets/qris/my_qris.png';
   static const String customFileName = 'my_qris_custom.png';
   static const String mediaStoreChannelName = 'com.cerah.app/media_store';
 
@@ -45,7 +44,6 @@ class MyQrisService {
   final QrisDirectoryProvider? customTempDirProvider;
   final QrisImagePickerCallback? customImagePicker;
   final QrisShareCallback? customShareHandler;
-  final Future<Uint8List> Function()? customAssetLoader;
 
   MyQrisService({
     this.debugIsAndroidOverride,
@@ -55,7 +53,6 @@ class MyQrisService {
     this.customTempDirProvider,
     this.customImagePicker,
     this.customShareHandler,
-    this.customAssetLoader,
   }) : _mediaStoreChannel =
             customMediaStoreChannel ?? const MethodChannel(mediaStoreChannelName);
 
@@ -76,46 +73,35 @@ class MyQrisService {
     return getTemporaryDirectory();
   }
 
-  Future<Uint8List> _loadDefaultAssetBytes() async {
-    if (customAssetLoader != null) {
-      return customAssetLoader!();
-    }
-    final data = await rootBundle.load(defaultAssetPath);
-    return data.buffer.asUint8List();
-  }
-
   Future<File> _getCustomQrisFile() async {
     final docsDir = await _getDocumentsDirectory();
     return File(p.join(docsDir.path, customFileName));
   }
 
-  /// Memuat gambar QRIS aktif: memprioritaskan `my_qris_custom.png` jika ada,
-  /// lalu fallback ke aset bawaan `assets/qris/my_qris.png`.
-  Future<MyQrisImageData> loadQrisImage() async {
-    if (!kIsWeb) {
-      try {
-        final customFile = await _getCustomQrisFile();
-        if (customFile.existsSync()) {
-          final bytes = customFile.readAsBytesSync();
-          if (bytes.isNotEmpty) {
-            return MyQrisImageData(
-              bytes: bytes,
-              isCustom: true,
-              localFilePath: customFile.path,
-            );
-          }
-        }
-      } catch (_) {
-        // Fallback aman ke aset bawaan bila file lokal tidak terbaca
-      }
+  /// Memuat gambar QRIS lokal user (`my_qris_custom.png`).
+  /// Mengembalikan `null` secara aman apabila belum ada file tersimpan,
+  /// file berukuran `0` byte, atau gagal dibaca.
+  Future<MyQrisImageData?> loadQrisImage() async {
+    if (kIsWeb) {
+      return null;
     }
 
-    final assetBytes = await _loadDefaultAssetBytes();
-    return MyQrisImageData(
-      bytes: assetBytes,
-      isCustom: false,
-      localFilePath: null,
-    );
+    try {
+      final customFile = await _getCustomQrisFile();
+      if (!customFile.existsSync()) {
+        return null;
+      }
+      final bytes = customFile.readAsBytesSync();
+      if (bytes.isEmpty) {
+        return null;
+      }
+      return MyQrisImageData(
+        bytes: bytes,
+        localFilePath: customFile.path,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Memilih gambar QRIS baru dari galeri dan menyimpannya 100% lokal di perangkat.
@@ -144,29 +130,23 @@ class MyQrisService {
 
     return MyQrisImageData(
       bytes: pickedBytes,
-      isCustom: true,
       localFilePath: customFile.path,
     );
   }
 
-  /// Menghapus gambar QRIS kustom lokal dan mengembalikan gambar QRIS bawaan.
-  Future<MyQrisImageData> resetToDefaultQris() async {
-    if (!kIsWeb) {
-      try {
-        final customFile = await _getCustomQrisFile();
-        if (customFile.existsSync()) {
-          customFile.deleteSync();
-        }
-      } catch (_) {
-        // Abaikan kegagalan hapus file
-      }
+  /// Menghapus gambar QRIS lokal dari penyimpanan perangkat.
+  Future<void> deleteCustomQris() async {
+    if (kIsWeb) {
+      return;
     }
-    final assetBytes = await _loadDefaultAssetBytes();
-    return MyQrisImageData(
-      bytes: assetBytes,
-      isCustom: false,
-      localFilePath: null,
-    );
+    try {
+      final customFile = await _getCustomQrisFile();
+      if (customFile.existsSync()) {
+        customFile.deleteSync();
+      }
+    } catch (_) {
+      // Abaikan kegagalan hapus file lokal
+    }
   }
 
   /// Membagikan gambar QRIS (beserta caption tagihan opsional) melalui Share Sheet sistem.
@@ -175,6 +155,9 @@ class MyQrisService {
     String? caption,
   }) async {
     final resolved = imageData ?? await loadQrisImage();
+    if (resolved == null) {
+      throw StateError('No QRIS image saved.');
+    }
 
     if (customShareHandler != null) {
       await customShareHandler!(resolved.bytes, caption);
@@ -206,6 +189,10 @@ class MyQrisService {
   /// atau ke folder `Downloads` (fallback `Documents`) pada Linux Desktop.
   Future<String> downloadQris({MyQrisImageData? imageData}) async {
     final resolved = imageData ?? await loadQrisImage();
+    if (resolved == null) {
+      throw StateError('No QRIS image saved.');
+    }
+
     final now = DateTime.now();
     final stamp =
         '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
