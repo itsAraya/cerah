@@ -157,6 +157,7 @@ class BackupService {
             'type': model.type,
             'amount': model.amount,
             'account_id': model.accountId,
+            'destination_account_id': model.destinationAccountId,
             'pocket_id': model.pocketId,
             'category_id': model.categoryId,
             'merchant_or_note': model.merchantOrNote,
@@ -562,6 +563,26 @@ class BackupService {
             '$ctx.account_id "$accountId" does not exist in accounts.',
           );
         }
+        // Safe fallback to null for older v1-v3 backups without destination_account_id
+        final destinationAccountId = _optionalNullableNonEmptyString(
+          row,
+          'destination_account_id',
+          context: ctx,
+        );
+        if (destinationAccountId != null) {
+          if (!accountIds.contains(destinationAccountId)) {
+            throw BackupValidationException(
+              BackupValidationErrorCode.brokenForeignKey,
+              '$ctx.destination_account_id "$destinationAccountId" does not exist in accounts.',
+            );
+          }
+          if (destinationAccountId == accountId) {
+            throw BackupValidationException(
+              BackupValidationErrorCode.invalidFieldValue,
+              '$ctx.destination_account_id cannot equal account_id ("$accountId").',
+            );
+          }
+        }
         final pocketId =
             _optionalNullableNonEmptyString(row, 'pocket_id', context: ctx);
         if (pocketId != null && !pocketIds.contains(pocketId)) {
@@ -594,6 +615,7 @@ class BackupService {
             type: type,
             amount: amount,
             accountId: accountId,
+            destinationAccountId: destinationAccountId,
             pocketId: pocketId,
             categoryId: categoryId,
             merchantOrNote: merchantOrNote,

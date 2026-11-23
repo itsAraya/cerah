@@ -56,6 +56,8 @@ class Transactions extends Table {
   TextColumn get type => text()(); // 'INCOME' | 'EXPENSE' | 'TRANSFER'
   IntColumn get amount => integer()();
   TextColumn get accountId => text().references(Accounts, #id)();
+  TextColumn get destinationAccountId =>
+      text().nullable().references(Accounts, #id)();
   TextColumn get pocketId => text().nullable().references(Pockets, #id)();
   TextColumn get categoryId => text().references(Categories, #id)();
   TextColumn get merchantOrNote => text().nullable()();

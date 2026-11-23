@@ -22,6 +22,7 @@ Future<void> showQuickAddTransactionSheet(
   String? initialAccountId,
   String? initialType,
   int? initialTimestamp,
+  TransactionModel? editingTransaction,
 }) {
   final palette = AppPalette.of(context);
   return showModalBottomSheet<void>(
@@ -38,6 +39,7 @@ Future<void> showQuickAddTransactionSheet(
       initialAccountId: initialAccountId,
       initialType: initialType,
       initialTimestamp: initialTimestamp,
+      editingTransaction: editingTransaction,
     ),
   );
 }
@@ -48,6 +50,7 @@ class QuickAddTransactionSheet extends ConsumerStatefulWidget {
   final String? initialAccountId;
   final String? initialType;
   final int? initialTimestamp;
+  final TransactionModel? editingTransaction;
 
   const QuickAddTransactionSheet({
     super.key,
@@ -56,6 +59,7 @@ class QuickAddTransactionSheet extends ConsumerStatefulWidget {
     this.initialAccountId,
     this.initialType,
     this.initialTimestamp,
+    this.editingTransaction,
   });
 
   @override
@@ -78,17 +82,46 @@ class _QuickAddTransactionSheetState
   String? _selectedAccountId;
   String? _selectedDestinationAccountId;
   String? _selectedPocketId; // null = Main Pocket
-  int? _customTimestamp; // null = pakai waktu aktual saat simpan
+  int? _customTimestamp; // null = pakai waktu aktual saat simpan (Create mode)
 
   String? _errorMessage;
   bool _isSubmitting = false;
 
+  bool get _isEditing => widget.editingTransaction != null;
+
+  /// Guardrail 1: True jika transaksi yang sedang diedit adalah TRANSFER lawas
+  /// (`destinationAccountId == null`). Kunci akun tujuan tetap null agar tidak
+  /// mengkredit akun tujuan dua kali secara diam-diam.
+  bool get _isEditingLegacyNullTransfer =>
+      _isEditing &&
+      widget.editingTransaction!.type == 'TRANSFER' &&
+      widget.editingTransaction!.destinationAccountId == null;
+
   bool get _hasPrefilledValidAmount =>
-      widget.initialAmount != null && widget.initialAmount! > 0;
+      _isEditing || (widget.initialAmount != null && widget.initialAmount! > 0);
 
   @override
   void initState() {
     super.initState();
+    final editing = widget.editingTransaction;
+    if (editing != null) {
+      _selectedType = editing.type;
+      _amountController.text =
+          CurrencyFormatter.formatPlainNumber(editing.amount);
+      final existingNote = editing.merchantOrNote?.trim();
+      if (existingNote != null && existingNote.isNotEmpty) {
+        _noteController.text = existingNote;
+      }
+      _selectedCategoryId = editing.categoryId;
+      _selectedAccountId = editing.accountId;
+      _selectedDestinationAccountId = editing.destinationAccountId;
+      _selectedPocketId = editing.pocketId;
+      // Guardrail 4: Lestarikan persis timestamp & isPrimaryIncome asli
+      _isPrimaryIncome = editing.isPrimaryIncome;
+      _customTimestamp = editing.timestamp;
+      return;
+    }
+
     final initType = widget.initialType;
     if (initType == 'EXPENSE' ||
         initType == 'INCOME' ||
@@ -96,7 +129,7 @@ class _QuickAddTransactionSheetState
       _selectedType = initType!;
     }
 
-    if (_hasPrefilledValidAmount) {
+    if (widget.initialAmount != null && widget.initialAmount! > 0) {
       _amountController.text =
           CurrencyFormatter.formatPlainNumber(widget.initialAmount!);
     }
@@ -161,6 +194,19 @@ class _QuickAddTransactionSheetState
     return null;
   }
 
+  List<PocketModel> _selectablePockets(List<PocketModel> allPockets) {
+    final active = allPockets.where((p) => p.isActive).toList();
+    final editingPocketId = widget.editingTransaction?.pocketId;
+    if (editingPocketId != null && !active.any((p) => p.id == editingPocketId)) {
+      for (final p in allPockets) {
+        if (p.id == editingPocketId) {
+          return [...active, p];
+        }
+      }
+    }
+    return active;
+  }
+
   void _syncSelections({
     required List<AccountModel> accounts,
     required List<CategoryModel> categories,
@@ -169,7 +215,7 @@ class _QuickAddTransactionSheetState
     if (accounts.isEmpty) return;
 
     final liquidAccounts = accounts.where((a) => a.type == 'LIQUID').toList();
-    final activePockets = pockets.where((p) => p.isActive).toList();
+    final selectablePockets = _selectablePockets(pockets);
 
     if (_selectedType == 'INCOME') {
       final validSource = liquidAccounts.any((a) => a.id == _selectedAccountId);
@@ -179,7 +225,7 @@ class _QuickAddTransactionSheetState
       _selectedDestinationAccountId = null;
 
       final isValidReceivable = _selectedPocketId != null &&
-          activePockets.any(
+          selectablePockets.any(
             (p) =>
                 p.id == _selectedPocketId &&
                 p.behaviorType == PocketModel.behaviorDebtReceivable,
@@ -192,28 +238,39 @@ class _QuickAddTransactionSheetState
     } else if (_selectedType == 'TRANSFER') {
       final validSource = liquidAccounts.any((a) => a.id == _selectedAccountId);
       if (!validSource) {
-        _selectedAccountId = _findDefaultLiquidAccount(accounts)?.id;
+        // Izinkan akun LIABILITY jika merupakan transaksi penyesuaian lawas (destination == null)
+        final allowExistingSource = _isEditingLegacyNullTransfer &&
+            accounts.any((a) => a.id == _selectedAccountId);
+        if (!allowExistingSource) {
+          _selectedAccountId = _findDefaultLiquidAccount(accounts)?.id;
+        }
       }
 
-      final destinationCandidates =
-          accounts.where((a) => a.id != _selectedAccountId).toList();
-      final validDest = destinationCandidates
-          .any((a) => a.id == _selectedDestinationAccountId);
-      if (!validDest && destinationCandidates.isNotEmpty) {
-        final liabilityDest = destinationCandidates
-            .where((a) => a.type == 'LIABILITY')
-            .toList();
-        _selectedDestinationAccountId = liabilityDest.isNotEmpty
-            ? liabilityDest.first.id
-            : destinationCandidates.first.id;
+      if (_isEditingLegacyNullTransfer) {
+        // Guardrail 1: Jangan paksa memilih akun tujuan baru pada edit TRANSFER lawas
+        _selectedDestinationAccountId = null;
+      } else {
+        final destinationCandidates =
+            accounts.where((a) => a.id != _selectedAccountId).toList();
+        final validDest = destinationCandidates
+            .any((a) => a.id == _selectedDestinationAccountId);
+        if (!validDest && destinationCandidates.isNotEmpty) {
+          final liabilityDest = destinationCandidates
+              .where((a) => a.type == 'LIABILITY')
+              .toList();
+          _selectedDestinationAccountId = liabilityDest.isNotEmpty
+              ? liabilityDest.first.id
+              : destinationCandidates.first.id;
 
-        final chosenDest = accounts.firstWhere(
-          (a) => a.id == _selectedDestinationAccountId,
-        );
-        if (chosenDest.type == 'LIABILITY') {
-          _selectedPocketId = _findActivePayLaterPocket(activePockets)?.id;
-        } else {
-          _selectedPocketId = null;
+          final chosenDest = accounts.firstWhere(
+            (a) => a.id == _selectedDestinationAccountId,
+          );
+          if (chosenDest.type == 'LIABILITY') {
+            _selectedPocketId =
+                _findActivePayLaterPocket(selectablePockets)?.id;
+          } else {
+            _selectedPocketId = null;
+          }
         }
       }
     } else {
@@ -230,7 +287,7 @@ class _QuickAddTransactionSheetState
     }
 
     if (_selectedPocketId != null &&
-        !activePockets.any((p) => p.id == _selectedPocketId)) {
+        !selectablePockets.any((p) => p.id == _selectedPocketId)) {
       _selectedPocketId = null;
     }
 
@@ -266,29 +323,42 @@ class _QuickAddTransactionSheetState
         if (incomeCats.isNotEmpty) {
           _selectedCategoryId = incomeCats.first.id;
         }
-        _isPrimaryIncome = true;
+        // Guardrail 4: Pada mode Edit, jangan menimpa ke default true milik mode Create
+        _isPrimaryIncome =
+            _isEditing ? widget.editingTransaction!.isPrimaryIncome : true;
       } else if (newType == 'EXPENSE') {
-        _selectedAccountId = _findDefaultAccount(accounts)?.id;
+        if (!accounts.any((a) => a.id == _selectedAccountId)) {
+          _selectedAccountId = _findDefaultAccount(accounts)?.id;
+        }
         final expenseCats =
             categories.where((c) => c.type == 'EXPENSE').toList();
         if (expenseCats.isNotEmpty) {
           _selectedCategoryId = expenseCats.first.id;
         }
       } else if (newType == 'TRANSFER') {
-        _selectedAccountId = _findDefaultLiquidAccount(accounts)?.id;
-        final destCandidates =
-            accounts.where((a) => a.id != _selectedAccountId).toList();
-        if (destCandidates.isNotEmpty) {
-          final liabilityDest =
-              destCandidates.where((a) => a.type == 'LIABILITY').toList();
-          final chosenDest = liabilityDest.isNotEmpty
-              ? liabilityDest.first
-              : destCandidates.first;
-          _selectedDestinationAccountId = chosenDest.id;
-          if (chosenDest.type == 'LIABILITY') {
-            _selectedPocketId = _findActivePayLaterPocket(pockets)?.id;
-          } else {
-            _selectedPocketId = null;
+        final liquidAccounts =
+            accounts.where((a) => a.type == 'LIQUID').toList();
+        if (!liquidAccounts.any((a) => a.id == _selectedAccountId)) {
+          _selectedAccountId = _findDefaultLiquidAccount(accounts)?.id;
+        }
+        if (_isEditingLegacyNullTransfer) {
+          _selectedDestinationAccountId = null;
+          _selectedPocketId = widget.editingTransaction?.pocketId;
+        } else {
+          final destCandidates =
+              accounts.where((a) => a.id != _selectedAccountId).toList();
+          if (destCandidates.isNotEmpty) {
+            final liabilityDest =
+                destCandidates.where((a) => a.type == 'LIABILITY').toList();
+            final chosenDest = liabilityDest.isNotEmpty
+                ? liabilityDest.first
+                : destCandidates.first;
+            _selectedDestinationAccountId = chosenDest.id;
+            if (chosenDest.type == 'LIABILITY') {
+              _selectedPocketId = _findActivePayLaterPocket(pockets)?.id;
+            } else {
+              _selectedPocketId = null;
+            }
           }
         }
       }
@@ -318,21 +388,17 @@ class _QuickAddTransactionSheetState
   }
 
   String _buildPocketChipLabel(PocketModel pocket, AppStrings strings) {
+    final archivedTag =
+        !pocket.isActive ? ' (${strings.archivedPocketSuffix})' : '';
     if (_selectedType == 'EXPENSE') {
       if (pocket.behaviorType == PocketModel.behaviorDebtReceivable) {
-        return strings.pocketChipAdvance(
-          pocket.name,
-          CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
-        );
+        return '${strings.pocketChipAdvance(pocket.name, CurrencyFormatter.formatRupiah(pocket.allocatedAmount))}$archivedTag';
       }
       if (pocket.behaviorType == PocketModel.behaviorDebtPayable) {
-        return strings.pocketChipPayDebt(
-          pocket.name,
-          CurrencyFormatter.formatRupiah(pocket.targetAmount),
-        );
+        return '${strings.pocketChipPayDebt(pocket.name, CurrencyFormatter.formatRupiah(pocket.targetAmount))}$archivedTag';
       }
     }
-    return '${pocket.name} (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})';
+    return '${pocket.name} (${CurrencyFormatter.formatRupiah(pocket.allocatedAmount)})$archivedTag';
   }
 
   static const List<(String, IconData)> _customCategoryIconOptions = [
@@ -566,7 +632,7 @@ class _QuickAddTransactionSheetState
     }
 
     AccountModel? destAccount;
-    if (_selectedType == 'TRANSFER') {
+    if (_selectedType == 'TRANSFER' && !_isEditingLegacyNullTransfer) {
       if (_selectedDestinationAccountId == null ||
           _selectedDestinationAccountId == _selectedAccountId) {
         setState(
@@ -587,18 +653,20 @@ class _QuickAddTransactionSheetState
     }
 
     final categoryId = _selectedType == 'TRANSFER'
-        ? _resolveTransferCategoryId(categories, destAccount)
+        ? (_isEditing && widget.editingTransaction!.type == 'TRANSFER'
+            ? widget.editingTransaction!.categoryId
+            : _resolveTransferCategoryId(categories, destAccount))
         : (_selectedCategoryId ??
             (categories.isNotEmpty ? categories.first.id : 'cat_makan'));
 
     String? effectivePocketId;
     var effectiveIsPrimaryIncome = false;
+    final selectablePockets = _selectablePockets(pockets);
 
     if (_selectedType == 'INCOME' && sourceAccount.type == 'LIQUID') {
       final isReceivablePocket = _selectedPocketId != null &&
-          pockets.any(
+          selectablePockets.any(
             (p) =>
-                p.isActive &&
                 p.id == _selectedPocketId &&
                 p.behaviorType == PocketModel.behaviorDebtReceivable,
           );
@@ -611,7 +679,8 @@ class _QuickAddTransactionSheetState
       }
     } else if (_selectedType == 'EXPENSE' && sourceAccount.type == 'LIQUID') {
       effectivePocketId = _selectedPocketId;
-    } else if (_selectedType == 'TRANSFER' && destAccount?.type == 'LIABILITY') {
+    } else if (_selectedType == 'TRANSFER' &&
+        (destAccount?.type == 'LIABILITY' || _isEditingLegacyNullTransfer)) {
       effectivePocketId = _selectedPocketId;
     } else {
       effectivePocketId = null;
@@ -621,12 +690,17 @@ class _QuickAddTransactionSheetState
     final merchantOrNote = rawNote.isNotEmpty ? rawNote : null;
 
     final txTimestamp = _customTimestamp ?? ref.read(transactionClockProvider)();
+    final resolvedDestId =
+        (_selectedType == 'TRANSFER' && !_isEditingLegacyNullTransfer)
+            ? destAccount?.id
+            : null;
 
     final tx = TransactionModel(
-      id: 'tx_${_uuid.v4()}',
+      id: _isEditing ? widget.editingTransaction!.id : 'tx_${_uuid.v4()}',
       type: _selectedType,
       amount: amount,
       accountId: sourceAccount.id,
+      destinationAccountId: resolvedDestId,
       pocketId: effectivePocketId,
       categoryId: categoryId,
       merchantOrNote: merchantOrNote,
@@ -640,11 +714,18 @@ class _QuickAddTransactionSheetState
     });
 
     try {
-      await ref.read(financeRepositoryProvider).recordTransaction(
-            tx,
-            destinationAccountId:
-                _selectedType == 'TRANSFER' ? destAccount?.id : null,
-          );
+      final repo = ref.read(financeRepositoryProvider);
+      if (_isEditing) {
+        await repo.updateTransaction(
+          tx,
+          destinationAccountId: resolvedDestId,
+        );
+      } else {
+        await repo.recordTransaction(
+          tx,
+          destinationAccountId: resolvedDestId,
+        );
+      }
 
       if (!mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
@@ -652,9 +733,13 @@ class _QuickAddTransactionSheetState
       showCerahSnackBar(
         context,
         messenger: messenger,
-        message: strings.transactionSavedSnackbar(
-          CurrencyFormatter.formatRupiah(amount),
-        ),
+        message: _isEditing
+            ? strings.transactionUpdatedSnackbar(
+                CurrencyFormatter.formatRupiah(amount),
+              )
+            : strings.transactionSavedSnackbar(
+                CurrencyFormatter.formatRupiah(amount),
+              ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -678,7 +763,7 @@ class _QuickAddTransactionSheetState
     final accounts = accountsAsync.value ?? const <AccountModel>[];
     final categories = categoriesAsync.value ?? const <CategoryModel>[];
     final pockets = pocketsAsync.value ?? const <PocketModel>[];
-    final activePockets = pockets.where((p) => p.isActive).toList();
+    final activePockets = _selectablePockets(pockets);
 
     _syncSelections(
       accounts: accounts,
@@ -687,8 +772,12 @@ class _QuickAddTransactionSheetState
     );
 
     final liquidAccounts = accounts.where((a) => a.type == 'LIQUID').toList();
-    final visibleSourceAccounts =
-        _selectedType == 'EXPENSE' ? accounts : liquidAccounts;
+    final visibleSourceAccounts = _selectedType == 'EXPENSE'
+        ? accounts
+        : (_isEditingLegacyNullTransfer &&
+                !liquidAccounts.any((a) => a.id == _selectedAccountId)
+            ? accounts
+            : liquidAccounts);
 
     AccountModel? selectedSourceAccount;
     for (final a in accounts) {
@@ -717,7 +806,9 @@ class _QuickAddTransactionSheetState
     final showPocketSelector =
         (_selectedType == 'EXPENSE' && selectedSourceAccount?.type == 'LIQUID') ||
             (_selectedType == 'TRANSFER' &&
-                selectedDestAccount?.type == 'LIABILITY');
+                (selectedDestAccount?.type == 'LIABILITY' ||
+                    (_isEditingLegacyNullTransfer &&
+                        widget.editingTransaction?.pocketId != null)));
     final activeReceivablePockets = activePockets
         .where((p) => p.behaviorType == PocketModel.behaviorDebtReceivable)
         .toList();
@@ -729,6 +820,27 @@ class _QuickAddTransactionSheetState
         _selectedType == 'INCOME' &&
         _selectedPocketId != null &&
         activeReceivablePockets.any((p) => p.id == _selectedPocketId);
+
+    // Guardrail 3: Cek apakah transaksi merujuk pocket DEBT_RECEIVABLE yang
+    // memiliki baris di receivable_participants (Split Bill).
+    final editingPocketId = widget.editingTransaction?.pocketId;
+    PocketModel? editingPocket;
+    if (_isEditing && editingPocketId != null) {
+      for (final p in pockets) {
+        if (p.id == editingPocketId) {
+          editingPocket = p;
+          break;
+        }
+      }
+    }
+    final hasSplitBillParticipants = _isEditing &&
+        editingPocket != null &&
+        editingPocket.behaviorType == PocketModel.behaviorDebtReceivable &&
+        (ref
+                .watch(receivableParticipantsByPocketProvider(editingPocket.id))
+                .value ??
+            const [])
+            .isNotEmpty;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -759,7 +871,9 @@ class _QuickAddTransactionSheetState
               children: [
                 Expanded(
                   child: Text(
-                    strings.quickAddTitle,
+                    _isEditing
+                        ? strings.editTransactionTitle
+                        : strings.quickAddTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -969,7 +1083,10 @@ class _QuickAddTransactionSheetState
                         ),
                       ),
                     ),
-                    if (isCustomTime) ...[
+                    if (isCustomTime &&
+                        (!_isEditing ||
+                            _customTimestamp !=
+                                widget.editingTransaction!.timestamp)) ...[
                       const SizedBox(width: 8),
                       Material(
                         color: palette.backgroundCanvas,
@@ -979,8 +1096,11 @@ class _QuickAddTransactionSheetState
                           key: const Key('btn_reset_transaction_time'),
                           tooltip: strings.transactionTimeResetTooltip,
                           visualDensity: VisualDensity.compact,
-                          onPressed: () =>
-                              setState(() => _customTimestamp = null),
+                          onPressed: () => setState(
+                            () => _customTimestamp = _isEditing
+                                ? widget.editingTransaction!.timestamp
+                                : null,
+                          ),
                           icon: Icon(
                             Icons.restart_alt_rounded,
                             size: 18,
@@ -993,6 +1113,28 @@ class _QuickAddTransactionSheetState
                 );
               },
             ),
+
+            // Banner info transparan pada mode Edit: Pemasukan Utama / Split Bill
+            if (_isEditing &&
+                widget.editingTransaction!.isPrimaryIncome &&
+                _selectedType == 'INCOME') ...[
+              const SizedBox(height: 10),
+              _QuickAddInfoBanner(
+                key: const Key('banner_edit_primary_income_notice'),
+                icon: Icons.info_outline_rounded,
+                message: strings.primaryIncomeEditNotice,
+                palette: palette,
+              ),
+            ],
+            if (hasSplitBillParticipants) ...[
+              const SizedBox(height: 10),
+              _QuickAddInfoBanner(
+                key: const Key('banner_edit_split_bill_notice'),
+                icon: Icons.handshake_outlined,
+                message: strings.splitBillReceivableNotice,
+                palette: palette,
+              ),
+            ],
 
             // Toggle Pemasukan Utama / Reset Siklus (khusus INCOME)
             if (_selectedType == 'INCOME') ...[
@@ -1217,62 +1359,104 @@ class _QuickAddTransactionSheetState
                 palette: palette,
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: destinationAccounts.map((acc) {
-                  final isSelected = _selectedDestinationAccountId == acc.id;
-                  final isLiability = acc.type == 'LIABILITY';
-                  final onPrimary =
-                      palette.isDark ? const Color(0xFF081E2E) : Colors.white;
-                  final label = isLiability && acc.balance > 0
-                      ? strings.liabilityDebtLabel(
-                          acc.name,
-                          CurrencyFormatter.formatRupiah(acc.balance),
-                        )
-                      : acc.name;
-                  return ChoiceChip(
-                    key: Key('chip_dest_account_${acc.id}'),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    side: BorderSide.none,
-                    label: Text(
-                      label,
-                      style: const TextStyle(
-                        fontFeatures: [FontFeature.tabularFigures()],
+              if (_isEditingLegacyNullTransfer) ...[
+                Container(
+                  key: const Key('legacy_transfer_locked_dest'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.backgroundCanvas,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: palette.surfaceBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 16,
+                        color: palette.textSecondary,
                       ),
-                    ),
-                    selected: isSelected,
-                    selectedColor: isLiability
-                        ? palette.warningIndicator
-                        : palette.primaryAction,
-                    backgroundColor: isLiability
-                        ? palette.warningBackground
-                        : palette.softContainer,
-                    labelStyle: TextStyle(
-                      color: isSelected
-                          ? (isLiability ? Colors.white : onPrimary)
-                          : (isLiability
-                              ? palette.warningText
-                              : palette.softContainerText),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    showCheckmark: false,
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedDestinationAccountId = acc.id;
-                        if (acc.type == 'LIABILITY') {
-                          _selectedPocketId =
-                              _findActivePayLaterPocket(activePockets)?.id;
-                        } else {
-                          _selectedPocketId = null;
-                        }
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          strings.legacyTransferUnknownDest,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _QuickAddInfoBanner(
+                  key: const Key('banner_edit_legacy_transfer_notice'),
+                  icon: Icons.info_outline_rounded,
+                  message: strings.legacyTransferRollbackNotice,
+                  palette: palette,
+                ),
+              ] else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: destinationAccounts.map((acc) {
+                    final isSelected = _selectedDestinationAccountId == acc.id;
+                    final isLiability = acc.type == 'LIABILITY';
+                    final onPrimary =
+                        palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+                    final label = isLiability && acc.balance > 0
+                        ? strings.liabilityDebtLabel(
+                            acc.name,
+                            CurrencyFormatter.formatRupiah(acc.balance),
+                          )
+                        : acc.name;
+                    return ChoiceChip(
+                      key: Key('chip_dest_account_${acc.id}'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide.none,
+                      label: Text(
+                        label,
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      selected: isSelected,
+                      selectedColor: isLiability
+                          ? palette.warningIndicator
+                          : palette.primaryAction,
+                      backgroundColor: isLiability
+                          ? palette.warningBackground
+                          : palette.softContainer,
+                      labelStyle: TextStyle(
+                        color: isSelected
+                            ? (isLiability ? Colors.white : onPrimary)
+                            : (isLiability
+                                ? palette.warningText
+                                : palette.softContainerText),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      showCheckmark: false,
+                      onSelected: (_) {
+                        setState(() {
+                          _selectedDestinationAccountId = acc.id;
+                          if (acc.type == 'LIABILITY') {
+                            _selectedPocketId =
+                                _findActivePayLaterPocket(activePockets)?.id;
+                          } else {
+                            _selectedPocketId = null;
+                          }
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
             ],
 
             // Tujuan Pemasukan (khusus tab INCOME jika ada pocket aktif DEBT_RECEIVABLE)
@@ -1303,7 +1487,9 @@ class _QuickAddTransactionSheetState
                     showCheckmark: false,
                     onSelected: (_) => setState(() {
                       _selectedPocketId = null;
-                      _isPrimaryIncome = true;
+                      _isPrimaryIncome = _isEditing
+                          ? widget.editingTransaction!.isPrimaryIncome
+                          : true;
                     }),
                   ),
                   ...activeReceivablePockets.map((pocket) {
@@ -1431,7 +1617,11 @@ class _QuickAddTransactionSheetState
                           categories: categories,
                           pockets: pockets,
                         ),
-                child: Text(strings.saveTransactionButton),
+                child: Text(
+                  _isEditing
+                      ? strings.saveChangesButton
+                      : strings.saveTransactionButton,
+                ),
               ),
             ),
           ],
@@ -1495,6 +1685,56 @@ class _QuickAddLabel extends StatelessWidget {
         fontSize: 12,
         fontWeight: FontWeight.w700,
         color: palette.textSecondary,
+      ),
+    );
+  }
+}
+
+class _QuickAddInfoBanner extends StatelessWidget {
+  final IconData icon;
+  final String message;
+  final AppPalette palette;
+
+  const _QuickAddInfoBanner({
+    super.key,
+    required this.icon,
+    required this.message,
+    required this.palette,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: palette.warningBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: palette.warningIndicator.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            icon,
+            size: 18,
+            color: palette.warningText,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: palette.warningText,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

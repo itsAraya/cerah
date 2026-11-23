@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
 import 'package:cerah/core/database/app_database.dart';
 
@@ -355,6 +355,152 @@ void main() {
         expect(kakak.billingPeriodValue, equals(1));
         expect(kakak.billingPeriodUnit, equals('MONTH'));
         expect(kakak.isRecurring, isTrue);
+      },
+    );
+
+    test(
+      'Safe migration v3 -> v4 preserves existing transactions with destinationAccountId == null and enforces FK on new transfers',
+      () async {
+        await db.close();
+        final migratedV3ToV4Db = AppDatabase.forTesting(
+          NativeDatabase.memory(
+            setup: (rawDb) {
+              rawDb.execute('''
+                CREATE TABLE cycle_settings (
+                  id INTEGER NOT NULL PRIMARY KEY,
+                  cycle_duration_days INTEGER NOT NULL DEFAULT 14,
+                  trigger_mode TEXT NOT NULL DEFAULT 'EVENT_DRIVEN',
+                  fixed_day_of_month INTEGER NULL,
+                  active_cycle_start INTEGER NOT NULL,
+                  active_cycle_end INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE accounts (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  type TEXT NOT NULL,
+                  balance INTEGER NOT NULL DEFAULT 0,
+                  is_default_payment INTEGER NOT NULL DEFAULT 0
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE pockets (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  icon TEXT NOT NULL,
+                  behavior_type TEXT NOT NULL,
+                  target_amount INTEGER NOT NULL DEFAULT 0,
+                  allocated_amount INTEGER NOT NULL DEFAULT 0,
+                  allocation_rule TEXT NOT NULL DEFAULT 'AUTO_BY_CYCLE',
+                  custom_split_value INTEGER NOT NULL DEFAULT 0,
+                  is_active INTEGER NOT NULL DEFAULT 1,
+                  billing_period_value INTEGER NOT NULL DEFAULT 1,
+                  billing_period_unit TEXT NOT NULL DEFAULT 'MONTH',
+                  is_recurring INTEGER NOT NULL DEFAULT 1
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE categories (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  type TEXT NOT NULL,
+                  icon TEXT NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE transactions (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  type TEXT NOT NULL,
+                  amount INTEGER NOT NULL,
+                  account_id TEXT NOT NULL REFERENCES accounts (id),
+                  pocket_id TEXT NULL REFERENCES pockets (id),
+                  category_id TEXT NOT NULL REFERENCES categories (id),
+                  merchant_or_note TEXT NULL,
+                  is_primary_income INTEGER NOT NULL DEFAULT 0,
+                  timestamp INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE receivable_participants (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  pocket_id TEXT NOT NULL REFERENCES pockets (id),
+                  name TEXT NOT NULL,
+                  share_amount INTEGER NOT NULL,
+                  paid_amount INTEGER NOT NULL DEFAULT 0,
+                  is_me INTEGER NOT NULL DEFAULT 0,
+                  item_summary TEXT NULL,
+                  created_at INTEGER NOT NULL
+                );
+              ''');
+
+              rawDb.execute('''
+                INSERT INTO accounts (id, name, type, balance, is_default_payment)
+                VALUES ('acc_jago', 'Bank Jago', 'LIQUID', 500000, 1),
+                       ('acc_gopay', 'GoPay', 'LIQUID', 100000, 0);
+              ''');
+              rawDb.execute('''
+                INSERT INTO categories (id, name, type, icon)
+                VALUES ('cat_makan', 'Makan', 'EXPENSE', 'restaurant'),
+                       ('cat_cicilan', 'Cicilan', 'EXPENSE', 'receipt_long');
+              ''');
+              rawDb.execute('''
+                INSERT INTO transactions (id, type, amount, account_id, pocket_id, category_id, merchant_or_note, is_primary_income, timestamp)
+                VALUES ('tx_v3_expense', 'EXPENSE', 25000, 'acc_jago', NULL, 'cat_makan', 'Nasi Padang', 0, 1700000100000),
+                       ('tx_v3_transfer', 'TRANSFER', 100000, 'acc_jago', NULL, 'cat_cicilan', 'Topup GoPay Lama', 0, 1700000200000);
+              ''');
+              rawDb.execute('PRAGMA user_version = 3;');
+            },
+          ),
+        );
+
+        addTearDown(() async => migratedV3ToV4Db.close());
+
+        final txs = await migratedV3ToV4Db.select(migratedV3ToV4Db.transactions).get();
+        expect(txs.length, equals(2));
+
+        final oldExpense = txs.firstWhere((t) => t.id == 'tx_v3_expense');
+        expect(oldExpense.amount, equals(25000));
+        expect(oldExpense.merchantOrNote, equals('Nasi Padang'));
+        expect(oldExpense.destinationAccountId, isNull);
+
+        final oldTransfer = txs.firstWhere((t) => t.id == 'tx_v3_transfer');
+        expect(oldTransfer.amount, equals(100000));
+        expect(oldTransfer.destinationAccountId, isNull);
+
+        // Insert transaksi TRANSFER baru v4 dengan destinationAccountId valid
+        await migratedV3ToV4Db.into(migratedV3ToV4Db.transactions).insert(
+              TransactionsCompanion.insert(
+                id: 'tx_v4_transfer',
+                type: 'TRANSFER',
+                amount: 50000,
+                accountId: 'acc_jago',
+                destinationAccountId: const Value('acc_gopay'),
+                categoryId: 'cat_cicilan',
+                merchantOrNote: const Value('Topup Baru'),
+                timestamp: 1700000300000,
+              ),
+            );
+        final inserted = await (migratedV3ToV4Db.select(migratedV3ToV4Db.transactions)
+              ..where((t) => t.id.equals('tx_v4_transfer')))
+            .getSingle();
+        expect(inserted.destinationAccountId, equals('acc_gopay'));
+
+        // Verifikasi PRAGMA foreign_keys = ON pada destination_account_id
+        await expectLater(
+          () => migratedV3ToV4Db.into(migratedV3ToV4Db.transactions).insert(
+                TransactionsCompanion.insert(
+                  id: 'tx_v4_invalid_dest',
+                  type: 'TRANSFER',
+                  amount: 10000,
+                  accountId: 'acc_jago',
+                  destinationAccountId: const Value('acc_tidak_ada'),
+                  categoryId: 'cat_cicilan',
+                  timestamp: 1700000400000,
+                ),
+              ),
+          throwsA(anything),
+        );
       },
     );
   });

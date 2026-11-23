@@ -222,6 +222,7 @@ void main() {
         type: 'TRANSFER',
         amount: 50000,
         accountId: 'acc_jago',
+        destinationAccountId: 'acc_spaylater',
         pocketId: 'p_fixed',
         categoryId: 'cat_keluarga',
         merchantOrNote: null,
@@ -666,6 +667,51 @@ void main() {
         expect(restoredPockets.first.billingPeriodUnit, 'MONTH');
         expect(restoredPockets.first.isRecurring, isTrue);
         expect(await db.select(db.receivableParticipants).get(), isEmpty);
+      },
+    );
+
+    test(
+      'supports schema v3 backup without destination_account_id (fallback null) and validates destination_account_id FK & non-self',
+      () async {
+        // 1. Legacy v3 JSON tanpa field destination_account_id -> fallback null
+        final legacyV3 =
+            jsonDecode(jsonEncode(validMap)) as Map<String, dynamic>;
+        legacyV3['schemaVersion'] = 3;
+        final legacyData = legacyV3['data'] as Map<String, dynamic>;
+        for (final tx in legacyData['transactions'] as List) {
+          (tx as Map<String, dynamic>).remove('destination_account_id');
+        }
+        final v3Validation = service.validateBackupJson(jsonEncode(legacyV3));
+        expect(v3Validation.isValid, isTrue);
+        final v3Transfer = v3Validation.payload!.transactions
+            .firstWhere((t) => t.id == 'tx_4');
+        expect(v3Transfer.destinationAccountId, isNull);
+
+        await service.restoreFromBackup(v3Validation.payload!);
+        final restoredV3Transfer = (await db.select(db.transactions).get())
+            .firstWhere((t) => t.id == 'tx_4');
+        expect(restoredV3Transfer.destinationAccountId, isNull);
+
+        // 2. v4 JSON dengan destination_account_id tak dikenal -> brokenForeignKey
+        final brokenDestFk =
+            jsonDecode(jsonEncode(validMap)) as Map<String, dynamic>;
+        ((brokenDestFk['data']['transactions'] as List).last
+            as Map)['destination_account_id'] = 'acc_nonexistent';
+        expect(
+          service.validateBackupJson(jsonEncode(brokenDestFk)).errorCode,
+          BackupValidationErrorCode.brokenForeignKey,
+        );
+
+        // 3. v4 JSON dengan destination_account_id == account_id -> invalidFieldValue
+        final selfTransfer =
+            jsonDecode(jsonEncode(validMap)) as Map<String, dynamic>;
+        final txMap =
+            (selfTransfer['data']['transactions'] as List).last as Map;
+        txMap['destination_account_id'] = txMap['account_id'];
+        expect(
+          service.validateBackupJson(jsonEncode(selfTransfer)).errorCode,
+          BackupValidationErrorCode.invalidFieldValue,
+        );
       },
     );
 

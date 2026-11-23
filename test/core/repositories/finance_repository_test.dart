@@ -780,4 +780,701 @@ void main() {
       },
     );
   });
+
+  group('Atomic deleteTransaction & updateTransaction (Tiket 5.2)', () {
+    setUp(() async {
+      await repository.initialize(currentTimestamp: 1700000000000);
+    });
+
+    test(
+      'deleteTransaction rolls back EXPENSE (daily, normal pocket, DEBT_PAYABLE, DEBT_RECEIVABLE, and PayLater LIABILITY 1-to-1)',
+      () async {
+        await repository.createPocket(sampleKirimKakakPocket);
+        const debtPayable = PocketModel(
+          id: 'pocket_hutang_budi',
+          name: 'Hutang Budi',
+          icon: 'account_balance',
+          behaviorType: PocketModel.behaviorDebtPayable,
+          targetAmount: 300000,
+          allocatedAmount: 150000,
+        );
+        const debtReceivable = PocketModel(
+          id: 'pocket_talangan',
+          name: 'Talangan Teman',
+          icon: 'handshake',
+          behaviorType: PocketModel.behaviorDebtReceivable,
+          targetAmount: 0,
+          allocatedAmount: 0,
+        );
+        const paylaterReserve1 = PocketModel(
+          id: 'pocket_pl_1',
+          name: 'Cadangan PayLater 1',
+          icon: 'credit_card',
+          behaviorType: PocketModel.behaviorInstallmentReserve,
+          targetAmount: 0,
+          allocatedAmount: 0,
+        );
+        const paylaterReserve2 = PocketModel(
+          id: 'pocket_pl_2',
+          name: 'Cadangan PayLater 2',
+          icon: 'credit_card',
+          behaviorType: PocketModel.behaviorInstallmentReserve,
+          targetAmount: 0,
+          allocatedAmount: 0,
+        );
+        await repository.createPocket(debtPayable);
+        await repository.createPocket(debtReceivable);
+        await repository.createPocket(paylaterReserve1);
+        await repository.createPocket(paylaterReserve2);
+
+        // Seed saldo awal Rp 1.000.000 (non-utama agar fokus ke EXPENSE)
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_seed',
+            type: 'INCOME',
+            amount: 1000000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_gaji',
+            isPrimaryIncome: false,
+            timestamp: 1700000100000,
+          ),
+        );
+        await repository.updatePocket(
+          sampleKirimKakakPocket.copyWith(allocatedAmount: 100000),
+        );
+
+        // 1. EXPENSE harian
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_exp_daily',
+            type: 'EXPENSE',
+            amount: 35000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_makan',
+            timestamp: 1700000200000,
+          ),
+        );
+        await repository.deleteTransaction('tx_exp_daily');
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(1000000),
+        );
+
+        // 2. EXPENSE pocket normal (FIXED_COMMITMENT)
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_exp_pocket',
+            type: 'EXPENSE',
+            amount: 60000,
+            accountId: 'account_bank_jago',
+            pocketId: 'pocket_kirim_kakak',
+            categoryId: 'cat_keluarga',
+            timestamp: 1700000300000,
+          ),
+        );
+        await repository.deleteTransaction('tx_exp_pocket');
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(1000000),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_kirim_kakak')
+              .allocatedAmount,
+          equals(100000),
+        );
+
+        // 3. EXPENSE DEBT_PAYABLE -> kembalikan allocatedAmount & targetAmount
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_exp_debt_payable',
+            type: 'EXPENSE',
+            amount: 50000,
+            accountId: 'account_bank_jago',
+            pocketId: 'pocket_hutang_budi',
+            categoryId: 'cat_cicilan',
+            timestamp: 1700000400000,
+          ),
+        );
+        var budi = (await repository.getPockets())
+            .firstWhere((p) => p.id == 'pocket_hutang_budi');
+        expect(budi.allocatedAmount, equals(100000));
+        expect(budi.targetAmount, equals(250000));
+
+        await repository.deleteTransaction('tx_exp_debt_payable');
+        budi = (await repository.getPockets())
+            .firstWhere((p) => p.id == 'pocket_hutang_budi');
+        expect(budi.allocatedAmount, equals(150000));
+        expect(budi.targetAmount, equals(300000));
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(1000000),
+        );
+
+        // 4. EXPENSE DEBT_RECEIVABLE (talangan) -> saldo balik, piutang berkurang min 0
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_exp_receivable',
+            type: 'EXPENSE',
+            amount: 80000,
+            accountId: 'account_bank_jago',
+            pocketId: 'pocket_talangan',
+            categoryId: 'cat_makan',
+            timestamp: 1700000500000,
+          ),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_talangan')
+              .allocatedAmount,
+          equals(80000),
+        );
+        await repository.deleteTransaction('tx_exp_receivable');
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_talangan')
+              .allocatedAmount,
+          equals(0),
+        );
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(1000000),
+        );
+
+        // 5. EXPENSE LIABILITY (PayLater) -> cermin 1-to-1 ke seluruh pocket INSTALLMENT_RESERVE aktif
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_exp_paylater',
+            type: 'EXPENSE',
+            amount: 120000,
+            accountId: 'account_shopee_paylater',
+            categoryId: 'cat_belanja',
+            timestamp: 1700000600000,
+          ),
+        );
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_shopee_paylater')
+              .balance,
+          equals(120000),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_pl_1')
+              .allocatedAmount,
+          equals(120000),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_pl_2')
+              .allocatedAmount,
+          equals(120000),
+        );
+
+        await repository.deleteTransaction('tx_exp_paylater');
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_shopee_paylater')
+              .balance,
+          equals(0),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_pl_1')
+              .allocatedAmount,
+          equals(0),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_pl_2')
+              .allocatedAmount,
+          equals(0),
+        );
+      },
+    );
+
+    test(
+      'deleteTransaction rolls back INCOME (regular, DEBT_RECEIVABLE repayment, and isPrimaryIncome safely)',
+      () async {
+        await repository.createPocket(sampleKirimKakakPocket);
+        const receivablePocket = PocketModel(
+          id: 'pocket_piutang_raka',
+          name: 'Piutang Raka',
+          icon: 'handshake',
+          behaviorType: PocketModel.behaviorDebtReceivable,
+          targetAmount: 0,
+          allocatedAmount: 100000,
+        );
+        await repository.createPocket(receivablePocket);
+
+        // 1. Primary income (potong 50% -> Kirim Kakak jadi 100.000 & update siklus)
+        const primaryTime = 1700000500000;
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_primary',
+            type: 'INCOME',
+            amount: 1000000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_gaji',
+            isPrimaryIncome: true,
+            timestamp: primaryTime,
+          ),
+        );
+
+        // 2. Regular income
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_bonus',
+            type: 'INCOME',
+            amount: 200000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_bonus',
+            isPrimaryIncome: false,
+            timestamp: 1700000600000,
+          ),
+        );
+
+        // 3. Receivable repayment income
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_repay',
+            type: 'INCOME',
+            amount: 40000,
+            accountId: 'account_bank_jago',
+            pocketId: 'pocket_piutang_raka',
+            categoryId: 'cat_piutang_masuk',
+            isPrimaryIncome: false,
+            timestamp: 1700000700000,
+          ),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_piutang_raka')
+              .allocatedAmount,
+          equals(60000),
+        );
+
+        // Delete regular income
+        await repository.deleteTransaction('tx_bonus');
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(1040000),
+        );
+
+        // Delete receivable repayment -> saldo turun 40k & piutang kembali 100k
+        await repository.deleteTransaction('tx_repay');
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(1000000),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_piutang_raka')
+              .allocatedAmount,
+          equals(100000),
+        );
+
+        // Delete primary income -> saldo turun 1jt, siklus & pocket Kirim Kakak tetap utuh
+        final deleteRes = await repository.deleteTransaction('tx_primary');
+        expect(deleteRes.wasPrimaryIncome, isTrue);
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(0),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_kirim_kakak')
+              .allocatedAmount,
+          equals(100000),
+        );
+        expect(
+          (await repository.getCycleSettings()).activeCycleStart,
+          equals(primaryTime),
+        );
+      },
+    );
+
+    test(
+      'deleteTransaction rolls back TRANSFER (LIQUID->LIQUID, PayLater repayment, and legacy null destination safely)',
+      () async {
+        // Seed saldo Jago 1.000.000
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_seed',
+            type: 'INCOME',
+            amount: 1000000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_gaji',
+            isPrimaryIncome: false,
+            timestamp: 1700000100000,
+          ),
+        );
+
+        // 1. Transfer LIQUID -> LIQUID menyimpan destinationAccountId
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_trf_liquid',
+            type: 'TRANSFER',
+            amount: 250000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_cicilan',
+            timestamp: 1700000200000,
+          ),
+          destinationAccountId: 'account_gopay',
+        );
+        final savedTrf = (await repository.getTransactions())
+            .firstWhere((t) => t.id == 'tx_trf_liquid');
+        expect(savedTrf.destinationAccountId, equals('account_gopay'));
+
+        // Proteksi FK deleteAccount untuk akun tujuan transfer
+        await expectLater(
+          () => repository.deleteAccount('account_gopay'),
+          throwsA(
+            isA<AccountDeleteBlockedException>().having(
+              (e) => e.reason,
+              'reason',
+              AccountDeleteBlockReason.hasTransactions,
+            ),
+          ),
+        );
+
+        await repository.deleteTransaction('tx_trf_liquid');
+        var accounts = await repository.getAccounts();
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_bank_jago').balance,
+          equals(1000000),
+        );
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_gopay').balance,
+          equals(0),
+        );
+
+        // 2. Belanja PayLater + Pelunasan via TRANSFER -> delete pelunasan
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_pl_spend',
+            type: 'EXPENSE',
+            amount: 150000,
+            accountId: 'account_shopee_paylater',
+            categoryId: 'cat_belanja',
+            timestamp: 1700000300000,
+          ),
+        );
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_pl_pay',
+            type: 'TRANSFER',
+            amount: 150000,
+            accountId: 'account_bank_jago',
+            pocketId: 'pocket_cadangan_paylater',
+            categoryId: 'cat_cicilan',
+            timestamp: 1700000400000,
+          ),
+          destinationAccountId: 'account_shopee_paylater',
+        );
+        await repository.deleteTransaction('tx_pl_pay');
+        accounts = await repository.getAccounts();
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_bank_jago').balance,
+          equals(1000000),
+        );
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_shopee_paylater').balance,
+          equals(150000),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_cadangan_paylater')
+              .allocatedAmount,
+          equals(150000),
+        );
+
+        // 3. Simulasi TRANSFER lawas v3 (destinationAccountId == null)
+        await db.into(db.transactions).insert(
+              TransactionsCompanion.insert(
+                id: 'tx_legacy_trf',
+                type: 'TRANSFER',
+                amount: 75000,
+                accountId: 'account_bank_jago',
+                destinationAccountId: const Value(null),
+                categoryId: 'cat_cicilan',
+                merchantOrNote: const Value('Transfer Lama v3'),
+                timestamp: 1700000500000,
+              ),
+            );
+        await (db.update(db.accounts)
+              ..where((a) => a.id.equals('account_bank_jago')))
+            .write(const AccountsCompanion(balance: Value(925000)));
+
+        final legacyRes = await repository.deleteTransaction('tx_legacy_trf');
+        expect(legacyRes.wasLegacyTransferWithoutDestination, isTrue);
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(1000000),
+        );
+      },
+    );
+
+    test(
+      'updateTransaction atomically updates EXPENSE, primary INCOME (anti-double-cut), TRANSFER, legacy TRANSFER (anti-double-credit), and rolls back on failure',
+      () async {
+        await repository.createPocket(sampleKirimKakakPocket);
+
+        // 1. Primary income Rp 1.000.000 -> potong Kirim Kakak 100.000 (50%)
+        const primaryTs = 1700000100000;
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_primary',
+            type: 'INCOME',
+            amount: 1000000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_gaji',
+            merchantOrNote: 'Gaji Awal',
+            isPrimaryIncome: true,
+            timestamp: primaryTs,
+          ),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_kirim_kakak')
+              .allocatedAmount,
+          equals(100000),
+        );
+
+        // Edit nominal primary income jadi Rp 1.200.000 -> Kirim Kakak WAJIB tetap 100.000 (anti-double-cut!)
+        await repository.updateTransaction(
+          const TransactionModel(
+            id: 'tx_primary',
+            type: 'INCOME',
+            amount: 1200000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_gaji',
+            merchantOrNote: 'Gaji Revisi',
+            isPrimaryIncome: true,
+            timestamp: primaryTs,
+          ),
+        );
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_bank_jago')
+              .balance,
+          equals(1200000),
+        );
+        expect(
+          (await repository.getPockets())
+              .firstWhere((p) => p.id == 'pocket_kirim_kakak')
+              .allocatedAmount,
+          equals(100000),
+        );
+
+        // 2. Edit EXPENSE (ganti nominal & akun dari Jago ke GoPay)
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_exp',
+            type: 'EXPENSE',
+            amount: 50000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_makan',
+            merchantOrNote: 'Bakso',
+            timestamp: 1700000200000,
+          ),
+        );
+        await repository.updateTransaction(
+          const TransactionModel(
+            id: 'tx_exp',
+            type: 'EXPENSE',
+            amount: 75000,
+            accountId: 'account_gopay',
+            categoryId: 'cat_transport',
+            merchantOrNote: 'Ojek',
+            timestamp: 1700000200000,
+          ),
+        );
+        var accounts = await repository.getAccounts();
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_bank_jago').balance,
+          equals(1200000),
+        );
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_gopay').balance,
+          equals(-75000),
+        );
+
+        // 3. Edit TRANSFER normal (ganti nominal & tujuan GoPay -> DANA)
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_trf',
+            type: 'TRANSFER',
+            amount: 200000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_cicilan',
+            timestamp: 1700000300000,
+          ),
+          destinationAccountId: 'account_gopay',
+        );
+        await repository.updateTransaction(
+          const TransactionModel(
+            id: 'tx_trf',
+            type: 'TRANSFER',
+            amount: 300000,
+            accountId: 'account_bank_jago',
+            destinationAccountId: 'account_dana',
+            categoryId: 'cat_cicilan',
+            timestamp: 1700000300000,
+          ),
+          destinationAccountId: 'account_dana',
+        );
+        accounts = await repository.getAccounts();
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_bank_jago').balance,
+          equals(900000),
+        );
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_gopay').balance,
+          equals(-75000),
+        );
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_dana').balance,
+          equals(300000),
+        );
+
+        // 4. Edit TRANSFER lawas (destinationAccountId == null) -> tetap null (anti-double-credit!)
+        await db.into(db.transactions).insert(
+              TransactionsCompanion.insert(
+                id: 'tx_legacy_edit',
+                type: 'TRANSFER',
+                amount: 100000,
+                accountId: 'account_bank_jago',
+                destinationAccountId: const Value(null),
+                categoryId: 'cat_cicilan',
+                merchantOrNote: const Value('Transfer Lawas'),
+                timestamp: 1700000400000,
+              ),
+            );
+        await (db.update(db.accounts)
+              ..where((a) => a.id.equals('account_bank_jago')))
+            .write(const AccountsCompanion(balance: Value(800000)));
+
+        await repository.updateTransaction(
+          const TransactionModel(
+            id: 'tx_legacy_edit',
+            type: 'TRANSFER',
+            amount: 120000,
+            accountId: 'account_bank_jago',
+            destinationAccountId: null,
+            categoryId: 'cat_cicilan',
+            merchantOrNote: 'Transfer Lawas Revisi',
+            timestamp: 1700000400000,
+          ),
+        );
+        accounts = await repository.getAccounts();
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_bank_jago').balance,
+          equals(780000),
+        );
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_dana').balance,
+          equals(300000),
+        );
+        final editedLegacy = (await repository.getTransactions())
+            .firstWhere((t) => t.id == 'tx_legacy_edit');
+        expect(editedLegacy.destinationAccountId, isNull);
+        expect(editedLegacy.amount, equals(120000));
+
+        // 5. Atomisitas saat gagal di tengah updateTransaction & deleteTransaction
+        await expectLater(
+          () => repository.updateTransaction(
+            const TransactionModel(
+              id: 'tx_exp',
+              type: 'EXPENSE',
+              amount: 999999,
+              accountId: 'account_bank_jago',
+              categoryId: 'cat_makan',
+              timestamp: 1700000200000,
+            ),
+            onBeforeApplyInTx: () async =>
+                throw StateError('Simulated mid-update failure'),
+          ),
+          throwsA(isA<StateError>()),
+        );
+        // Saldo dan baris tx_exp harus 100% utuh seperti sebelum gagal!
+        accounts = await repository.getAccounts();
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_bank_jago').balance,
+          equals(780000),
+        );
+        expect(
+          accounts.firstWhere((a) => a.id == 'account_gopay').balance,
+          equals(-75000),
+        );
+        final intactExp = (await repository.getTransactions())
+            .firstWhere((t) => t.id == 'tx_exp');
+        expect(intactExp.amount, equals(75000));
+
+        await expectLater(
+          () => repository.deleteTransaction(
+            'tx_exp',
+            onBeforeDeleteRowInTx: () async =>
+                throw StateError('Simulated mid-delete failure'),
+          ),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          (await repository.getAccounts())
+              .firstWhere((a) => a.id == 'account_gopay')
+              .balance,
+          equals(-75000),
+        );
+        expect(
+          (await repository.getTransactions()).any((t) => t.id == 'tx_exp'),
+          isTrue,
+        );
+
+        // 6. Guardrail 1: recordTransaction menolak TRANSFER baru tanpa destinationAccountId atau self-transfer
+        await expectLater(
+          () => repository.recordTransaction(
+            const TransactionModel(
+              id: 'tx_trf_null_dest',
+              type: 'TRANSFER',
+              amount: 10000,
+              accountId: 'account_bank_jago',
+              categoryId: 'cat_cicilan',
+              timestamp: 1700000500000,
+            ),
+          ),
+          throwsA(isA<ArgumentError>()),
+        );
+        await expectLater(
+          () => repository.recordTransaction(
+            const TransactionModel(
+              id: 'tx_trf_self',
+              type: 'TRANSFER',
+              amount: 10000,
+              accountId: 'account_bank_jago',
+              categoryId: 'cat_cicilan',
+              timestamp: 1700000500000,
+            ),
+            destinationAccountId: 'account_bank_jago',
+          ),
+          throwsA(isA<ArgumentError>()),
+        );
+      },
+    );
+  });
 }

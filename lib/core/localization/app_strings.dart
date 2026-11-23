@@ -1513,6 +1513,87 @@ class AppStrings {
   String pocketRestoredSnackbar(String name) => isEn
       ? 'Pocket "$name" restored to Home.'
       : 'Pocket "$name" berhasil diaktifkan kembali.';
+
+  // ===========================================================================
+  // TRANSACTION HISTORY, DETAIL, & ATOMIC EDIT/DELETE (TIKET 5.2)
+  // ===========================================================================
+  String get seeAllTransactionsButton => isEn ? 'See All' : 'Lihat Semua';
+  String get transactionHistoryTitle => isEn ? 'History' : 'Riwayat';
+  String get searchTransactionsHint => isEn
+      ? 'Search note, category, account...'
+      : 'Cari catatan, kategori, akun...';
+  String get filterAllLabel => isEn ? 'All' : 'Semua';
+  String get filterPeriodAll => isEn ? 'All Time' : 'Semua';
+  String get filterPeriodCurrentCycle =>
+      isEn ? 'This Cycle' : 'Siklus Ini';
+  String get filterPeriodThisMonth => isEn ? 'This Month' : 'Bulan Ini';
+  String get filterPeriodCustom => isEn ? 'Custom' : 'Kustom';
+  String get filterAccountChipDefault => isEn ? 'Account' : 'Akun';
+  String get filterCategoryChipDefault => isEn ? 'Category' : 'Kategori';
+  String get filterAllAccountsOption =>
+      isEn ? 'All Accounts' : 'Semua Akun';
+  String get filterAllCategoriesOption =>
+      isEn ? 'All Categories' : 'Semua Kategori';
+  String get chooseAccountFilterTitle =>
+      isEn ? 'Filter by Account' : 'Filter Akun';
+  String get chooseCategoryFilterTitle =>
+      isEn ? 'Filter by Category' : 'Filter Kategori';
+  String get resetFiltersButton => isEn ? 'Reset' : 'Reset';
+  String filteredCountLabel(int count) =>
+      isEn ? '$count transactions' : '$count transaksi';
+  String get filteredIncomeSummaryLabel => isEn ? 'Income' : 'Masuk';
+  String get filteredExpenseSummaryLabel => isEn ? 'Expense' : 'Keluar';
+  String get noFilteredTransactionsTitle => isEn
+      ? 'No Matching Transactions'
+      : 'Tidak Ada Transaksi yang Cocok';
+  String get noFilteredTransactionsSubtitle => isEn
+      ? 'Try changing your search keyword or clearing active filters.'
+      : 'Coba ubah kata kunci pencarian atau hapus filter yang aktif.';
+  String get transactionDetailTitle =>
+      isEn ? 'Transaction Details' : 'Detail Transaksi';
+  String get transactionDetailDateLabel =>
+      isEn ? 'Date & Time' : 'Tanggal & Jam';
+  String get transactionDetailAccountLabel => isEn ? 'Account' : 'Akun';
+  String get transactionDetailTransferFlowLabel =>
+      isEn ? 'Transfer Flow' : 'Alur Transfer';
+  String get transactionDetailCategoryLabel => isEn ? 'Category' : 'Kategori';
+  String get transactionDetailPocketLabel => isEn ? 'Pocket' : 'Pocket';
+  String get transactionDetailNoteLabel =>
+      isEn ? 'Merchant / Note' : 'Tujuan / Catatan';
+  String get legacyTransferUnknownDest => isEn
+      ? 'Not recorded (legacy transfer)'
+      : 'Tidak tercatat (transfer lawas)';
+  String get legacyTransferRollbackNotice => isEn
+      ? 'This legacy transfer has no recorded destination account. Editing or deleting it only adjusts the source account balance; adjust the destination balance manually in Accounts (Reconcile) if needed.'
+      : 'Transfer lawas ini tidak mencatat akun tujuan. Mengubah atau menghapusnya hanya menyesuaikan saldo akun asal; sesuaikan saldo akun tujuan secara manual di menu Akun (Sesuaikan Saldo) bila perlu.';
+  String get primaryIncomeDeleteNotice => isEn
+      ? 'This is a Primary Income. Deleting it deducts the account balance, while the active cycle dates and previously auto-allocated pockets stay unchanged — adjust them manually if needed.'
+      : 'Transaksi ini adalah Pemasukan Utama. Menghapusnya akan mengurangi saldo akun terkait, namun tanggal siklus aktif dan alokasi pocket otomatis tetap dipertahankan — sesuaikan manual bila perlu.';
+  String get primaryIncomeEditNotice => isEn
+      ? 'Editing an existing Primary Income updates the account balance and details without re-cutting pockets or re-resetting your active cycle.'
+      : 'Mengedit Pemasukan Utama hanya memperbarui saldo akun & detail transaksi tanpa memotong ulang pocket kewajiban ataupun me-reset siklus aktif.';
+  String get splitBillReceivableNotice => isEn
+      ? 'This transaction is linked to a Split Bill receivable pocket. Editing or deleting it updates the account balance and total pocket receivable, while individual participant payment statuses remain unchanged.'
+      : 'Transaksi ini terhubung ke pocket piutang Patungan (Split Bill). Mengubah atau menghapusnya akan memperbarui saldo akun & total piutang pocket, namun rincian status bayar per peserta tetap dipertahankan.';
+  String get editTransactionButton => isEn ? 'Edit' : 'Edit';
+  String get deleteTransactionButton => isEn ? 'Delete' : 'Hapus';
+  String get editTransactionTitle =>
+      isEn ? 'Edit Transaction' : 'Edit Transaksi';
+  String get deleteTransactionDialogTitle =>
+      isEn ? 'Delete Transaction?' : 'Hapus Transaksi?';
+  String deleteTransactionDialogBody(String formattedAmount) => isEn
+      ? 'Deleting this $formattedAmount transaction will automatically revert its effect on your account and pocket balances.'
+      : 'Menghapus transaksi sebesar $formattedAmount ini akan otomatis mengembalikan dampaknya ke saldo akun dan pocket terkait.';
+  String transactionUpdatedSnackbar(String formattedAmount) => isEn
+      ? 'Transaction updated ($formattedAmount).'
+      : 'Transaksi berhasil diperbarui ($formattedAmount).';
+  String transactionDeletedSnackbar(String formattedAmount) => isEn
+      ? 'Transaction deleted ($formattedAmount) & balances reverted.'
+      : 'Transaksi dihapus ($formattedAmount) & saldo dikembalikan.';
+  String transactionDeleteFailed(Object error) => isEn
+      ? 'Failed to delete transaction: $error'
+      : 'Gagal menghapus transaksi: $error';
+  String get archivedPocketSuffix => isEn ? 'Archived' : 'Arsip';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

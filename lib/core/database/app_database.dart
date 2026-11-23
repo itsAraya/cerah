@@ -19,7 +19,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -34,6 +34,9 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(pockets, pockets.billingPeriodValue);
             await m.addColumn(pockets, pockets.billingPeriodUnit);
             await m.addColumn(pockets, pockets.isRecurring);
+          }
+          if (from < 4) {
+            await m.addColumn(transactions, transactions.destinationAccountId);
           }
         },
         beforeOpen: (details) async {

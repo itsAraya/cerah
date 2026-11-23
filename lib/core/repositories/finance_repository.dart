@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uuid/uuid.dart';
 
 import '../database/app_database.dart';
@@ -52,6 +53,18 @@ class AccountDeleteBlockedException implements Exception {
       'AccountDeleteBlockedException(reason: $reason, transactionCount: $transactionCount)';
 }
 
+class TransactionDeleteResult {
+  final TransactionModel deletedTransaction;
+  final bool wasLegacyTransferWithoutDestination;
+  final bool wasPrimaryIncome;
+
+  const TransactionDeleteResult({
+    required this.deletedTransaction,
+    required this.wasLegacyTransferWithoutDestination,
+    required this.wasPrimaryIncome,
+  });
+}
+
 class FinanceRepository {
   final AppDatabase db;
   final RecalculationEngine engine;
@@ -77,130 +90,510 @@ class FinanceRepository {
     TransactionModel transaction, {
     String? destinationAccountId,
   }) async {
+    if (transaction.amount <= 0) {
+      throw ArgumentError('Nominal transaksi harus lebih besar dari 0');
+    }
+
     await db.transaction(() async {
-      var effectiveTransaction = transaction;
-      if (transaction.type == 'INCOME' && transaction.pocketId != null) {
-        final pocketRow = await (db.select(db.pockets)
-              ..where((p) => p.id.equals(transaction.pocketId!)))
-            .getSingleOrNull();
-        if (pocketRow != null &&
-            pocketRow.behaviorType == PocketModel.behaviorDebtReceivable &&
-            transaction.isPrimaryIncome) {
-          effectiveTransaction = transaction.copyWith(isPrimaryIncome: false);
-        }
-      }
+      final effectiveTransaction = await _normalizeTransactionInTx(
+        transaction,
+        destinationAccountIdOverride: destinationAccountId,
+        allowNullTransferDestination: false,
+      );
 
       // 1. Simpan baris transaksi ke tabel database
       await db.into(db.transactions).insert(effectiveTransaction.toCompanion());
 
-      // 2. Tangani berdasarkan tipe transaksi
-      if (effectiveTransaction.type == 'TRANSFER') {
-        // Transaksi Transfer: dari akun sumber (liquid) ke tujuan (liquid / liability)
-        final sourceRow = await (db.select(db.accounts)..where((a) => a.id.equals(effectiveTransaction.accountId))).getSingle();
-        final source = sourceRow.toModel();
-        await (db.update(db.accounts)..where((a) => a.id.equals(source.id))).write(
-          AccountsCompanion(balance: Value(source.balance - effectiveTransaction.amount)),
-        );
+      // 2. Terapkan dampak saldo akun, alokasi pocket, dan siklus
+      await _applyTransactionEffectsInTx(effectiveTransaction);
+    });
+  }
 
-        if (destinationAccountId != null) {
-          final destRow = await (db.select(db.accounts)..where((a) => a.id.equals(destinationAccountId))).getSingle();
-          final dest = destRow.toModel();
-          if (dest.type == 'LIABILITY') {
-            // Pelunasan utang: kurangi utang berjalan (clamp ke 0)
-            await (db.update(db.accounts)..where((a) => a.id.equals(dest.id))).write(
-              AccountsCompanion(balance: Value(max(0, dest.balance - effectiveTransaction.amount))),
-            );
-          } else {
-            // Transfer antar rekening liquid: tambah saldo tujuan
-            await (db.update(db.accounts)..where((a) => a.id.equals(dest.id))).write(
-              AccountsCompanion(balance: Value(dest.balance + effectiveTransaction.amount)),
-            );
-          }
+  /// Menghapus transaksi secara atomik dan me-rollback seluruh dampaknya pada
+  /// saldo akun & alokasi pocket (100% `int` murni).
+  Future<TransactionDeleteResult> deleteTransaction(
+    String transactionId, {
+    @visibleForTesting Future<void> Function()? onBeforeDeleteRowInTx,
+  }) async {
+    return await db.transaction<TransactionDeleteResult>(() async {
+      final existingRow = await (db.select(db.transactions)
+            ..where((t) => t.id.equals(transactionId)))
+          .getSingleOrNull();
+      if (existingRow == null) {
+        throw StateError('Transaksi $transactionId tidak ditemukan');
+      }
+      final existing = existingRow.toModel();
+
+      await _rollbackTransactionInTx(existing);
+
+      if (onBeforeDeleteRowInTx != null) {
+        await onBeforeDeleteRowInTx();
+      }
+
+      await (db.delete(db.transactions)
+            ..where((t) => t.id.equals(transactionId)))
+          .go();
+
+      return TransactionDeleteResult(
+        deletedTransaction: existing,
+        wasLegacyTransferWithoutDestination:
+            existing.type == 'TRANSFER' &&
+            existing.destinationAccountId == null,
+        wasPrimaryIncome: existing.isPrimaryIncome,
+      );
+    });
+  }
+
+  /// Memperbarui transaksi secara atomik (rollback transaksi lama + terapkan
+  /// transaksi baru dalam satu `db.transaction`, 100% `int` murni).
+  Future<void> updateTransaction(
+    TransactionModel updatedTransaction, {
+    String? destinationAccountId,
+    @visibleForTesting Future<void> Function()? onBeforeApplyInTx,
+  }) async {
+    if (updatedTransaction.amount <= 0) {
+      throw ArgumentError('Nominal transaksi harus lebih besar dari 0');
+    }
+
+    await db.transaction(() async {
+      final existingRow = await (db.select(db.transactions)
+            ..where((t) => t.id.equals(updatedTransaction.id)))
+          .getSingleOrNull();
+      if (existingRow == null) {
+        throw StateError('Transaksi ${updatedTransaction.id} tidak ditemukan');
+      }
+      final existing = existingRow.toModel();
+
+      final isLegacyNullTransfer =
+          existing.type == 'TRANSFER' && existing.destinationAccountId == null;
+
+      final effectiveUpdated = await _normalizeTransactionInTx(
+        updatedTransaction,
+        destinationAccountIdOverride: destinationAccountId,
+        allowNullTransferDestination: isLegacyNullTransfer,
+      );
+
+      // 1. Rollback penuh efek transaksi lama
+      await _rollbackTransactionInTx(existing);
+
+      if (onBeforeApplyInTx != null) {
+        await onBeforeApplyInTx();
+      }
+
+      // 2. Terapkan efek transaksi baru:
+      // Anti-Double-Cut: jika transaksi lama adalah Pemasukan Utama dan tetap
+      // menjadi Pemasukan Utama setelah diedit, perbarui saldo akun tujuan saja
+      // tanpa memicu ulang calculateObligationCuts ataupun me-reset siklus.
+      final preservePrimaryIncomeWithoutRecut =
+          existing.isPrimaryIncome &&
+          effectiveUpdated.type == 'INCOME' &&
+          effectiveUpdated.isPrimaryIncome;
+
+      if (preservePrimaryIncomeWithoutRecut) {
+        final targetAccountRow = await (db.select(db.accounts)
+              ..where((a) => a.id.equals(effectiveUpdated.accountId)))
+            .getSingleOrNull();
+        if (targetAccountRow == null) {
+          throw StateError(
+            'Account ${effectiveUpdated.accountId} tidak ditemukan',
+          );
         }
+        if (targetAccountRow.type != 'LIQUID') {
+          throw ArgumentError(
+            'Pemasukan harus menggunakan akun bertipe LIQUID (${effectiveUpdated.accountId})',
+          );
+        }
+        await (db.update(db.accounts)
+              ..where((a) => a.id.equals(targetAccountRow.id)))
+            .write(
+          AccountsCompanion(
+            balance: Value(targetAccountRow.balance + effectiveUpdated.amount),
+          ),
+        );
+      } else {
+        await _applyTransactionEffectsInTx(effectiveUpdated);
+      }
 
-        // Jika pelunasan didanai dari pocket khusus (misal Cadangan PayLater)
-        if (effectiveTransaction.pocketId != null) {
-          final pocketRow = await (db.select(db.pockets)..where((p) => p.id.equals(effectiveTransaction.pocketId!))).getSingle();
-          final pocket = pocketRow.toModel();
-          await (db.update(db.pockets)..where((p) => p.id.equals(pocket.id))).write(
-            PocketsCompanion(
-              allocatedAmount: Value(max(0, pocket.allocatedAmount - effectiveTransaction.amount)),
+      // 3. Perbarui baris transaksi pada tabel transactions
+      await (db.update(db.transactions)
+            ..where((t) => t.id.equals(existing.id)))
+          .write(effectiveUpdated.toCompanion());
+    });
+  }
+
+  Future<TransactionModel> _normalizeTransactionInTx(
+    TransactionModel transaction, {
+    String? destinationAccountIdOverride,
+    required bool allowNullTransferDestination,
+  }) async {
+    if (transaction.type == 'TRANSFER') {
+      final rawDest =
+          destinationAccountIdOverride ?? transaction.destinationAccountId;
+      final trimmedDest = rawDest?.trim();
+      final resolvedDestId =
+          (trimmedDest != null && trimmedDest.isNotEmpty) ? trimmedDest : null;
+
+      if (resolvedDestId == null && !allowNullTransferDestination) {
+        throw ArgumentError(
+          'Transaksi TRANSFER wajib memiliki akun tujuan (destinationAccountId)',
+        );
+      }
+      if (resolvedDestId != null && resolvedDestId == transaction.accountId) {
+        throw ArgumentError(
+          'Akun asal dan akun tujuan transfer tidak boleh sama',
+        );
+      }
+
+      return transaction.copyWith(
+        destinationAccountId: resolvedDestId,
+        clearDestinationAccountId: resolvedDestId == null,
+        isPrimaryIncome: false,
+      );
+    }
+
+    var normalized = transaction.copyWith(clearDestinationAccountId: true);
+    if (normalized.type == 'INCOME' && normalized.pocketId != null) {
+      final pocketRow = await (db.select(db.pockets)
+            ..where((p) => p.id.equals(normalized.pocketId!)))
+          .getSingleOrNull();
+      if (pocketRow != null &&
+          pocketRow.behaviorType == PocketModel.behaviorDebtReceivable &&
+          normalized.isPrimaryIncome) {
+        normalized = normalized.copyWith(isPrimaryIncome: false);
+      }
+    }
+    return normalized;
+  }
+
+  Future<void> _applyTransactionEffectsInTx(
+    TransactionModel effectiveTransaction,
+  ) async {
+    if (effectiveTransaction.type == 'TRANSFER') {
+      // Transaksi Transfer: dari akun sumber (liquid) ke tujuan (liquid / liability)
+      final sourceRow = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(effectiveTransaction.accountId)))
+          .getSingle();
+      final source = sourceRow.toModel();
+      await (db.update(db.accounts)..where((a) => a.id.equals(source.id)))
+          .write(
+        AccountsCompanion(
+          balance: Value(source.balance - effectiveTransaction.amount),
+        ),
+      );
+
+      final destAccountId = effectiveTransaction.destinationAccountId;
+      if (destAccountId != null) {
+        final destRow = await (db.select(db.accounts)
+              ..where((a) => a.id.equals(destAccountId)))
+            .getSingle();
+        final dest = destRow.toModel();
+        if (dest.type == 'LIABILITY') {
+          // Pelunasan utang: kurangi utang berjalan (clamp ke 0)
+          await (db.update(db.accounts)..where((a) => a.id.equals(dest.id)))
+              .write(
+            AccountsCompanion(
+              balance: Value(max(0, dest.balance - effectiveTransaction.amount)),
+            ),
+          );
+        } else {
+          // Transfer antar rekening liquid: tambah saldo tujuan
+          await (db.update(db.accounts)..where((a) => a.id.equals(dest.id)))
+              .write(
+            AccountsCompanion(
+              balance: Value(dest.balance + effectiveTransaction.amount),
             ),
           );
         }
-      } else {
-        // INCOME atau EXPENSE: delegasikan ke RecalculationEngine untuk akurasi invarian
-        final currentAccounts = (await db.select(db.accounts).get()).map((a) => a.toModel()).toList();
-        var currentPockets = (await db.select(db.pockets).get()).map((p) => p.toModel()).toList();
-        final currentCycle = (await db.select(db.cycleSettings).get()).first.toModel();
+      }
 
-        // Fallback PayLater (EC-07): jika pengeluaran memakai akun LIABILITY dan
-        // belum ada pocket aktif bertipe INSTALLMENT_RESERVE, buat otomatis secara atomik.
-        if (effectiveTransaction.type == 'EXPENSE') {
-          final sourceAccount = currentAccounts.firstWhere(
-            (a) => a.id == effectiveTransaction.accountId,
-            orElse: () => throw StateError('Account ${effectiveTransaction.accountId} not found'),
-          );
-          if (sourceAccount.type == 'LIABILITY') {
-            final hasActiveReserve = currentPockets.any(
-              (p) => p.isActive && p.behaviorType == 'INSTALLMENT_RESERVE',
+      // Jika pelunasan didanai dari pocket khusus (misal Cadangan PayLater)
+      if (effectiveTransaction.pocketId != null) {
+        final pocketRow = await (db.select(db.pockets)
+              ..where((p) => p.id.equals(effectiveTransaction.pocketId!)))
+            .getSingle();
+        final pocket = pocketRow.toModel();
+        await (db.update(db.pockets)..where((p) => p.id.equals(pocket.id)))
+            .write(
+          PocketsCompanion(
+            allocatedAmount: Value(
+              max(0, pocket.allocatedAmount - effectiveTransaction.amount),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    // INCOME atau EXPENSE: delegasikan ke RecalculationEngine untuk akurasi invarian
+    final currentAccounts =
+        (await db.select(db.accounts).get()).map((a) => a.toModel()).toList();
+    var currentPockets =
+        (await db.select(db.pockets).get()).map((p) => p.toModel()).toList();
+    final currentCycle =
+        (await db.select(db.cycleSettings).get()).first.toModel();
+
+    // Fallback PayLater (EC-07): jika pengeluaran memakai akun LIABILITY dan
+    // belum ada pocket aktif bertipe INSTALLMENT_RESERVE, buat otomatis secara atomik.
+    if (effectiveTransaction.type == 'EXPENSE') {
+      final sourceAccount = currentAccounts.firstWhere(
+        (a) => a.id == effectiveTransaction.accountId,
+        orElse: () =>
+            throw StateError('Account ${effectiveTransaction.accountId} not found'),
+      );
+      if (sourceAccount.type == 'LIABILITY') {
+        final hasActiveReserve = currentPockets.any(
+          (p) => p.isActive && p.behaviorType == 'INSTALLMENT_RESERVE',
+        );
+        if (!hasActiveReserve) {
+          const fallbackId = 'pocket_cadangan_paylater';
+          final existingIndex =
+              currentPockets.indexWhere((p) => p.id == fallbackId);
+          if (existingIndex != -1) {
+            final reactivated =
+                currentPockets[existingIndex].copyWith(isActive: true);
+            await (db.update(db.pockets)..where((p) => p.id.equals(fallbackId)))
+                .write(reactivated.toCompanion());
+            currentPockets = [
+              for (var i = 0; i < currentPockets.length; i++)
+                if (i == existingIndex) reactivated else currentPockets[i],
+            ];
+          } else {
+            const newReservePocket = PocketModel(
+              id: fallbackId,
+              name: 'Cadangan PayLater',
+              icon: 'credit_card',
+              behaviorType: 'INSTALLMENT_RESERVE',
+              targetAmount: 0,
+              allocatedAmount: 0,
+              allocationRule: 'AUTO_BY_CYCLE',
+              customSplitValue: 0,
+              isActive: true,
             );
-            if (!hasActiveReserve) {
-              const fallbackId = 'pocket_cadangan_paylater';
-              final existingIndex = currentPockets.indexWhere((p) => p.id == fallbackId);
-              if (existingIndex != -1) {
-                final reactivated = currentPockets[existingIndex].copyWith(isActive: true);
-                await (db.update(db.pockets)..where((p) => p.id.equals(fallbackId)))
-                    .write(reactivated.toCompanion());
-                currentPockets = [
-                  for (var i = 0; i < currentPockets.length; i++)
-                    if (i == existingIndex) reactivated else currentPockets[i],
-                ];
-              } else {
-                const newReservePocket = PocketModel(
-                  id: fallbackId,
-                  name: 'Cadangan PayLater',
-                  icon: 'credit_card',
-                  behaviorType: 'INSTALLMENT_RESERVE',
-                  targetAmount: 0,
-                  allocatedAmount: 0,
-                  allocationRule: 'AUTO_BY_CYCLE',
-                  customSplitValue: 0,
-                  isActive: true,
-                );
-                await db.into(db.pockets).insert(newReservePocket.toCompanion());
-                currentPockets = [...currentPockets, newReservePocket];
-              }
+            await db.into(db.pockets).insert(newReservePocket.toCompanion());
+            currentPockets = [...currentPockets, newReservePocket];
+          }
+        }
+      }
+    }
+
+    final result = engine.processTransaction(
+      transaction: effectiveTransaction,
+      accounts: currentAccounts,
+      pockets: currentPockets,
+      cycleSettings: currentCycle,
+      currentTimestamp: effectiveTransaction.timestamp,
+    );
+
+    // Update cycle jika isPrimaryIncome
+    if (effectiveTransaction.isPrimaryIncome) {
+      await (db.update(db.cycleSettings)
+            ..where((c) => c.id.equals(result.cycleSettings.id)))
+          .write(result.cycleSettings.toCompanion());
+    }
+
+    // Update accounts
+    for (final acc in result.accounts) {
+      await (db.update(db.accounts)..where((a) => a.id.equals(acc.id)))
+          .write(acc.toCompanion());
+    }
+
+    // Update pockets
+    for (final pock in result.pockets) {
+      await (db.update(db.pockets)..where((p) => p.id.equals(pock.id)))
+          .write(pock.toCompanion());
+    }
+  }
+
+  /// Me-rollback dampak saldo akun & alokasi pocket dari [existing] secara
+  /// atomik (wajib dipanggil di dalam `db.transaction`).
+  Future<void> _rollbackTransactionInTx(TransactionModel existing) async {
+    final sourceRow = await (db.select(db.accounts)
+          ..where((a) => a.id.equals(existing.accountId)))
+        .getSingleOrNull();
+    if (sourceRow == null) {
+      throw StateError('Account ${existing.accountId} tidak ditemukan');
+    }
+    final source = sourceRow.toModel();
+
+    if (existing.type == 'EXPENSE') {
+      if (source.type == 'LIQUID') {
+        await (db.update(db.accounts)..where((a) => a.id.equals(source.id)))
+            .write(
+          AccountsCompanion(balance: Value(source.balance + existing.amount)),
+        );
+
+        if (existing.pocketId != null) {
+          final pocketRow = await (db.select(db.pockets)
+                ..where((p) => p.id.equals(existing.pocketId!)))
+              .getSingleOrNull();
+          if (pocketRow != null) {
+            final pocket = pocketRow.toModel();
+            if (pocket.behaviorType == PocketModel.behaviorDebtReceivable) {
+              await (db.update(db.pockets)
+                    ..where((p) => p.id.equals(pocket.id)))
+                  .write(
+                PocketsCompanion(
+                  allocatedAmount: Value(
+                    max(0, pocket.allocatedAmount - existing.amount),
+                  ),
+                ),
+              );
+            } else if (pocket.behaviorType == PocketModel.behaviorDebtPayable) {
+              await (db.update(db.pockets)
+                    ..where((p) => p.id.equals(pocket.id)))
+                  .write(
+                PocketsCompanion(
+                  allocatedAmount: Value(
+                    pocket.allocatedAmount + existing.amount,
+                  ),
+                  targetAmount: Value(pocket.targetAmount + existing.amount),
+                ),
+              );
+            } else {
+              await (db.update(db.pockets)
+                    ..where((p) => p.id.equals(pocket.id)))
+                  .write(
+                PocketsCompanion(
+                  allocatedAmount: Value(
+                    pocket.allocatedAmount + existing.amount,
+                  ),
+                ),
+              );
             }
           }
         }
-
-        final result = engine.processTransaction(
-          transaction: effectiveTransaction,
-          accounts: currentAccounts,
-          pockets: currentPockets,
-          cycleSettings: currentCycle,
-          currentTimestamp: effectiveTransaction.timestamp,
+      } else {
+        // EXPENSE pada akun LIABILITY (PayLater):
+        // Cermin 1-to-1 dari RecalculationEngine.processTransaction:
+        // kurangi utang akun (min 0) & kurangi allocatedAmount seluruh pocket
+        // INSTALLMENT_RESERVE aktif (min 0).
+        await (db.update(db.accounts)..where((a) => a.id.equals(source.id)))
+            .write(
+          AccountsCompanion(
+            balance: Value(max(0, source.balance - existing.amount)),
+          ),
         );
 
-        // Update cycle jika isPrimaryIncome
-        if (effectiveTransaction.isPrimaryIncome) {
-          await (db.update(db.cycleSettings)..where((c) => c.id.equals(result.cycleSettings.id))).write(
-            result.cycleSettings.toCompanion(),
+        final activeReserveRows = await (db.select(db.pockets)
+              ..where(
+                (p) =>
+                    p.isActive.equals(true) &
+                    p.behaviorType.equals(PocketModel.behaviorInstallmentReserve),
+              ))
+            .get();
+        final rolledBackIds = <String>{};
+        for (final row in activeReserveRows) {
+          final pocket = row.toModel();
+          rolledBackIds.add(pocket.id);
+          await (db.update(db.pockets)..where((p) => p.id.equals(pocket.id)))
+              .write(
+            PocketsCompanion(
+              allocatedAmount: Value(
+                max(0, pocket.allocatedAmount - existing.amount),
+              ),
+            ),
           );
         }
 
-        // Update accounts
-        for (final acc in result.accounts) {
-          await (db.update(db.accounts)..where((a) => a.id.equals(acc.id))).write(acc.toCompanion());
-        }
-
-        // Update pockets
-        for (final pock in result.pockets) {
-          await (db.update(db.pockets)..where((p) => p.id.equals(pock.id))).write(pock.toCompanion());
+        if (existing.pocketId != null &&
+            !rolledBackIds.contains(existing.pocketId)) {
+          final explicitRow = await (db.select(db.pockets)
+                ..where((p) => p.id.equals(existing.pocketId!)))
+              .getSingleOrNull();
+          if (explicitRow != null &&
+              explicitRow.behaviorType ==
+                  PocketModel.behaviorInstallmentReserve) {
+            await (db.update(db.pockets)
+                  ..where((p) => p.id.equals(explicitRow.id)))
+                .write(
+              PocketsCompanion(
+                allocatedAmount: Value(
+                  max(0, explicitRow.allocatedAmount - existing.amount),
+                ),
+              ),
+            );
+          }
         }
       }
-    });
+      return;
+    }
+
+    if (existing.type == 'INCOME') {
+      await (db.update(db.accounts)..where((a) => a.id.equals(source.id)))
+          .write(
+        AccountsCompanion(balance: Value(source.balance - existing.amount)),
+      );
+
+      if (existing.pocketId != null) {
+        final pocketRow = await (db.select(db.pockets)
+              ..where((p) => p.id.equals(existing.pocketId!)))
+            .getSingleOrNull();
+        if (pocketRow != null &&
+            pocketRow.behaviorType == PocketModel.behaviorDebtReceivable) {
+          await (db.update(db.pockets)
+                ..where((p) => p.id.equals(pocketRow.id)))
+              .write(
+            PocketsCompanion(
+              allocatedAmount: Value(
+                pocketRow.allocatedAmount + existing.amount,
+              ),
+            ),
+          );
+        }
+      }
+      // Catatan: untuk isPrimaryIncome == true, cycle_settings dan potongan
+      // pocket kewajiban otomatis tidak diubah secara liar agar tidak merusak
+      // pocket yang mungkin telah dibelanjakan atau ter-cap sebelumnya.
+      return;
+    }
+
+    if (existing.type == 'TRANSFER') {
+      await (db.update(db.accounts)..where((a) => a.id.equals(source.id)))
+          .write(
+        AccountsCompanion(balance: Value(source.balance + existing.amount)),
+      );
+
+      if (existing.destinationAccountId != null) {
+        final destRow = await (db.select(db.accounts)
+              ..where((a) => a.id.equals(existing.destinationAccountId!)))
+            .getSingleOrNull();
+        if (destRow != null) {
+          final dest = destRow.toModel();
+          if (dest.type == 'LIABILITY') {
+            await (db.update(db.accounts)..where((a) => a.id.equals(dest.id)))
+                .write(
+              AccountsCompanion(
+                balance: Value(dest.balance + existing.amount),
+              ),
+            );
+          } else {
+            await (db.update(db.accounts)..where((a) => a.id.equals(dest.id)))
+                .write(
+              AccountsCompanion(
+                balance: Value(dest.balance - existing.amount),
+              ),
+            );
+          }
+        }
+      }
+
+      if (existing.pocketId != null) {
+        final pocketRow = await (db.select(db.pockets)
+              ..where((p) => p.id.equals(existing.pocketId!)))
+            .getSingleOrNull();
+        if (pocketRow != null) {
+          await (db.update(db.pockets)
+                ..where((p) => p.id.equals(pocketRow.id)))
+              .write(
+            PocketsCompanion(
+              allocatedAmount: Value(
+                pocketRow.allocatedAmount + existing.amount,
+              ),
+            ),
+          );
+        }
+      }
+    }
   }
 
   // ==========================================
@@ -780,7 +1173,11 @@ class FinanceRepository {
       final account = accountRow.toModel();
 
       final referencedTxs = await (db.select(db.transactions)
-            ..where((t) => t.accountId.equals(accountId)))
+            ..where(
+              (t) =>
+                  t.accountId.equals(accountId) |
+                  t.destinationAccountId.equals(accountId),
+            ))
           .get();
       if (referencedTxs.isNotEmpty) {
         throw AccountDeleteBlockedException(
