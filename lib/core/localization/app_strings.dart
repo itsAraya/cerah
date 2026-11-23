@@ -1224,6 +1224,116 @@ class AppStrings {
   String get simPresetJagoEnDesc => isEn
       ? 'Expense Rp5.000 • English + Hyphen-Wrap Fix'
       : 'Pengeluaran Rp5.000 • Bahasa Inggris + Hyphen-Wrap Fix';
+
+  // ===========================================================================
+  // BACKUP & RESTORE LOKAL (TIKET 4.2)
+  // ===========================================================================
+  String get backupSettingsEntryTitle =>
+      isEn ? 'Backup & Restore' : 'Cadangkan & Pulihkan Data';
+  String get backupSettingsEntrySubtitle => isEn
+      ? 'Export & import local JSON file to switch devices'
+      : 'Ekspor & impor file JSON lokal untuk pindah perangkat';
+  String get backupScreenAppBarTitle =>
+      isEn ? 'Backup & Restore' : 'Cadangkan Data';
+
+  String get backupPrivacyTitle =>
+      isEn ? '100% Local & Offline' : '100% Lokal & Tanpa Cloud';
+  String get backupPrivacyBody => isEn
+      ? 'Your backup is created directly on this device as a local .json file without any cloud server. Keep the file private since it contains your personal financial records.'
+      : 'File cadangan dibuat langsung di perangkat ini dalam format .json tanpa server cloud. Simpan file di tempat aman karena berisi catatan keuangan pribadimu.';
+
+  String get backupCurrentDataTitle =>
+      isEn ? 'Current Local Data' : 'Ringkasan Data Lokal';
+  String get backupStatAccounts => isEn ? 'Accounts' : 'Akun';
+  String get backupStatPockets => isEn ? 'Pockets' : 'Pocket';
+  String get backupStatCategories => isEn ? 'Categories' : 'Kategori';
+  String get backupStatTransactions => isEn ? 'Transactions' : 'Transaksi';
+  String get backupStatParticipants =>
+      isEn ? 'Split Friends' : 'Peserta Piutang';
+
+  String get backupExportCardTitle =>
+      isEn ? 'Export Local Backup' : 'Ekspor Cadangan Lokal';
+  String get backupExportCardDesc => isEn
+      ? 'Save all accounts, pockets, categories, transactions, split-bill friends, and cycle settings into one portable .json file.'
+      : 'Simpan seluruh akun, pocket, kategori, transaksi, peserta piutang, dan pengaturan siklus ke dalam satu file .json.';
+  String get backupExportButton =>
+      isEn ? 'Export Backup (.json)' : 'Ekspor Backup (.json)';
+  String get backupExportProcessing =>
+      isEn ? 'Preparing backup...' : 'Menyiapkan backup...';
+
+  String backupExportSharedSnackbar(String fileName) => isEn
+      ? 'Backup ready to share: $fileName'
+      : 'File backup siap dibagikan: $fileName';
+  String backupExportSavedSnackbar(String filePath) => isEn
+      ? 'Backup saved to: $filePath'
+      : 'Backup tersimpan di: $filePath';
+  String backupExportFailedSnackbar(Object err) => isEn
+      ? 'Failed to export backup: $err'
+      : 'Gagal mengekspor backup: $err';
+
+  String get backupImportCardTitle =>
+      isEn ? 'Import / Restore Backup' : 'Impor / Pulihkan Cadangan';
+  String get backupImportCardDesc => isEn
+      ? 'Restore your financial data from a Cerah .json backup file. The file is validated before replacing local data.'
+      : 'Pulihkan data keuangan dari file backup .json Cerah. Isi file akan divalidasi penuh sebelum menimpa data lokal.';
+  String get backupImportButton =>
+      isEn ? 'Import / Restore (.json)' : 'Impor / Pulihkan (.json)';
+  String get backupImportProcessing =>
+      isEn ? 'Validating & restoring...' : 'Memvalidasi & memulihkan...';
+
+  String get backupConfirmDialogTitle =>
+      isEn ? 'Confirm Data Restore' : 'Konfirmasi Pulihkan Data';
+  String get backupPreviewDateLabel =>
+      isEn ? 'Backup Date' : 'Tanggal Backup';
+  String get backupPreviewSchemaLabel =>
+      isEn ? 'Schema Version' : 'Versi Skema';
+  String get backupConfirmWarningTitle =>
+      isEn ? 'Local Data Will Be Replaced' : 'Data Lokal Akan Diganti';
+  String get backupConfirmWarningBody => isEn
+      ? 'All current data on this device will be completely replaced with this backup file. This action cannot be undone.'
+      : 'Seluruh data lokal saat ini di perangkat ini akan diganti sepenuhnya oleh isi file backup ini. Tindakan ini tidak dapat dibatalkan.';
+  String get backupConfirmCancelButton => isEn ? 'Cancel' : 'Batal';
+  String get backupConfirmRestoreButton =>
+      isEn ? 'Restore Data' : 'Pulihkan Data';
+
+  String backupRestoreSuccessSnackbar(int txCount, int pocketCount) => isEn
+      ? 'Backup restored! $txCount transactions & $pocketCount pockets loaded.'
+      : 'Data berhasil dipulihkan! $txCount transaksi & $pocketCount pocket dimuat.';
+  String backupRestoreFailedSnackbar(Object err) => isEn
+      ? 'Failed to restore backup: $err'
+      : 'Gagal memulihkan backup: $err';
+
+  String get backupFileTooLargeError => isEn
+      ? 'Backup file is too large (max 20 MB).'
+      : 'Ukuran file backup terlalu besar (maksimal 20 MB).';
+  String get backupFileInvalidEncodingError => isEn
+      ? 'File is not a valid UTF-8 JSON text file.'
+      : 'File bukan teks JSON UTF-8 yang valid.';
+  String get backupFileReadError => isEn
+      ? 'Unable to read the selected file.'
+      : 'Gagal membaca file yang dipilih.';
+
+  String get backupValidationInvalidJson => isEn
+      ? 'Invalid JSON format. Please choose a valid Cerah backup file.'
+      : 'Format JSON tidak valid. Pilih file backup Cerah yang benar.';
+  String get backupValidationInvalidApp => isEn
+      ? 'This JSON file is not a Cerah backup.'
+      : 'File JSON ini bukan file backup aplikasi Cerah.';
+  String get backupValidationUnsupportedVersion => isEn
+      ? 'Backup version is not supported by this version of Cerah.'
+      : 'Versi format atau skema backup tidak didukung oleh versi Cerah ini.';
+  String get backupValidationMissingTable => isEn
+      ? 'Backup file is incomplete (required table data is missing).'
+      : 'File backup tidak lengkap (struktur tabel wajib hilang).';
+  String get backupValidationInvalidNumber => isEn
+      ? 'Backup contains invalid nominal values (must be whole integers).'
+      : 'Backup mengandung nilai nominal tidak valid (harus bilangan bulat).';
+  String get backupValidationBrokenRelation => isEn
+      ? 'Backup has broken internal references (account/pocket/category mismatch).'
+      : 'Relasi internal backup rusak (referensi akun/pocket/kategori tidak cocok).';
+  String get backupValidationInvalidData => isEn
+      ? 'Backup contains invalid or corrupted fields. Local data was not changed.'
+      : 'Backup mengandung kolom tidak valid atau korup. Data lokal tetap aman.';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

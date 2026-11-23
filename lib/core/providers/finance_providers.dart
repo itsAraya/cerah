@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/analytics/data/csv_file_exporter.dart';
 import '../../features/analytics/domain/analytics_engine.dart';
 import '../../features/analytics/domain/csv_export_service.dart';
+import '../../features/backup/data/backup_file_handler.dart';
+import '../../features/backup/domain/backup_service.dart';
 import '../../features/notifications/data/notification_listener_service.dart';
 import '../../features/pockets/domain/split_bill_calculator.dart';
 import '../../features/qris/data/my_qris_service.dart';
@@ -130,6 +132,16 @@ final splitBillCalculatorProvider = Provider<SplitBillCalculator>((ref) {
 
 final myQrisServiceProvider = Provider<MyQrisService>((ref) {
   return MyQrisService();
+});
+
+final backupServiceProvider = Provider<BackupService>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final clock = ref.watch(transactionClockProvider);
+  return BackupService(db: db, clock: clock);
+});
+
+final backupFileHandlerProvider = Provider<BackupFileHandler>((ref) {
+  return const BackupFileHandler();
 });
 
 // ==========================================
@@ -351,3 +363,23 @@ final analyticsSnapshotProvider =
 
   return const AsyncValue.loading();
 });
+
+/// Menyegarkan seluruh stream & derived Riverpod providers setelah proses
+/// restore database selesai, TANPA menyentuh / meng-invalidate `appDatabaseProvider`.
+void invalidateFinanceProviders(WidgetRef ref) {
+  ref.invalidate(accountsStreamProvider);
+  ref.invalidate(pocketsStreamProvider);
+  ref.invalidate(categoriesStreamProvider);
+  ref.invalidate(cycleSettingsStreamProvider);
+  ref.invalidate(transactionsStreamProvider);
+  ref.invalidate(recentTransactionsStreamProvider);
+  ref.invalidate(allTransactionsStreamProvider);
+  ref.invalidate(allReceivableParticipantsStreamProvider);
+  ref.invalidate(receivableParticipantsByPocketProvider);
+  ref.invalidate(mainSafeToSpendProvider);
+  ref.invalidate(totalReceivablesProvider);
+  ref.invalidate(effectiveMainWithReceivablesProvider);
+  ref.invalidate(activeCycleStatusProvider);
+  ref.invalidate(dailySpendingLimitProvider);
+  ref.invalidate(analyticsSnapshotProvider);
+}
