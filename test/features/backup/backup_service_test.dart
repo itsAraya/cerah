@@ -750,6 +750,64 @@ void main() {
         expect(afterTx.length, originalTxCount);
       },
     );
+
+    test(
+      'rejects backups with 0 LIQUID accounts or 0 categories, and normalizes single default LIQUID payment account',
+      () async {
+        // 1. accounts kosong -> invalidFieldValue
+        final emptyAccounts =
+            jsonDecode(jsonEncode(validMap)) as Map<String, dynamic>;
+        (emptyAccounts['data'] as Map<String, dynamic>)['accounts'] = [];
+        (emptyAccounts['data'] as Map<String, dynamic>)['transactions'] = [];
+        expect(
+          service.validateBackupJson(jsonEncode(emptyAccounts)).errorCode,
+          BackupValidationErrorCode.invalidFieldValue,
+        );
+
+        // 2. hanya akun LIABILITY tanpa 1 pun LIQUID -> invalidFieldValue
+        final onlyLiability =
+            jsonDecode(jsonEncode(validMap)) as Map<String, dynamic>;
+        (onlyLiability['data'] as Map<String, dynamic>)['accounts'] = [
+          {
+            'id': 'acc_spaylater',
+            'name': 'Shopee PayLater',
+            'type': 'LIABILITY',
+            'balance': 100000,
+            'is_default_payment': false,
+          },
+        ];
+        (onlyLiability['data'] as Map<String, dynamic>)['transactions'] = [];
+        expect(
+          service.validateBackupJson(jsonEncode(onlyLiability)).errorCode,
+          BackupValidationErrorCode.invalidFieldValue,
+        );
+
+        // 3. categories kosong -> invalidFieldValue
+        final emptyCategories =
+            jsonDecode(jsonEncode(validMap)) as Map<String, dynamic>;
+        (emptyCategories['data'] as Map<String, dynamic>)['categories'] = [];
+        (emptyCategories['data'] as Map<String, dynamic>)['transactions'] = [];
+        expect(
+          service.validateBackupJson(jsonEncode(emptyCategories)).errorCode,
+          BackupValidationErrorCode.invalidFieldValue,
+        );
+
+        // 4. Tidak ada akun default (atau LIABILITY ditandai default) -> dinormalisasi tepat 1 LIQUID default
+        final noDefault =
+            jsonDecode(jsonEncode(validMap)) as Map<String, dynamic>;
+        for (final acc in (noDefault['data']['accounts'] as List)) {
+          final map = acc as Map<String, dynamic>;
+          map['is_default_payment'] = map['type'] == 'LIABILITY';
+        }
+        final normValidation = service.validateBackupJson(jsonEncode(noDefault));
+        expect(normValidation.isValid, isTrue);
+        final normAccounts = normValidation.payload!.accounts;
+        final defaults = normAccounts.where((a) => a.isDefaultPayment).toList();
+        expect(defaults.length, equals(1));
+        expect(defaults.first.type, equals('LIQUID'));
+        expect(defaults.first.id, equals('acc_jago'));
+      },
+    );
   });
 
   group('BackupFileHandler safety helpers', () {

@@ -1,11 +1,10 @@
 import 'dart:io' show Platform;
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
-/// Representasi baris teks terstruktur hasil mesin OCR lokal (independen dari
-/// implementasi PaddleOCR ONNX maupun Google ML Kit).
+/// Representasi baris teks terstruktur hasil mesin OCR lokal.
 class OcrTextLine {
   final String text;
   final Rect boundingBox;
@@ -32,80 +31,6 @@ abstract class OcrEngine {
 
   /// Mengekstrak daftar baris teks beserta kotak koordinat `boundingBox` dari [imagePath].
   Future<List<OcrTextLine>> recognizeLines(String imagePath);
-}
-
-/// Implementasi PaddleOCR (PP-OCRv4 Mobile ONNX) native Android via `MethodChannel`.
-///
-/// Seluruh panggilan dibungkus guard `if (!kIsWeb && Platform.isAndroid)`.
-/// Apabila file model `ocr/det.onnx`, `ocr/rec.onnx`, dan `ocr/en_dict.txt`
-/// belum dibundel di APK, [isAvailable] otomatis mengembalikan `false` tanpa crash.
-class PaddleOnnxOcrEngine implements OcrEngine {
-  static const String channelName = 'com.cerah.app/paddle_ocr';
-
-  final bool? debugIsAndroidOverride;
-  final MethodChannel _channel;
-
-  PaddleOnnxOcrEngine({
-    this.debugIsAndroidOverride,
-    MethodChannel? customChannel,
-  }) : _channel = customChannel ?? const MethodChannel(channelName);
-
-  @override
-  String get engineName => 'PaddleOCR-ONNX';
-
-  bool get _isAndroidPlatform =>
-      debugIsAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
-
-  @override
-  Future<bool> isAvailable() async {
-    if (!_isAndroidPlatform) {
-      return false;
-    }
-    try {
-      final available = await _channel.invokeMethod<bool>('isAvailable');
-      return available ?? false;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  @override
-  Future<List<OcrTextLine>> recognizeLines(String imagePath) async {
-    if (!_isAndroidPlatform) {
-      return const [];
-    }
-
-    final rawList = await _channel.invokeListMethod<Object?>(
-      'recognizeLines',
-      <String, Object?>{'imagePath': imagePath},
-    );
-    if (rawList == null || rawList.isEmpty) {
-      return const [];
-    }
-
-    final lines = <OcrTextLine>[];
-    for (final entry in rawList) {
-      if (entry is! Map<Object?, Object?>) continue;
-      final text = entry['text']?.toString().trim() ?? '';
-      if (text.isEmpty) continue;
-
-      final left = (entry['left'] as num?)?.toDouble() ?? 0.0;
-      final top = (entry['top'] as num?)?.toDouble() ?? 0.0;
-      final right = (entry['right'] as num?)?.toDouble() ?? left;
-      final bottom = (entry['bottom'] as num?)?.toDouble() ?? top;
-
-      lines.add(
-        OcrTextLine(
-          text: text,
-          boundingBox: Rect.fromLTRB(left, top, right, bottom),
-        ),
-      );
-    }
-
-    return lines;
-  }
 }
 
 /// Implementasi Google ML Kit On-Device OCR (`google_mlkit_text_recognition`)
@@ -157,9 +82,8 @@ class MlKitOcrEngine implements OcrEngine {
 }
 
 /// Orkestrator mesin OCR dengan automatic fallback:
-/// mencoba [primary] (misal `PaddleOnnxOcrEngine`) terlebih dahulu apabila tersedia,
-/// dan otomatis beralih ke [fallback] (misal `MlKitOcrEngine`) jika inisialisasi/inferensi
-/// gagal atau tidak menghasilkan baris teks.
+/// mencoba [primary] terlebih dahulu apabila tersedia, dan otomatis beralih ke
+/// [fallback] jika inisialisasi/inferensi gagal atau tidak menghasilkan baris teks.
 class FallbackOcrEngine implements OcrEngine {
   final OcrEngine primary;
   final OcrEngine fallback;

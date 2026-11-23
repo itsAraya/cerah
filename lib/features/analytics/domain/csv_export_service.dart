@@ -24,7 +24,7 @@ class CsvExportService {
   static const int msPerDay = 86400000;
 
   static const String csvHeader =
-      'date,time,type,amount_idr,signed_cashflow_idr,category,account,account_type,pocket,is_primary_income,merchant_or_note';
+      'date,time,type,amount_idr,signed_cashflow_idr,category,account,account_type,destination_account,pocket,is_primary_income,merchant_or_note';
 
   const CsvExportService();
 
@@ -133,6 +133,10 @@ class CsvExportService {
       final account = accountsById[tx.accountId];
       final accountName = account?.name ?? 'Akun';
       final accountType = account?.type ?? 'LIQUID';
+      final destinationAccountName =
+          (tx.type == 'TRANSFER' && tx.destinationAccountId != null)
+              ? (accountsById[tx.destinationAccountId!]?.name ?? '')
+              : '';
       final pocketName = tx.pocketId == null
           ? 'Main Pocket'
           : (pocketsById[tx.pocketId!]?.name ?? 'Main Pocket');
@@ -148,6 +152,7 @@ class CsvExportService {
         escapeCsvField(categoryName),
         escapeCsvField(accountName),
         accountType,
+        escapeCsvField(destinationAccountName),
         escapeCsvField(pocketName),
         isPrimaryIncomeStr,
         escapeCsvField(noteStr),

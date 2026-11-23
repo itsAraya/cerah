@@ -66,8 +66,9 @@ class _TransactionDetailSheetState
     final palette = AppPalette.of(context);
     final tx = widget.transaction;
     final formattedAmount = CurrencyFormatter.formatRupiah(tx.amount);
-    final isLegacyTransfer =
-        tx.type == 'TRANSFER' && tx.destinationAccountId == null;
+    final isLegacyTransfer = tx.type == 'TRANSFER' &&
+        tx.destinationAccountId == null &&
+        !tx.isBalanceAdjustment;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -220,7 +221,10 @@ class _TransactionDetailSheetState
 
     final isIncome = tx.type == 'INCOME';
     final isTransfer = tx.type == 'TRANSFER';
-    final isLegacyTransfer = isTransfer && tx.destinationAccountId == null;
+    final isBalanceAdjustmentTransfer =
+        isTransfer && tx.destinationAccountId == null && tx.isBalanceAdjustment;
+    final isLegacyTransfer =
+        isTransfer && tx.destinationAccountId == null && !tx.isBalanceAdjustment;
 
     final Color amountColor;
     final String prefix;
@@ -247,11 +251,13 @@ class _TransactionDetailSheetState
         : fallbackTitle;
 
     final sourceName = sourceAccount?.name ?? strings.fallbackAccount;
-    final accountDisplay = isTransfer
-        ? (destAccount != null
-            ? '$sourceName → ${destAccount.name}'
-            : '$sourceName → ${strings.legacyTransferUnknownDest}')
-        : sourceName;
+    final accountDisplay = isBalanceAdjustmentTransfer
+        ? sourceName
+        : isTransfer
+            ? (destAccount != null
+                ? '$sourceName → ${destAccount.name}'
+                : '$sourceName → ${strings.legacyTransferUnknownDest}')
+            : sourceName;
 
     final formattedDateTime =
         TransactionTimeFormatter.formatTransactionTimestamp(
@@ -374,6 +380,26 @@ class _TransactionDetailSheetState
                           ),
                         ),
                       ),
+                    if (tx.isBalanceAdjustment)
+                      Container(
+                        key: const Key('detail_badge_balance_adjustment'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.warningBackground,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          strings.balanceAdjustmentBadge,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: palette.warningText,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -425,7 +451,7 @@ class _TransactionDetailSheetState
                 ),
                 Divider(height: 18, color: palette.surfaceBorder),
                 _DetailInfoRow(
-                  label: isTransfer
+                  label: (isTransfer && !isBalanceAdjustmentTransfer)
                       ? strings.transactionDetailTransferFlowLabel
                       : strings.transactionDetailAccountLabel,
                   value: accountDisplay,

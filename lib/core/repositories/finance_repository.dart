@@ -138,7 +138,8 @@ class FinanceRepository {
         deletedTransaction: existing,
         wasLegacyTransferWithoutDestination:
             existing.type == 'TRANSFER' &&
-            existing.destinationAccountId == null,
+            existing.destinationAccountId == null &&
+            !existing.isBalanceAdjustment,
         wasPrimaryIncome: existing.isPrimaryIncome,
       );
     });
@@ -164,13 +165,13 @@ class FinanceRepository {
       }
       final existing = existingRow.toModel();
 
-      final isLegacyNullTransfer =
+      final isNullDestinationTransfer =
           existing.type == 'TRANSFER' && existing.destinationAccountId == null;
 
       final effectiveUpdated = await _normalizeTransactionInTx(
         updatedTransaction,
         destinationAccountIdOverride: destinationAccountId,
-        allowNullTransferDestination: isLegacyNullTransfer,
+        allowNullTransferDestination: isNullDestinationTransfer,
       );
 
       // 1. Rollback penuh efek transaksi lama
@@ -210,6 +211,11 @@ class FinanceRepository {
             balance: Value(targetAccountRow.balance + effectiveUpdated.amount),
           ),
         );
+      } else if (existing.isBalanceAdjustment &&
+          await _tryApplyLiabilityAdjustmentInTx(effectiveUpdated)) {
+        // Transaksi penyesuaian saldo akun LIABILITY (EXPENSE naik utang /
+        // TRANSFER tanpa tujuan turun utang) memperbarui saldo utang saja tanpa
+        // memutasi pocket INSTALLMENT_RESERVE.
       } else {
         await _applyTransactionEffectsInTx(effectiveUpdated);
       }
@@ -219,6 +225,44 @@ class FinanceRepository {
             ..where((t) => t.id.equals(existing.id)))
           .write(effectiveUpdated.toCompanion());
     });
+  }
+
+  /// Menerapkan transaksi penyesuaian saldo khusus akun `LIABILITY` secara simetris
+  /// dengan `reconcileAccountBalance` (hanya mengubah `accounts.balance`, tidak
+  /// menyentuh pocket `INSTALLMENT_RESERVE`). Mengembalikan `true` bila ditangani.
+  Future<bool> _tryApplyLiabilityAdjustmentInTx(
+    TransactionModel tx,
+  ) async {
+    final targetAccountRow = await (db.select(db.accounts)
+          ..where((a) => a.id.equals(tx.accountId)))
+        .getSingleOrNull();
+    if (targetAccountRow == null || targetAccountRow.type != 'LIABILITY') {
+      return false;
+    }
+
+    if (tx.type == 'EXPENSE') {
+      await (db.update(db.accounts)
+            ..where((a) => a.id.equals(targetAccountRow.id)))
+          .write(
+        AccountsCompanion(
+          balance: Value(targetAccountRow.balance + tx.amount),
+        ),
+      );
+      return true;
+    }
+
+    if (tx.type == 'TRANSFER' && tx.destinationAccountId == null) {
+      await (db.update(db.accounts)
+            ..where((a) => a.id.equals(targetAccountRow.id)))
+          .write(
+        AccountsCompanion(
+          balance: Value(max(0, targetAccountRow.balance - tx.amount)),
+        ),
+      );
+      return true;
+    }
+
+    return false;
   }
 
   Future<TransactionModel> _normalizeTransactionInTx(
@@ -274,10 +318,13 @@ class FinanceRepository {
             ..where((a) => a.id.equals(effectiveTransaction.accountId)))
           .getSingle();
       final source = sourceRow.toModel();
+      final updatedSourceBalance = source.type == 'LIABILITY'
+          ? max(0, source.balance - effectiveTransaction.amount)
+          : source.balance - effectiveTransaction.amount;
       await (db.update(db.accounts)..where((a) => a.id.equals(source.id)))
           .write(
         AccountsCompanion(
-          balance: Value(source.balance - effectiveTransaction.amount),
+          balance: Value(updatedSourceBalance),
         ),
       );
 
@@ -466,7 +513,9 @@ class FinanceRepository {
         // EXPENSE pada akun LIABILITY (PayLater):
         // Cermin 1-to-1 dari RecalculationEngine.processTransaction:
         // kurangi utang akun (min 0) & kurangi allocatedAmount seluruh pocket
-        // INSTALLMENT_RESERVE aktif (min 0).
+        // INSTALLMENT_RESERVE aktif (min 0) — KECUALI untuk transaksi
+        // penyesuaian saldo (tx_adj_...) yang memang tidak pernah menambah
+        // pocket INSTALLMENT_RESERVE saat dibuat.
         await (db.update(db.accounts)..where((a) => a.id.equals(source.id)))
             .write(
           AccountsCompanion(
@@ -474,44 +523,48 @@ class FinanceRepository {
           ),
         );
 
-        final activeReserveRows = await (db.select(db.pockets)
-              ..where(
-                (p) =>
-                    p.isActive.equals(true) &
-                    p.behaviorType.equals(PocketModel.behaviorInstallmentReserve),
-              ))
-            .get();
-        final rolledBackIds = <String>{};
-        for (final row in activeReserveRows) {
-          final pocket = row.toModel();
-          rolledBackIds.add(pocket.id);
-          await (db.update(db.pockets)..where((p) => p.id.equals(pocket.id)))
-              .write(
-            PocketsCompanion(
-              allocatedAmount: Value(
-                max(0, pocket.allocatedAmount - existing.amount),
-              ),
-            ),
-          );
-        }
-
-        if (existing.pocketId != null &&
-            !rolledBackIds.contains(existing.pocketId)) {
-          final explicitRow = await (db.select(db.pockets)
-                ..where((p) => p.id.equals(existing.pocketId!)))
-              .getSingleOrNull();
-          if (explicitRow != null &&
-              explicitRow.behaviorType ==
-                  PocketModel.behaviorInstallmentReserve) {
-            await (db.update(db.pockets)
-                  ..where((p) => p.id.equals(explicitRow.id)))
+        if (!existing.isBalanceAdjustment) {
+          final activeReserveRows = await (db.select(db.pockets)
+                ..where(
+                  (p) =>
+                      p.isActive.equals(true) &
+                      p.behaviorType.equals(
+                        PocketModel.behaviorInstallmentReserve,
+                      ),
+                ))
+              .get();
+          final rolledBackIds = <String>{};
+          for (final row in activeReserveRows) {
+            final pocket = row.toModel();
+            rolledBackIds.add(pocket.id);
+            await (db.update(db.pockets)..where((p) => p.id.equals(pocket.id)))
                 .write(
               PocketsCompanion(
                 allocatedAmount: Value(
-                  max(0, explicitRow.allocatedAmount - existing.amount),
+                  max(0, pocket.allocatedAmount - existing.amount),
                 ),
               ),
             );
+          }
+
+          if (existing.pocketId != null &&
+              !rolledBackIds.contains(existing.pocketId)) {
+            final explicitRow = await (db.select(db.pockets)
+                  ..where((p) => p.id.equals(existing.pocketId!)))
+                .getSingleOrNull();
+            if (explicitRow != null &&
+                explicitRow.behaviorType ==
+                    PocketModel.behaviorInstallmentReserve) {
+              await (db.update(db.pockets)
+                    ..where((p) => p.id.equals(explicitRow.id)))
+                  .write(
+                PocketsCompanion(
+                  allocatedAmount: Value(
+                    max(0, explicitRow.allocatedAmount - existing.amount),
+                  ),
+                ),
+              );
+            }
           }
         }
       }
@@ -1110,7 +1163,8 @@ class FinanceRepository {
         }
 
         final trimmedNote = note?.trim() ?? '';
-        createdTxId = 'tx_${uuid.v4()}';
+        createdTxId =
+            '${TransactionModel.balanceAdjustmentIdPrefix}${uuid.v4()}';
         final adjustmentTx = TransactionModel(
           id: createdTxId,
           type: txType,

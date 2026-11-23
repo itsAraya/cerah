@@ -1572,6 +1572,8 @@ class AppStrings {
   String get transactionDetailPocketLabel => isEn ? 'Pocket' : 'Pocket';
   String get transactionDetailNoteLabel =>
       isEn ? 'Merchant / Note' : 'Tujuan / Catatan';
+  String get balanceAdjustmentBadge =>
+      isEn ? 'Balance Adjustment' : 'Penyesuaian Saldo';
   String get legacyTransferUnknownDest => isEn
       ? 'Not recorded (legacy transfer)'
       : 'Tidak tercatat (transfer lawas)';

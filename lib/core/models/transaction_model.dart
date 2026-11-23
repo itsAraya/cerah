@@ -1,4 +1,6 @@
 class TransactionModel {
+  static const String balanceAdjustmentIdPrefix = 'tx_adj_';
+
   final String id;
   final String type; // 'INCOME' | 'EXPENSE' | 'TRANSFER'
   final int amount;
@@ -22,6 +24,9 @@ class TransactionModel {
     this.isPrimaryIncome = false,
     required this.timestamp,
   });
+
+  /// True jika transaksi ini dibuat oleh fitur Penyesuaian Saldo (Reconcile).
+  bool get isBalanceAdjustment => id.startsWith(balanceAdjustmentIdPrefix);
 
   TransactionModel copyWith({
     String? id,

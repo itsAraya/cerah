@@ -87,12 +87,29 @@ class BackupService {
         DateTime.fromMillisecondsSinceEpoch(timestampMs, isUtc: true)
             .toIso8601String();
 
-    final cycleRows = await db.select(db.cycleSettings).get();
-    final accountRows = await db.select(db.accounts).get();
-    final pocketRows = await db.select(db.pockets).get();
-    final categoryRows = await db.select(db.categories).get();
-    final transactionRows = await db.select(db.transactions).get();
-    final participantRows = await db.select(db.receivableParticipants).get();
+    final snapshot = await db.transaction(() async {
+      final cycleRows = await db.select(db.cycleSettings).get();
+      final accountRows = await db.select(db.accounts).get();
+      final pocketRows = await db.select(db.pockets).get();
+      final categoryRows = await db.select(db.categories).get();
+      final transactionRows = await db.select(db.transactions).get();
+      final participantRows = await db.select(db.receivableParticipants).get();
+      return (
+        cycleRows: cycleRows,
+        accountRows: accountRows,
+        pocketRows: pocketRows,
+        categoryRows: categoryRows,
+        transactionRows: transactionRows,
+        participantRows: participantRows,
+      );
+    });
+
+    final cycleRows = snapshot.cycleRows;
+    final accountRows = snapshot.accountRows;
+    final pocketRows = snapshot.pocketRows;
+    final categoryRows = snapshot.categoryRows;
+    final transactionRows = snapshot.transactionRows;
+    final participantRows = snapshot.participantRows;
 
     final payload = <String, dynamic>{
       'app': appIdentifier,
@@ -401,9 +418,34 @@ class BackupService {
             name: name,
             type: type,
             balance: balance,
-            isDefaultPayment: isDefaultPayment,
+            isDefaultPayment: type == 'LIQUID' ? isDefaultPayment : false,
           ),
         );
+      }
+
+      final firstLiquidIndex = accounts.indexWhere((a) => a.type == 'LIQUID');
+      if (firstLiquidIndex == -1) {
+        throw const BackupValidationException(
+          BackupValidationErrorCode.invalidFieldValue,
+          'Backup must contain at least 1 LIQUID account.',
+        );
+      }
+
+      // Pastikan tepat 1 akun LIQUID bertanda is_default_payment agar UI/CRUD
+      // selalu memiliki akun pembayaran default yang valid pasca-restore.
+      var defaultFound = false;
+      for (var i = 0; i < accounts.length; i++) {
+        if (accounts[i].type == 'LIQUID' && accounts[i].isDefaultPayment) {
+          if (!defaultFound) {
+            defaultFound = true;
+          } else {
+            accounts[i] = accounts[i].copyWith(isDefaultPayment: false);
+          }
+        }
+      }
+      if (!defaultFound) {
+        accounts[firstLiquidIndex] =
+            accounts[firstLiquidIndex].copyWith(isDefaultPayment: true);
       }
 
       // 5. Parse & validate pockets (including v3 fallback defaults)
@@ -527,6 +569,13 @@ class BackupService {
             type: type,
             icon: icon,
           ),
+        );
+      }
+
+      if (categories.isEmpty) {
+        throw const BackupValidationException(
+          BackupValidationErrorCode.invalidFieldValue,
+          'Backup must contain at least 1 category.',
         );
       }
 

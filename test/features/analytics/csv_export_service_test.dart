@@ -185,11 +185,24 @@ void main() {
         type: 'TRANSFER',
         amount: 100000,
         accountId: 'acc_jago',
+        destinationAccountId: 'acc_spaylater', // Mengandung koma: "Shopee PayLater, Cicilan"
+        pocketId: null,
+        categoryId: 'cat_cicilan',
+        merchantOrNote: 'Bayar PayLater',
+        isPrimaryIncome: false,
+        timestamp: t3,
+      ),
+      TransactionModel(
+        id: 'tx_4_legacy_transfer',
+        type: 'TRANSFER',
+        amount: 50000,
+        accountId: 'acc_jago',
+        destinationAccountId: null,
         pocketId: null,
         categoryId: 'cat_cicilan',
         merchantOrNote: 'Topup GoPay',
         isPrimaryIncome: false,
-        timestamp: t3,
+        timestamp: t3 + 60000,
       ),
     ];
 
@@ -199,7 +212,7 @@ void main() {
       pockets: pockets,
       categories: categories,
       period: CsvExportPeriod.all,
-      nowTimestamp: t3,
+      nowTimestamp: t3 + 60000,
     );
 
     // Header baris pertama
@@ -208,11 +221,11 @@ void main() {
       isTrue,
     );
 
-    // Baris 1: INCOME -> signed_cashflow_idr = 2500000 (tanpa +), pocket = Main Pocket, is_primary_income = true
+    // Baris 1: INCOME -> signed_cashflow_idr = 2500000 (tanpa +), destination_account kosong, pocket = Main Pocket, is_primary_income = true
     expect(
       csv,
       contains(
-        '2026-11-10,09:05,INCOME,2500000,2500000,Gaji,Bank Jago,LIQUID,Main Pocket,true,Gaji Bulanan\n',
+        '2026-11-10,09:05,INCOME,2500000,2500000,Gaji,Bank Jago,LIQUID,,Main Pocket,true,Gaji Bulanan\n',
       ),
     );
 
@@ -220,15 +233,23 @@ void main() {
     expect(
       csv,
       contains(
-        '2026-11-11,13:30,EXPENSE,45000,-45000,"Makan, Jajan & Kopi","Shopee PayLater, Cicilan",LIABILITY,"Kirim ""Kakak""",false,"Nasi Goreng, ""Spesial""\nPedas"\n',
+        '2026-11-11,13:30,EXPENSE,45000,-45000,"Makan, Jajan & Kopi","Shopee PayLater, Cicilan",LIABILITY,,"Kirim ""Kakak""",false,"Nasi Goreng, ""Spesial""\nPedas"\n',
       ),
     );
 
-    // Baris 3: TRANSFER -> signed_cashflow_idr = 0
+    // Baris 3: TRANSFER v4 -> signed_cashflow_idr = 0 & destination_account ter-escape RFC-4180
     expect(
       csv,
       contains(
-        '2026-11-12,19:45,TRANSFER,100000,0,Cicilan,Bank Jago,LIQUID,Main Pocket,false,Topup GoPay\n',
+        '2026-11-12,19:45,TRANSFER,100000,0,Cicilan,Bank Jago,LIQUID,"Shopee PayLater, Cicilan",Main Pocket,false,Bayar PayLater\n',
+      ),
+    );
+
+    // Baris 4: TRANSFER lawas tanpa destinationAccountId -> destination_account kosong
+    expect(
+      csv,
+      contains(
+        '2026-11-12,19:46,TRANSFER,50000,0,Cicilan,Bank Jago,LIQUID,,Main Pocket,false,Topup GoPay\n',
       ),
     );
   });

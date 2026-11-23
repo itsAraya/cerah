@@ -606,10 +606,10 @@ Get Reward
         final resB = await throwingFallback.recognizeLines('/tmp/dummy.jpg');
         expect(resB.length, equals(3));
 
-        // Kasus C: PaddleOnnxOcrEngine pada non-Android mengembalikan false & empty list
-        final desktopPaddle = PaddleOnnxOcrEngine(debugIsAndroidOverride: false);
-        expect(await desktopPaddle.isAvailable(), isFalse);
-        expect(await desktopPaddle.recognizeLines('/tmp/dummy.jpg'), isEmpty);
+        // Kasus C: MlKitOcrEngine pada non-Android mengembalikan false & empty list
+        const desktopMlKit = MlKitOcrEngine(debugIsAndroidOverride: false);
+        expect(await desktopMlKit.isAvailable(), isFalse);
+        expect(await desktopMlKit.recognizeLines('/tmp/dummy.jpg'), isEmpty);
 
         // Kasus D: Engine default ReceiptOcrService langsung menggunakan MlKitOcrEngine
         expect(ReceiptOcrService.createDefaultEngine(), isA<MlKitOcrEngine>());

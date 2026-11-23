@@ -10,6 +10,7 @@ import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:cerah/core/theme/app_theme.dart';
 import 'package:cerah/features/accounts/presentation/accounts_screen.dart';
 import 'package:cerah/features/home/presentation/home_screen.dart';
+import 'package:cerah/features/transactions/presentation/widgets/transaction_detail_sheet.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -317,6 +318,145 @@ void main() {
         ),
       );
     });
+
+    test('Edit & Delete transaksi penyesuaian saldo LIABILITY (tx_adj_*) simetris tanpa memutasi INSTALLMENT_RESERVE', () async {
+      // Siapkan pocket Cadangan PayLater dengan saldo terkunci Rp100.000
+      await repo.createPocket(
+        const PocketModel(
+          id: 'pocket_cadangan_paylater',
+          name: 'Cadangan PayLater',
+          icon: 'credit_card',
+          behaviorType: PocketModel.behaviorInstallmentReserve,
+          targetAmount: 0,
+          allocatedAmount: 100000,
+          isActive: true,
+        ),
+      );
+
+      // 1. Reconcile naik utang Shopee PayLater: 0 -> 200.000 dengan catat transaksi
+      final upRes = await repo.reconcileAccountBalance(
+        accountId: 'account_shopee_paylater',
+        actualBalance: 200000,
+        recordAdjustmentTransaction: true,
+        timestamp: fixedNow,
+        note: 'Bunga & biaya layanan PayLater',
+      );
+      expect(
+        upRes.transactionId,
+        startsWith(TransactionModel.balanceAdjustmentIdPrefix),
+      );
+
+      var upTx = (await repo.getTransactions())
+          .firstWhere((t) => t.id == upRes.transactionId);
+      expect(upTx.isBalanceAdjustment, isTrue);
+      expect(upTx.type, equals('EXPENSE'));
+
+      // Edit nominal penyesuaian naik: 200.000 -> 250.000 -> utang jadi 250.000, pocket tetap 100.000!
+      await repo.updateTransaction(upTx.copyWith(amount: 250000));
+      var paylater = (await repo.getAccounts())
+          .firstWhere((a) => a.id == 'account_shopee_paylater');
+      var reserve = (await repo.getPockets())
+          .firstWhere((p) => p.id == 'pocket_cadangan_paylater');
+      expect(paylater.balance, equals(250000));
+      expect(reserve.allocatedAmount, equals(100000));
+
+      // Hapus penyesuaian naik -> utang kembali ke 0, pocket INSTALLMENT_RESERVE TETAP 100.000!
+      final delUp = await repo.deleteTransaction(upTx.id);
+      expect(delUp.wasLegacyTransferWithoutDestination, isFalse);
+      paylater = (await repo.getAccounts())
+          .firstWhere((a) => a.id == 'account_shopee_paylater');
+      reserve = (await repo.getPockets())
+          .firstWhere((p) => p.id == 'pocket_cadangan_paylater');
+      expect(paylater.balance, equals(0));
+      expect(reserve.allocatedAmount, equals(100000));
+
+      // 2. Set utang awal 300.000 lalu reconcile turun ke 220.000 (-80.000 -> TRANSFER adj)
+      await repo.reconcileAccountBalance(
+        accountId: 'account_shopee_paylater',
+        actualBalance: 300000,
+        recordAdjustmentTransaction: false,
+      );
+      final downRes = await repo.reconcileAccountBalance(
+        accountId: 'account_shopee_paylater',
+        actualBalance: 220000,
+        recordAdjustmentTransaction: true,
+        timestamp: fixedNow + 60000,
+      );
+      final downTx = (await repo.getTransactions())
+          .firstWhere((t) => t.id == downRes.transactionId);
+      expect(downTx.isBalanceAdjustment, isTrue);
+      expect(downTx.type, equals('TRANSFER'));
+      expect(downTx.destinationAccountId, isNull);
+
+      // Edit penyesuaian turun: 80.000 -> 100.000 -> utang jadi 200.000, pocket tetap 100.000
+      await repo.updateTransaction(downTx.copyWith(amount: 100000));
+      paylater = (await repo.getAccounts())
+          .firstWhere((a) => a.id == 'account_shopee_paylater');
+      reserve = (await repo.getPockets())
+          .firstWhere((p) => p.id == 'pocket_cadangan_paylater');
+      expect(paylater.balance, equals(200000));
+      expect(reserve.allocatedAmount, equals(100000));
+
+      // Hapus penyesuaian turun -> utang kembali 300.000 & bukan legacy transfer
+      final delDown = await repo.deleteTransaction(downTx.id);
+      expect(delDown.wasLegacyTransferWithoutDestination, isFalse);
+      paylater = (await repo.getAccounts())
+          .firstWhere((a) => a.id == 'account_shopee_paylater');
+      expect(paylater.balance, equals(300000));
+    });
+  });
+
+  group('TransactionDetailSheet — Balance Adjustment Display (Tiket 5.6)', () {
+    testWidgets(
+      'Penyesuaian saldo LIABILITY (TRANSFER tanpa tujuan) tampil dengan badge Penyesuaian Saldo tanpa peringatan transfer lawas',
+      (tester) async {
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final repo = FinanceRepository(
+          db: db,
+          engine: const RecalculationEngine(),
+        );
+        await repo.initialize(currentTimestamp: fixedNow);
+
+        await repo.reconcileAccountBalance(
+          accountId: 'account_shopee_paylater',
+          actualBalance: 300000,
+          recordAdjustmentTransaction: false,
+        );
+        final downRes = await repo.reconcileAccountBalance(
+          accountId: 'account_shopee_paylater',
+          actualBalance: 250000,
+          recordAdjustmentTransaction: true,
+          timestamp: fixedNow,
+        );
+        final adjTx = (await repo.getTransactions())
+            .firstWhere((t) => t.id == downRes.transactionId);
+
+        await tester.pumpWidget(
+          await buildApp(
+            db: db,
+            repo: repo,
+            home: Scaffold(
+              body: TransactionDetailSheet(transaction: adjTx),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('detail_badge_balance_adjustment')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('detail_notice_legacy_transfer')),
+          findsNothing,
+        );
+        expect(find.text('Shopee PayLater'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await db.close();
+      },
+    );
   });
 
   group('AccountsScreen Widget & Integration Tests (Tiket 5.3)', () {
