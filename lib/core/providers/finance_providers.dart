@@ -9,6 +9,7 @@ import '../../features/notifications/data/notification_listener_service.dart';
 import '../../features/pockets/domain/split_bill_calculator.dart';
 import '../../features/qris/data/my_qris_service.dart';
 import '../../features/scanner/data/share_intake_service.dart';
+import '../../features/updates/data/app_update_service.dart';
 import '../database/app_database.dart';
 import '../engine/recalculation_engine.dart';
 import '../models/account_model.dart';
@@ -159,6 +160,11 @@ final backupServiceProvider = Provider<BackupService>((ref) {
 
 final backupFileHandlerProvider = Provider<BackupFileHandler>((ref) {
   return const BackupFileHandler();
+});
+
+final appUpdateServiceProvider = Provider<AppUpdateService>((ref) {
+  final clock = ref.watch(transactionClockProvider);
+  return AppUpdateService(clock: clock);
 });
 
 // ==========================================

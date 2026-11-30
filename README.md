@@ -128,23 +128,31 @@ Pernah melihat saldo rekening terlihat masih lega, padahal diam-diam sebagian be
 - **AI-Ready CSV Export:** Ekspor riwayat transaksi berstandar RFC-4180 (dengan kolom `signed_cashflow_idr` & `destination_account`) untuk dianalisis di spreadsheet atau asisten AI favorit Anda.
 - **Local JSON Backup & Restore:** Cadangkan dan pulihkan seluruh 6 tabel database lokal ke file `.json` secara atomik dengan validasi skema, enum, integritas *foreign key*, dan pratinjau data sebelum menimpa.
 
-### 9. *Blue Sky Expressive M3* & Dwibahasa (ID / EN)
+### 9. *Blue Sky Expressive M3*, Dwibahasa (ID / EN), & *In-App Update Checker*
 - Tampilan *Soft Minimalism* + Expressive Material 3 dengan tipografi angka sejajar (`FontFeature.tabularFigures()`).
 - **Light & Dark Mode + *Solar-Lunar Circular Reveal*:** Ketuk logo Matahari ↔ Bulan di header untuk transisi tema melingkar halus sekaligus sinkronisasi ***Dynamic Launcher Icon*** Android otomatis.
 - Dukungan penuh **Bahasa Indonesia (`id`)** dan **English (`en`)** secara instan tanpa restart aplikasi (termasuk notifikasi lokal Android).
+- ***In-App Update Checker* & *Changelog* (100% *Offline-Safe* & *Read-Only*):** Pengecekan versi rilis otomatis di latar belakang (maksimal 1x/24 jam, nol transmisi data keuangan) serta tombol **Cek Pembaruan** manual di menu Pengaturan lengkap dengan ringkasan *Apa yang Baru* dan tombol unduh APK 1-klik.
 
 ---
 
-## Cara Download & Install APK (via GitHub Actions)
+## Cara Download & Install APK
 
-Cerah dikompilasi otomatis ke berkas `.apk` rilis melalui GitHub Actions pada setiap pembaruan di branch `main`:
+### Opsi 1: GitHub Releases *(Direkomendasikan — 1 Klik Tanpa Login GitHub)*
 
-1. **Buka Tab Actions:** Masuk ke tab **[Actions](https://github.com/itsAraya/cerah/actions)** di repository GitHub ini *(pastikan Anda sudah login ke akun GitHub agar tautan unduhan artifact muncul)*.
-2. **Pilih Workflow Build:** Pada panel kiri, klik workflow **[Build Android APK (Release)](https://github.com/itsAraya/cerah/actions/workflows/build-android.yml)**, lalu pilih run terbaru yang berstatus hijau (**✓**).
-3. **Unduh Artifact APK:** Gulir ke bagian **Artifacts** di bawah ringkasan build dan klik **`cerah-app-release`** untuk mengunduh file `.zip`.
-4. **Ekstrak File `.zip`:** Buka arsip `cerah-app-release.zip` menggunakan *File Manager* di HP Android (atau di komputer lalu pindahkan ke HP) untuk mendapatkan file **`app-release.apk`**.
-5. **Install di Android:** Ketuk **`app-release.apk`** lalu pilih **Install / Pasang**.
-   > **Catatan *Install Unknown Apps*:** Karena APK diinstal langsung dari GitHub Actions (di luar Google Play Store), Android akan meminta izin **Install unknown apps / Pasang aplikasi tidak dikenal** satu kali untuk aplikasi *File Manager* atau *Browser* yang Anda gunakan. Aktifkan izin tersebut, lalu lanjutkan instalasi.
+1. **Buka Halaman Releases:** Kunjungi **[GitHub Releases Cerah](https://github.com/itsAraya/cerah/releases)** dan pilih versi rilis stabil terbaru di bagian atas.
+2. **Unduh APK Langsung:** Pada bagian **Assets**, ketuk file **`cerah-vX.Y.Z.apk`** untuk mengunduh langsung ke perangkat Android Anda (tidak perlu login GitHub dan tidak perlu ekstrak `.zip`).
+3. **Install di Android:** Buka file `.apk` yang baru diunduh lalu pilih **Install / Pasang**.
+   > **Catatan *Install Unknown Apps*:** Karena APK diinstal langsung di luar Google Play Store, Android akan meminta izin **Install unknown apps / Pasang aplikasi tidak dikenal** satu kali untuk aplikasi *Browser* atau *File Manager* Anda. Aktifkan izin tersebut, lalu lanjutkan instalasi.
+4. **Update Berikutnya Lebih Praktis:** Setelah terpasang, Cerah akan memberi tahu Anda secara otomatis jika ada rilis baru melalui jendela **Update Tersedia** (*What's New* + tombol unduh APK 1-klik) — atau Anda dapat mengecek kapan saja lewat **Pengaturan → Pembaruan Aplikasi**.
+
+### Opsi 2: GitHub Actions Artifacts *(Alternatif untuk Development Build Terbaru)*
+
+Jika Anda ingin mencoba perubahan terbaru di branch `main` sebelum tag rilis diterbitkan:
+
+1. Buka tab **[Actions](https://github.com/itsAraya/cerah/actions)** *(login akun GitHub diperlukan untuk mengunduh artifact)*.
+2. Pilih workflow **[Build Android APK (Release)](https://github.com/itsAraya/cerah/actions/workflows/build-android.yml)**, lalu buka run terbaru yang berstatus hijau (**✓**).
+3. Gulir ke bagian **Artifacts**, unduh **`cerah-app-release`** (`.zip`), ekstrak untuk mendapatkan **`app-release.apk`**, lalu pasang di Android.
 
 ---
 
@@ -209,6 +217,19 @@ flutter test
 # 5. Jalankan preview interaktif Linux Desktop dengan bingkai DevicePreview
 flutter run -d linux
 ```
+
+### Menerbitkan Rilis Baru (Auto GitHub Releases)
+
+Setiap kali tag SemVer berpola `vX.Y.Z` di-push ke GitHub, workflow **[Build Android APK (Release)](.github/workflows/build-android.yml)** otomatis menjalankan seluruh unit test, mengompilasi APK rilis (`--build-name` + `--build-number` + `--dart-define=CERAH_APP_VERSION`), dan menerbitkan halaman **GitHub Release** lengkap dengan *release notes* otomatis serta lampiran file **`cerah-vX.Y.Z.apk`**:
+
+```bash
+# Pastikan versi di pubspec.yaml & AppUpdateService.defaultAppVersion selaras,
+# lalu buat dan push tag rilis:
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+> **Opsional — Release Signing Keystore di CI:** Untuk menandatangani APK rilis dengan keystore produksi Anda sendiri (agar pembaruan di Android dapat menimpa instalasi sebelumnya tanpa *uninstall*), tambahkan 4 GitHub Repository Secrets: `CERAH_KEYSTORE_BASE64`, `CERAH_KEYSTORE_PASSWORD`, `CERAH_KEY_ALIAS`, dan `CERAH_KEY_PASSWORD`. Jika secret belum diset, workflow tetap aman memakai *debug signing fallback*.
 
 ### Dokumentasi Teknis Internal
 - [GEMINI.md](GEMINI.md) — Arsitektur global, aturan keuangan, privasi, dan standar kerja proyek.

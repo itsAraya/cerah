@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +12,7 @@ import '../../../core/widgets/cerah_snackbar.dart';
 import '../../notifications/data/notification_listener_service.dart';
 import '../../scanner/data/share_intake_service.dart';
 import '../../transactions/presentation/widgets/quick_add_transaction_sheet.dart';
+import '../../updates/presentation/update_available_sheet.dart';
 import 'widgets/bottom_action_dock.dart';
 import 'widgets/hero_safe_to_spend_card.dart';
 import 'widgets/home_header.dart';
@@ -63,19 +66,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   /// Menjalankan pengecekan Cold Start Share Intake dan Notification Tap secara
   /// berurutan agar tidak pernah saling balapan membuka dua modal sekaligus.
+  /// Jika tidak ada intake eksternal, jalankan silent auto-check pembaruan aplikasi
+  /// di latar belakang (dibatasi maksimal 1x/24 jam, 100% offline-safe).
   Future<void> _checkInitialExternalIntakes() async {
     if (!mounted) return;
     final initialPayload = await _shareIntakeService.getInitialSharedPayload();
     if (!mounted) return;
     if (initialPayload != null) {
       await _handleIncomingSharedPayload(initialPayload);
-      if (!mounted) return;
+      return;
     }
 
     final initialDetectedTx =
         await _notificationListenerService.getInitialDetectedTransaction();
-    if (!mounted || initialDetectedTx == null) return;
-    await _handleDetectedTransactionTap(initialDetectedTx);
+    if (!mounted) return;
+    if (initialDetectedTx != null) {
+      await _handleDetectedTransactionTap(initialDetectedTx);
+      return;
+    }
+
+    unawaited(_checkForAppUpdateSilently());
+  }
+
+  Future<void> _checkForAppUpdateSilently() async {
+    if (!mounted || _isProcessingSharedIntake || _isIntakeSheetOpen) return;
+    final updateService = ref.read(appUpdateServiceProvider);
+    final result = await updateService.checkForUpdate(isManual: false);
+    if (!mounted || _isProcessingSharedIntake || _isIntakeSheetOpen) return;
+    if (!result.hasAvailableUpdate || result.release == null) return;
+
+    _isIntakeSheetOpen = true;
+    try {
+      await showUpdateAvailableSheet(
+        context,
+        currentVersion: result.currentVersion,
+        release: result.release!,
+      );
+    } finally {
+      _isIntakeSheetOpen = false;
+    }
   }
 
   Future<void> _handleDetectedTransactionTap(

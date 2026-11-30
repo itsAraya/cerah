@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
         private const val MEDIA_STORE_CHANNEL = "com.cerah.app/media_store"
         private const val APP_ICON_CHANNEL = "com.cerah.app/app_icon"
         private const val SCREEN_BRIGHTNESS_CHANNEL = "com.cerah.app/screen_brightness"
+        private const val EXTERNAL_URL_CHANNEL = "com.cerah.app/external_url"
         private const val SHARED_FILE_PREFIX = "shared_receipt_"
         private const val ORPHAN_FILE_MAX_AGE_MS = 5 * 60 * 1000L // 5 menit
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 4101
@@ -41,6 +42,7 @@ class MainActivity : FlutterActivity() {
     private var mediaStoreChannel: MethodChannel? = null
     private var appIconChannel: MethodChannel? = null
     private var screenBrightnessChannel: MethodChannel? = null
+    private var externalUrlChannel: MethodChannel? = null
 
     private var pendingSharedPayload: Map<String, String>? = null
     private var pendingDetectedTransaction: Map<String, Any?>? = null
@@ -217,6 +219,22 @@ class MainActivity : FlutterActivity() {
             }
         }
         screenBrightnessChannel = brightnessChannel
+
+        val urlChannel = MethodChannel(messenger, EXTERNAL_URL_CHANNEL)
+        urlChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openUrl" -> {
+                    val rawUrl = call.argument<String>("url")?.trim()
+                    if (rawUrl.isNullOrEmpty() || !isAllowedExternalReleaseUrl(rawUrl)) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    result.success(openExternalHttpsUrl(rawUrl))
+                }
+                else -> result.notImplemented()
+            }
+        }
+        externalUrlChannel = urlChannel
     }
 
     override fun onStop() {
@@ -257,8 +275,35 @@ class MainActivity : FlutterActivity() {
         appIconChannel = null
         screenBrightnessChannel?.setMethodCallHandler(null)
         screenBrightnessChannel = null
+        externalUrlChannel?.setMethodCallHandler(null)
+        externalUrlChannel = null
         pendingPostNotificationResult = null
         super.onDestroy()
+    }
+
+    private fun isAllowedExternalReleaseUrl(rawUrl: String): Boolean {
+        return try {
+            val uri = Uri.parse(rawUrl)
+            val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
+            if (scheme != "https") return false
+            if (!uri.userInfo.isNullOrEmpty()) return false
+            val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+            host == "github.com" || host == "objects.githubusercontent.com"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openExternalHttpsUrl(rawUrl: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun lightLauncherComponent(): ComponentName {

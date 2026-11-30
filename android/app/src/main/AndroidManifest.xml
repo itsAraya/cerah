@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Izin internet read-only khusus untuk mengecek pembaruan versi di GitHub Releases (nol transmisi data keuangan) -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Izin notifikasi lokal Android 13+ (tanpa overlay / SYSTEM_ALERT_WINDOW) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Izin auto-rebind NotificationListenerService pasca-restart perangkat -->
@@ -110,6 +112,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Izin query browser untuk membuka tautan unduhan GitHub Releases secara aman -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
         </intent>
     </queries>
 </manifest>

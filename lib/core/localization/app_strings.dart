@@ -1730,6 +1730,51 @@ class AppStrings {
   String get archivedStatusPausedBadge => isEn ? 'Paused' : 'Dijeda';
   String get archivedPocketZeroLockedLabel =>
       isEn ? 'Locked funds: Rp 0' : 'Dana terkunci: Rp 0';
+
+  // ==========================================
+  // IN-APP UPDATE CHECKER & CHANGELOG (Tiket 7.1)
+  // ==========================================
+  String get appUpdatesSettingsTitle =>
+      isEn ? 'App Updates' : 'Pembaruan Aplikasi';
+  String appUpdatesInstalledVersionSubtitle(String displayVersion) => isEn
+      ? 'Installed version: $displayVersion • Check official GitHub Releases'
+      : 'Versi terpasang: $displayVersion • Cek rilis resmi GitHub';
+  String get checkForUpdatesButton =>
+      isEn ? 'Check for Updates' : 'Cek Pembaruan';
+  String get checkingForUpdatesButton =>
+      isEn ? 'Checking...' : 'Memeriksa...';
+  String get previewUpdateSheetButton =>
+      isEn ? 'Preview Update Dialog' : 'Simulasi Pratinjau Update';
+  String appAlreadyUpToDateSnackbar(String displayVersion) => isEn
+      ? 'Cerah is already up to date ($displayVersion).'
+      : 'Cerah sudah menggunakan versi terbaru ($displayVersion).';
+  String get updateCheckOfflineSnackbar => isEn
+      ? 'Unable to check for updates. Please check your internet connection.'
+      : 'Tidak dapat memeriksa pembaruan. Cek koneksi internet Anda.';
+
+  String get updateAvailableSheetTitle =>
+      isEn ? 'Update Available' : 'Update Tersedia';
+  String get updateWhatsNewHeader =>
+      isEn ? "What's New" : 'Apa yang Baru';
+  String get updateDefaultChangelogLine => isEn
+      ? 'Bug fixes, performance improvements, and stability enhancements.'
+      : 'Perbaikan bug, peningkatan performa, dan stabilitas aplikasi.';
+  String get updateDownloadApkButton =>
+      isEn ? 'Download Update (APK)' : 'Unduh Update (APK)';
+  String get updateOpenReleasePageButton =>
+      isEn ? 'Open Release Page' : 'Buka Halaman Rilis';
+  String get updateLaterButton => isEn ? 'Later' : 'Nanti';
+  String get updateSkipVersionButton =>
+      isEn ? 'Skip This Version' : 'Lewati Versi Ini';
+  String get updatePrivacyCaption => isEn
+      ? 'Official read-only check from GitHub Releases • Zero user data sent'
+      : 'Cek resmi read-only dari GitHub Releases • Nol data pribadi dikirim';
+  String updateSkippedSnackbar(String tagName) => isEn
+      ? 'Skipped $tagName. You can still update anytime from Settings.'
+      : 'Versi $tagName dilewati. Anda tetap bisa update kapan saja dari Pengaturan.';
+  String get updateOpenLinkFailedSnackbar => isEn
+      ? 'Could not open the download link on this device.'
+      : 'Gagal membuka tautan unduhan di perangkat ini.';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

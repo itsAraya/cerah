@@ -13,6 +13,9 @@ import '../../accounts/presentation/accounts_screen.dart';
 import '../../backup/presentation/backup_restore_screen.dart';
 import '../../notifications/presentation/notification_settings_screen.dart';
 import '../../qris/presentation/my_qris_sheet.dart';
+import '../../updates/data/app_update_service.dart';
+import '../../updates/domain/app_update_models.dart';
+import '../../updates/presentation/update_available_sheet.dart';
 import 'widgets/live_simulation_preview_card.dart';
 
 class CycleSettingsScreen extends ConsumerStatefulWidget {
@@ -28,6 +31,7 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
 
   bool _initialized = false;
   bool _isSaving = false;
+  bool _isCheckingUpdate = false;
   int _lastValidDurationDays = 14;
   String _draftTriggerMode = 'EVENT_DRIVEN';
   int _draftFixedDay = 25;
@@ -286,6 +290,11 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                 ),
                 const SizedBox(height: 12),
                 _buildBackupRestoreEntryCard(
+                  palette: palette,
+                  strings: strings,
+                ),
+                const SizedBox(height: 12),
+                _buildAppUpdatesCard(
                   palette: palette,
                   strings: strings,
                 ),
@@ -782,6 +791,206 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Future<void> _handleManualUpdateCheck() async {
+    if (_isCheckingUpdate) return;
+    setState(() => _isCheckingUpdate = true);
+
+    final AppUpdateCheckResult result;
+    try {
+      final updateService = ref.read(appUpdateServiceProvider);
+      result = await updateService.checkForUpdate(isManual: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isCheckingUpdate = false);
+      }
+    }
+
+    if (!mounted) return;
+    final strings = AppStrings.of(context);
+
+    if (result.status == UpdateCheckStatus.updateAvailable &&
+        result.release != null) {
+      await showUpdateAvailableSheet(
+        context,
+        currentVersion: result.currentVersion,
+        release: result.release!,
+      );
+    } else if (result.status == UpdateCheckStatus.upToDate) {
+      showCerahSnackBar(
+        context,
+        message: strings.appAlreadyUpToDateSnackbar(
+          'v${result.currentVersion}',
+        ),
+        tone: CerahSnackBarTone.success,
+      );
+    } else {
+      showCerahSnackBar(
+        context,
+        message: strings.updateCheckOfflineSnackbar,
+        tone: CerahSnackBarTone.info,
+        icon: Icons.wifi_off_rounded,
+      );
+    }
+  }
+
+  Widget _buildAppUpdatesCard({
+    required AppPalette palette,
+    required AppStrings strings,
+  }) {
+    final updateService = ref.watch(appUpdateServiceProvider);
+
+    return Container(
+      key: const Key('card_app_updates'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: palette.surfaceCard,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: palette.surfaceBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.softContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.system_update_rounded,
+                  color: palette.softContainerText,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            strings.appUpdatesSettingsTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          key: const Key('badge_installed_app_version'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.softContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            updateService.displayVersion,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: palette.softContainerText,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      strings.appUpdatesInstalledVersionSubtitle(
+                        updateService.displayVersion,
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            key: const Key('btn_check_for_updates'),
+            onPressed: _isCheckingUpdate ? null : _handleManualUpdateCheck,
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.softContainer,
+              foregroundColor: palette.softContainerText,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+            ),
+            icon: _isCheckingUpdate
+                ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: palette.softContainerText,
+                    ),
+                  )
+                : const Icon(Icons.refresh_rounded, size: 18),
+            label: Text(
+              _isCheckingUpdate
+                  ? strings.checkingForUpdatesButton
+                  : strings.checkForUpdatesButton,
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (!updateService.isAndroidPlatform) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('btn_preview_update_sheet'),
+              onPressed: () {
+                showUpdateAvailableSheet(
+                  context,
+                  currentVersion: updateService.currentVersion,
+                  release: AppUpdateService.samplePreviewRelease(
+                    isEn: strings.isEn,
+                  ),
+                );
+              },
+              style: OutlinedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+              ),
+              icon: const Icon(Icons.preview_rounded, size: 17),
+              label: Text(
+                strings.previewUpdateSheetButton,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
