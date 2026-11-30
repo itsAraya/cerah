@@ -14,15 +14,22 @@ import '../../../pockets/presentation/widgets/archived_pockets_sheet.dart';
 import '../../../pockets/presentation/widgets/pocket_form_bottom_sheet.dart';
 import '../../../pockets/presentation/widgets/receivable_detail_sheet.dart';
 
-class PocketsGridSection extends ConsumerWidget {
+class PocketsGridSection extends ConsumerStatefulWidget {
   const PocketsGridSection({super.key});
+
+  @override
+  ConsumerState<PocketsGridSection> createState() => _PocketsGridSectionState();
+}
+
+class _PocketsGridSectionState extends ConsumerState<PocketsGridSection> {
+  bool _showHiddenPockets = false;
 
   void _openPocketForm(BuildContext context, {PocketModel? pocket}) {
     showPocketFormBottomSheet(context, pocket: pocket);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     ref.watch(appPreferencesProvider);
     final strings = AppStrings.of(context);
     final palette = AppPalette.of(context);
@@ -36,6 +43,11 @@ class PocketsGridSection extends ConsumerWidget {
       participantsByPocket.putIfAbsent(rp.pocketId, () => []).add(rp);
     }
     final engine = ref.watch(recalculationEngineProvider);
+    final allPockets = pocketsAsync.valueOrNull ?? const <PocketModel>[];
+    final hiddenActivePockets =
+        allPockets.where((p) => p.isActive && p.isHidden).toList();
+    final isPeekingHidden = _showHiddenPockets && hiddenActivePockets.isNotEmpty;
+    final onPrimary = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -65,6 +77,56 @@ class PocketsGridSection extends ConsumerWidget {
                 alignment: WrapAlignment.end,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (hiddenActivePockets.isNotEmpty)
+                    Material(
+                      color: isPeekingHidden
+                          ? palette.primaryAction
+                          : palette.surfaceCard,
+                      borderRadius: BorderRadius.circular(100),
+                      child: InkWell(
+                        key: const Key('btn_toggle_hidden_pockets'),
+                        onTap: () => setState(
+                          () => _showHiddenPockets = !_showHiddenPockets,
+                        ),
+                        borderRadius: BorderRadius.circular(100),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isPeekingHidden
+                                    ? Icons.visibility_rounded
+                                    : Icons.visibility_off_outlined,
+                                size: 13,
+                                color: isPeekingHidden
+                                    ? onPrimary
+                                    : palette.textSecondary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                strings.hiddenPocketsChipLabel(
+                                  hiddenActivePockets.length,
+                                ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: isPeekingHidden
+                                      ? onPrimary
+                                      : palette.textSecondary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   if (archivedPockets.isNotEmpty)
                     Material(
                       color: palette.surfaceCard,
@@ -146,6 +208,23 @@ class PocketsGridSection extends ConsumerWidget {
               return _buildEmptyPocketsCard(context, palette, strings);
             }
 
+            final visiblePockets =
+                activePockets.where((p) => !p.isHidden).toList();
+            final hiddenPockets =
+                activePockets.where((p) => p.isHidden).toList();
+            final displayedPockets = isPeekingHidden
+                ? [...visiblePockets, ...hiddenPockets]
+                : visiblePockets;
+
+            if (displayedPockets.isEmpty && hiddenPockets.isNotEmpty) {
+              return _buildAllHiddenPocketsCard(
+                context,
+                palette,
+                strings,
+                hiddenCount: hiddenPockets.length,
+              );
+            }
+
             return GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -155,12 +234,12 @@ class PocketsGridSection extends ConsumerWidget {
                 mainAxisSpacing: 12,
                 mainAxisExtent: 158,
               ),
-              itemCount: activePockets.length + 1, // +1 untuk + Tambah Pocket
+              itemCount: displayedPockets.length + 1, // +1 untuk + Tambah Pocket
               itemBuilder: (context, index) {
-                if (index == activePockets.length) {
+                if (index == displayedPockets.length) {
                   return _buildAddPocketCard(context, palette, strings);
                 }
-                final pocket = activePockets[index];
+                final pocket = displayedPockets[index];
                 final pocketParticipants =
                     participantsByPocket[pocket.id] ?? const [];
                 return _buildPocketCard(
@@ -256,6 +335,91 @@ class PocketsGridSection extends ConsumerWidget {
     );
   }
 
+  Widget _buildAllHiddenPocketsCard(
+    BuildContext context,
+    AppPalette palette,
+    AppStrings strings, {
+    required int hiddenCount,
+  }) {
+    return Container(
+      key: const Key('all_pockets_hidden_card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: palette.surfaceCard,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: palette.surfaceBorder),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: palette.softContainer,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Icon(
+              Icons.visibility_off_outlined,
+              size: 26,
+              color: palette.softContainerText,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            strings.allPocketsHiddenTitle(hiddenCount),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: palette.textPrimary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            strings.allPocketsHiddenSubtitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              FilledButton.tonalIcon(
+                key: const Key('btn_peek_hidden_pockets_card'),
+                onPressed: () => setState(() => _showHiddenPockets = true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: palette.softContainer,
+                  foregroundColor: palette.softContainerText,
+                ),
+                icon: const Icon(Icons.visibility_outlined, size: 17),
+                label: Text(strings.peekHiddenPocketsButton),
+              ),
+              OutlinedButton.icon(
+                key: const Key('btn_add_pocket_when_hidden'),
+                onPressed: () => _openPocketForm(context),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(strings.addPocketButton),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: palette.primaryAction,
+                  side: BorderSide(
+                    color: palette.primaryAction.withValues(alpha: 0.35),
+                    width: 1.2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPocketCard(
     BuildContext context,
     PocketModel pocket,
@@ -333,29 +497,60 @@ class PocketsGridSection extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (badgeStyle.badgeLabel != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: badgeStyle.badgeBackgroundColor,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            badgeStyle.badgeLabel!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: badgeStyle.badgeTextColor,
-                            ),
-                          ),
+                      if (pocket.isHidden || badgeStyle.badgeLabel != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (pocket.isHidden)
+                              Tooltip(
+                                message: strings.hiddenPocketBadgeTooltip,
+                                child: Container(
+                                  key: Key('pocket_hidden_badge_${pocket.id}'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.backgroundCanvas,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Icon(
+                                    Icons.visibility_off_outlined,
+                                    size: 11,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            if (pocket.isHidden && badgeStyle.badgeLabel != null)
+                              const SizedBox(width: 4),
+                            if (badgeStyle.badgeLabel != null)
+                              Flexible(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: badgeStyle.badgeBackgroundColor,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    badgeStyle.badgeLabel!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                      color: badgeStyle.badgeTextColor,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       if (!isDebtReceivable) ...[
-                        if (badgeStyle.badgeLabel != null)
+                        if (pocket.isHidden || badgeStyle.badgeLabel != null)
                           const SizedBox(height: 2),
                         Container(
                           key: Key('pocket_period_badge_${pocket.id}'),

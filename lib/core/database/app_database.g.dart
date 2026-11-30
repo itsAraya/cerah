@@ -935,6 +935,36 @@ class $PocketsTable extends Pockets with TableInfo<$PocketsTable, Pocket> {
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _isHiddenMeta = const VerificationMeta(
+    'isHidden',
+  );
+  @override
+  late final GeneratedColumn<bool> isHidden = GeneratedColumn<bool>(
+    'is_hidden',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_hidden" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _isCompletedMeta = const VerificationMeta(
+    'isCompleted',
+  );
+  @override
+  late final GeneratedColumn<bool> isCompleted = GeneratedColumn<bool>(
+    'is_completed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_completed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -949,6 +979,8 @@ class $PocketsTable extends Pockets with TableInfo<$PocketsTable, Pocket> {
     billingPeriodValue,
     billingPeriodUnit,
     isRecurring,
+    isHidden,
+    isCompleted,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1063,6 +1095,21 @@ class $PocketsTable extends Pockets with TableInfo<$PocketsTable, Pocket> {
         ),
       );
     }
+    if (data.containsKey('is_hidden')) {
+      context.handle(
+        _isHiddenMeta,
+        isHidden.isAcceptableOrUnknown(data['is_hidden']!, _isHiddenMeta),
+      );
+    }
+    if (data.containsKey('is_completed')) {
+      context.handle(
+        _isCompletedMeta,
+        isCompleted.isAcceptableOrUnknown(
+          data['is_completed']!,
+          _isCompletedMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1120,6 +1167,14 @@ class $PocketsTable extends Pockets with TableInfo<$PocketsTable, Pocket> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_recurring'],
       )!,
+      isHidden: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_hidden'],
+      )!,
+      isCompleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_completed'],
+      )!,
     );
   }
 
@@ -1142,6 +1197,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
   final int billingPeriodValue;
   final String billingPeriodUnit;
   final bool isRecurring;
+  final bool isHidden;
+  final bool isCompleted;
   const Pocket({
     required this.id,
     required this.name,
@@ -1155,6 +1212,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     required this.billingPeriodValue,
     required this.billingPeriodUnit,
     required this.isRecurring,
+    required this.isHidden,
+    required this.isCompleted,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1171,6 +1230,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     map['billing_period_value'] = Variable<int>(billingPeriodValue);
     map['billing_period_unit'] = Variable<String>(billingPeriodUnit);
     map['is_recurring'] = Variable<bool>(isRecurring);
+    map['is_hidden'] = Variable<bool>(isHidden);
+    map['is_completed'] = Variable<bool>(isCompleted);
     return map;
   }
 
@@ -1188,6 +1249,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
       billingPeriodValue: Value(billingPeriodValue),
       billingPeriodUnit: Value(billingPeriodUnit),
       isRecurring: Value(isRecurring),
+      isHidden: Value(isHidden),
+      isCompleted: Value(isCompleted),
     );
   }
 
@@ -1209,6 +1272,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
       billingPeriodValue: serializer.fromJson<int>(json['billingPeriodValue']),
       billingPeriodUnit: serializer.fromJson<String>(json['billingPeriodUnit']),
       isRecurring: serializer.fromJson<bool>(json['isRecurring']),
+      isHidden: serializer.fromJson<bool>(json['isHidden']),
+      isCompleted: serializer.fromJson<bool>(json['isCompleted']),
     );
   }
   @override
@@ -1227,6 +1292,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
       'billingPeriodValue': serializer.toJson<int>(billingPeriodValue),
       'billingPeriodUnit': serializer.toJson<String>(billingPeriodUnit),
       'isRecurring': serializer.toJson<bool>(isRecurring),
+      'isHidden': serializer.toJson<bool>(isHidden),
+      'isCompleted': serializer.toJson<bool>(isCompleted),
     };
   }
 
@@ -1243,6 +1310,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     int? billingPeriodValue,
     String? billingPeriodUnit,
     bool? isRecurring,
+    bool? isHidden,
+    bool? isCompleted,
   }) => Pocket(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -1256,6 +1325,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     billingPeriodValue: billingPeriodValue ?? this.billingPeriodValue,
     billingPeriodUnit: billingPeriodUnit ?? this.billingPeriodUnit,
     isRecurring: isRecurring ?? this.isRecurring,
+    isHidden: isHidden ?? this.isHidden,
+    isCompleted: isCompleted ?? this.isCompleted,
   );
   Pocket copyWithCompanion(PocketsCompanion data) {
     return Pocket(
@@ -1287,6 +1358,10 @@ class Pocket extends DataClass implements Insertable<Pocket> {
       isRecurring: data.isRecurring.present
           ? data.isRecurring.value
           : this.isRecurring,
+      isHidden: data.isHidden.present ? data.isHidden.value : this.isHidden,
+      isCompleted: data.isCompleted.present
+          ? data.isCompleted.value
+          : this.isCompleted,
     );
   }
 
@@ -1304,7 +1379,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
           ..write('isActive: $isActive, ')
           ..write('billingPeriodValue: $billingPeriodValue, ')
           ..write('billingPeriodUnit: $billingPeriodUnit, ')
-          ..write('isRecurring: $isRecurring')
+          ..write('isRecurring: $isRecurring, ')
+          ..write('isHidden: $isHidden, ')
+          ..write('isCompleted: $isCompleted')
           ..write(')'))
         .toString();
   }
@@ -1323,6 +1400,8 @@ class Pocket extends DataClass implements Insertable<Pocket> {
     billingPeriodValue,
     billingPeriodUnit,
     isRecurring,
+    isHidden,
+    isCompleted,
   );
   @override
   bool operator ==(Object other) =>
@@ -1339,7 +1418,9 @@ class Pocket extends DataClass implements Insertable<Pocket> {
           other.isActive == this.isActive &&
           other.billingPeriodValue == this.billingPeriodValue &&
           other.billingPeriodUnit == this.billingPeriodUnit &&
-          other.isRecurring == this.isRecurring);
+          other.isRecurring == this.isRecurring &&
+          other.isHidden == this.isHidden &&
+          other.isCompleted == this.isCompleted);
 }
 
 class PocketsCompanion extends UpdateCompanion<Pocket> {
@@ -1355,6 +1436,8 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
   final Value<int> billingPeriodValue;
   final Value<String> billingPeriodUnit;
   final Value<bool> isRecurring;
+  final Value<bool> isHidden;
+  final Value<bool> isCompleted;
   final Value<int> rowid;
   const PocketsCompanion({
     this.id = const Value.absent(),
@@ -1369,6 +1452,8 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     this.billingPeriodValue = const Value.absent(),
     this.billingPeriodUnit = const Value.absent(),
     this.isRecurring = const Value.absent(),
+    this.isHidden = const Value.absent(),
+    this.isCompleted = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PocketsCompanion.insert({
@@ -1384,6 +1469,8 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     this.billingPeriodValue = const Value.absent(),
     this.billingPeriodUnit = const Value.absent(),
     this.isRecurring = const Value.absent(),
+    this.isHidden = const Value.absent(),
+    this.isCompleted = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -1402,6 +1489,8 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     Expression<int>? billingPeriodValue,
     Expression<String>? billingPeriodUnit,
     Expression<bool>? isRecurring,
+    Expression<bool>? isHidden,
+    Expression<bool>? isCompleted,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1418,6 +1507,8 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
         'billing_period_value': billingPeriodValue,
       if (billingPeriodUnit != null) 'billing_period_unit': billingPeriodUnit,
       if (isRecurring != null) 'is_recurring': isRecurring,
+      if (isHidden != null) 'is_hidden': isHidden,
+      if (isCompleted != null) 'is_completed': isCompleted,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1435,6 +1526,8 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     Value<int>? billingPeriodValue,
     Value<String>? billingPeriodUnit,
     Value<bool>? isRecurring,
+    Value<bool>? isHidden,
+    Value<bool>? isCompleted,
     Value<int>? rowid,
   }) {
     return PocketsCompanion(
@@ -1450,6 +1543,8 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
       billingPeriodValue: billingPeriodValue ?? this.billingPeriodValue,
       billingPeriodUnit: billingPeriodUnit ?? this.billingPeriodUnit,
       isRecurring: isRecurring ?? this.isRecurring,
+      isHidden: isHidden ?? this.isHidden,
+      isCompleted: isCompleted ?? this.isCompleted,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1493,6 +1588,12 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
     if (isRecurring.present) {
       map['is_recurring'] = Variable<bool>(isRecurring.value);
     }
+    if (isHidden.present) {
+      map['is_hidden'] = Variable<bool>(isHidden.value);
+    }
+    if (isCompleted.present) {
+      map['is_completed'] = Variable<bool>(isCompleted.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1514,6 +1615,8 @@ class PocketsCompanion extends UpdateCompanion<Pocket> {
           ..write('billingPeriodValue: $billingPeriodValue, ')
           ..write('billingPeriodUnit: $billingPeriodUnit, ')
           ..write('isRecurring: $isRecurring, ')
+          ..write('isHidden: $isHidden, ')
+          ..write('isCompleted: $isCompleted, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3465,6 +3568,8 @@ typedef $$PocketsTableCreateCompanionBuilder = PocketsCompanion Function({
   Value<int> billingPeriodValue,
   Value<String> billingPeriodUnit,
   Value<bool> isRecurring,
+  Value<bool> isHidden,
+  Value<bool> isCompleted,
   Value<int> rowid,
 });
 typedef $$PocketsTableUpdateCompanionBuilder = PocketsCompanion Function({
@@ -3480,6 +3585,8 @@ typedef $$PocketsTableUpdateCompanionBuilder = PocketsCompanion Function({
   Value<int> billingPeriodValue,
   Value<String> billingPeriodUnit,
   Value<bool> isRecurring,
+  Value<bool> isHidden,
+  Value<bool> isCompleted,
   Value<int> rowid,
 });
 
@@ -3597,6 +3704,16 @@ class $$PocketsTableFilterComposer
 
   ColumnFilters<bool> get isRecurring => $composableBuilder(
     column: $table.isRecurring,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isHidden => $composableBuilder(
+    column: $table.isHidden,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3720,6 +3837,16 @@ class $$PocketsTableOrderingComposer
     column: $table.isRecurring,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get isHidden => $composableBuilder(
+    column: $table.isHidden,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PocketsTableAnnotationComposer
@@ -3780,6 +3907,14 @@ class $$PocketsTableAnnotationComposer
 
   GeneratedColumn<bool> get isRecurring => $composableBuilder(
     column: $table.isRecurring,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isHidden =>
+      $composableBuilder(column: $table.isHidden, builder: (column) => column);
+
+  GeneratedColumn<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
     builder: (column) => column,
   );
 
@@ -3878,6 +4013,8 @@ class $$PocketsTableTableManager
                 Value<int> billingPeriodValue = const Value.absent(),
                 Value<String> billingPeriodUnit = const Value.absent(),
                 Value<bool> isRecurring = const Value.absent(),
+                Value<bool> isHidden = const Value.absent(),
+                Value<bool> isCompleted = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PocketsCompanion(
                 id: id,
@@ -3892,6 +4029,8 @@ class $$PocketsTableTableManager
                 billingPeriodValue: billingPeriodValue,
                 billingPeriodUnit: billingPeriodUnit,
                 isRecurring: isRecurring,
+                isHidden: isHidden,
+                isCompleted: isCompleted,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3908,6 +4047,8 @@ class $$PocketsTableTableManager
                 Value<int> billingPeriodValue = const Value.absent(),
                 Value<String> billingPeriodUnit = const Value.absent(),
                 Value<bool> isRecurring = const Value.absent(),
+                Value<bool> isHidden = const Value.absent(),
+                Value<bool> isCompleted = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PocketsCompanion.insert(
                 id: id,
@@ -3922,6 +4063,8 @@ class $$PocketsTableTableManager
                 billingPeriodValue: billingPeriodValue,
                 billingPeriodUnit: billingPeriodUnit,
                 isRecurring: isRecurring,
+                isHidden: isHidden,
+                isCompleted: isCompleted,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

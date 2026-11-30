@@ -124,6 +124,8 @@ void main() {
         billingPeriodValue: 6,
         billingPeriodUnit: PocketModel.periodUnitMonth,
         isRecurring: false,
+        isHidden: true,
+        isCompleted: false,
       ),
       const PocketModel(
         id: 'p_cap',
@@ -180,6 +182,8 @@ void main() {
         billingPeriodValue: 1,
         billingPeriodUnit: PocketModel.periodUnitMonth,
         isRecurring: false,
+        isHidden: false,
+        isCompleted: true,
       ),
     ];
 
@@ -806,6 +810,77 @@ void main() {
         expect(defaults.length, equals(1));
         expect(defaults.first.type, equals('LIQUID'));
         expect(defaults.first.id, equals('acc_jago'));
+      },
+    );
+
+    test(
+      'preserves v5 is_hidden & is_completed on round-trip, falls back to false on v4 backups, and enforces strict bool',
+      () async {
+        // 1. Round-trip v5: p_sinking (isHidden=true, isCompleted=false) & p_done (isActive=false, isCompleted=true)
+        final exportedJson = await service.exportToJson(exportedAtMs: fixedNow);
+        final decoded = jsonDecode(exportedJson) as Map<String, dynamic>;
+        expect(decoded['schemaVersion'], equals(5));
+
+        final targetDb = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(() async => targetDb.close());
+        final targetService = BackupService(db: targetDb, clock: () => fixedNow);
+        await targetService.restoreFromJson(exportedJson);
+
+        final restoredPockets =
+            (await targetDb.select(targetDb.pockets).get())
+                .map((r) => r.toModel())
+                .toList();
+        final restoredHidden =
+            restoredPockets.firstWhere((p) => p.id == 'p_sinking');
+        expect(restoredHidden.isActive, isTrue);
+        expect(restoredHidden.isHidden, isTrue);
+        expect(restoredHidden.isCompleted, isFalse);
+
+        final restoredDone = restoredPockets.firstWhere((p) => p.id == 'p_done');
+        expect(restoredDone.isActive, isFalse);
+        expect(restoredDone.isHidden, isFalse);
+        expect(restoredDone.isCompleted, isTrue);
+
+        // 2. Backward compatibility v4 backup (tanpa kolom is_hidden & is_completed)
+        final v4Map = jsonDecode(exportedJson) as Map<String, dynamic>;
+        v4Map['schemaVersion'] = 4;
+        for (final pocket in (v4Map['data']['pockets'] as List)) {
+          final map = pocket as Map<String, dynamic>;
+          map.remove('is_hidden');
+          map.remove('is_completed');
+        }
+        final v4Validation = service.validateBackupJson(jsonEncode(v4Map));
+        expect(v4Validation.isValid, isTrue);
+        expect(
+          v4Validation.payload!.pockets.every((p) => !p.isHidden && !p.isCompleted),
+          isTrue,
+        );
+
+        final v4TargetDb = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(() async => v4TargetDb.close());
+        final v4Service = BackupService(db: v4TargetDb, clock: () => fixedNow);
+        await v4Service.restoreFromJson(jsonEncode(v4Map));
+        final v4Pockets = (await v4TargetDb.select(v4TargetDb.pockets).get())
+            .map((r) => r.toModel())
+            .toList();
+        expect(v4Pockets.every((p) => !p.isHidden && !p.isCompleted), isTrue);
+
+        // 3. Strict bool rejection pada is_hidden & is_completed
+        final badHidden = jsonDecode(exportedJson) as Map<String, dynamic>;
+        (badHidden['data']['pockets'][0] as Map<String, dynamic>)['is_hidden'] =
+            1;
+        expect(
+          service.validateBackupJson(jsonEncode(badHidden)).errorCode,
+          BackupValidationErrorCode.invalidFieldValue,
+        );
+
+        final badCompleted = jsonDecode(exportedJson) as Map<String, dynamic>;
+        (badCompleted['data']['pockets'][0]
+            as Map<String, dynamic>)['is_completed'] = 'true';
+        expect(
+          service.validateBackupJson(jsonEncode(badCompleted)).errorCode,
+          BackupValidationErrorCode.invalidFieldValue,
+        );
       },
     );
   });

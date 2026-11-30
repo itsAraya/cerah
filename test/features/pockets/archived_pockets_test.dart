@@ -139,7 +139,10 @@ void main() {
         expect(find.byKey(const Key('archived_pocket_card_p_beli_helm')), findsOneWidget);
         expect(find.text('Servis Laptop'), findsOneWidget);
         expect(find.text('Beli Helm'), findsOneWidget);
-        expect(find.text('Selesai / Nonaktif'), findsOneWidget);
+        expect(find.byKey(const Key('archived_status_paused_p_servis_laptop')), findsOneWidget);
+        expect(find.byKey(const Key('archived_status_completed_p_beli_helm')), findsOneWidget);
+        expect(find.text('Dijeda'), findsOneWidget);
+        expect(find.text('Selesai / Lunas'), findsOneWidget);
 
         // 1. Aktifkan kembali Servis Laptop (allocated 150.000 > saldo 50.000 -> dialog konfirmasi & peringatan defisit)
         await tester.tap(find.byKey(const Key('btn_restore_pocket_p_servis_laptop')));

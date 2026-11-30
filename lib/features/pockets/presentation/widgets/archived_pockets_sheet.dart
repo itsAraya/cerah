@@ -408,6 +408,50 @@ class _ArchivedPocketsSheetState extends ConsumerState<ArchivedPocketsSheet> {
                       runSpacing: 4,
                       children: [
                         Container(
+                          key: Key(
+                            pocket.isCompleted
+                                ? 'archived_status_completed_${pocket.id}'
+                                : 'archived_status_paused_${pocket.id}',
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pocket.isCompleted
+                                ? palette.positiveBackground
+                                : palette.warningBackground,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                pocket.isCompleted
+                                    ? Icons.check_circle_outline_rounded
+                                    : Icons.pause_circle_outline_rounded,
+                                size: 11,
+                                color: pocket.isCompleted
+                                    ? palette.positiveIndicator
+                                    : palette.warningText,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                pocket.isCompleted
+                                    ? strings.archivedStatusCompletedBadge
+                                    : strings.archivedStatusPausedBadge,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: pocket.isCompleted
+                                      ? palette.positiveIndicator
+                                      : palette.warningText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
                             vertical: 2,
@@ -476,7 +520,7 @@ class _ArchivedPocketsSheetState extends ConsumerState<ArchivedPocketsSheet> {
                                 pocket.allocatedAmount,
                               ),
                             )
-                          : strings.archivedPocketDoneStatus,
+                          : strings.archivedPocketZeroLockedLabel,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,

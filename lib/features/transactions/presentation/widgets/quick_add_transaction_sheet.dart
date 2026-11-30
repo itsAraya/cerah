@@ -14,6 +14,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/transaction_time_formatter.dart';
 import '../../../../core/widgets/cerah_snackbar.dart';
+import '../../../pockets/presentation/widgets/close_pocket_dialog.dart';
 
 Future<void> showQuickAddTransactionSheet(
   BuildContext context, {
@@ -715,6 +716,16 @@ class _QuickAddTransactionSheetState
 
     try {
       final repo = ref.read(financeRepositoryProvider);
+      PocketModel? pocketBeforeTx;
+      if (!_isEditing && effectivePocketId != null) {
+        for (final p in pockets) {
+          if (p.id == effectivePocketId) {
+            pocketBeforeTx = p;
+            break;
+          }
+        }
+      }
+
       if (_isEditing) {
         await repo.updateTransaction(
           tx,
@@ -728,18 +739,59 @@ class _QuickAddTransactionSheetState
       }
 
       if (!mounted) return;
+
+      // Auto-prompt ramah opsional bila pembayaran melunasi hutang DEBT_PAYABLE
+      // (targetAmount == 0 && allocatedAmount == 0) atau piutang DEBT_RECEIVABLE
+      // (allocatedAmount == 0) dari saldo sebelumnya > 0.
+      var closedSettledPocketName = '';
+      if (!_isEditing && pocketBeforeTx != null && pocketBeforeTx.isActive) {
+        final latestPockets = await repo.getPockets();
+        final updatedPocket = latestPockets
+            .where((p) => p.id == pocketBeforeTx!.id)
+            .firstOrNull;
+        if (updatedPocket != null && updatedPocket.isActive) {
+          final debtJustSettled =
+              updatedPocket.behaviorType == PocketModel.behaviorDebtPayable &&
+              (pocketBeforeTx.targetAmount > 0 ||
+                  pocketBeforeTx.allocatedAmount > 0) &&
+              updatedPocket.targetAmount == 0 &&
+              updatedPocket.allocatedAmount == 0;
+          final receivableJustSettled =
+              _selectedType == 'INCOME' &&
+              updatedPocket.behaviorType ==
+                  PocketModel.behaviorDebtReceivable &&
+              pocketBeforeTx.allocatedAmount > 0 &&
+              updatedPocket.allocatedAmount == 0;
+
+          if ((debtJustSettled || receivableJustSettled) && mounted) {
+            final shouldClose = await showAutoCloseSettledPocketDialog(
+              context,
+              pocket: updatedPocket,
+              isReceivable: receivableJustSettled,
+            );
+            if (shouldClose && mounted) {
+              await repo.closePocketReleaseFunds(updatedPocket.id);
+              closedSettledPocketName = updatedPocket.name;
+            }
+          }
+        }
+      }
+
+      if (!mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
       showCerahSnackBar(
         context,
         messenger: messenger,
-        message: _isEditing
-            ? strings.transactionUpdatedSnackbar(
-                CurrencyFormatter.formatRupiah(amount),
-              )
-            : strings.transactionSavedSnackbar(
-                CurrencyFormatter.formatRupiah(amount),
-              ),
+        message: closedSettledPocketName.isNotEmpty
+            ? strings.pocketClosedReleaseSnackbar(closedSettledPocketName)
+            : (_isEditing
+                ? strings.transactionUpdatedSnackbar(
+                    CurrencyFormatter.formatRupiah(amount),
+                  )
+                : strings.transactionSavedSnackbar(
+                    CurrencyFormatter.formatRupiah(amount),
+                  )),
       );
     } catch (e) {
       if (!mounted) return;

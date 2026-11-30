@@ -15,6 +15,7 @@ import '../../../../core/widgets/cerah_snackbar.dart';
 import '../../../qris/presentation/my_qris_sheet.dart';
 import '../split_bill_screen.dart';
 import '../utils/pocket_ui_helpers.dart';
+import 'close_pocket_dialog.dart';
 import 'pocket_form_bottom_sheet.dart';
 
 Future<void> showReceivableDetailSheet(
@@ -102,6 +103,7 @@ class ReceivableDetailSheet extends ConsumerWidget {
   Future<void> _openSettleDialog(
     BuildContext context,
     WidgetRef ref, {
+    required PocketModel currentPocket,
     required ReceivableParticipantModel participant,
     required bool isPartialMode,
     required List<AccountModel> liquidAccounts,
@@ -122,15 +124,14 @@ class ReceivableDetailSheet extends ConsumerWidget {
 
     if (confirmed == null || !context.mounted) return;
 
+    final repo = ref.read(financeRepositoryProvider);
     final now = ref.read(transactionClockProvider)();
-    final paid = await ref
-        .read(financeRepositoryProvider)
-        .settleReceivableParticipant(
-          participantId: participant.id,
-          paymentAmount: confirmed.amount,
-          destinationAccountId: confirmed.accountId,
-          timestamp: now,
-        );
+    final paid = await repo.settleReceivableParticipant(
+      participantId: participant.id,
+      paymentAmount: confirmed.amount,
+      destinationAccountId: confirmed.accountId,
+      timestamp: now,
+    );
 
     if (!context.mounted) return;
     showCerahSnackBar(
@@ -139,6 +140,64 @@ class ReceivableDetailSheet extends ConsumerWidget {
         participant.name,
         CurrencyFormatter.formatRupiah(paid),
       ),
+    );
+
+    // Auto-prompt ramah opsional bila seluruh peserta Split Bill kini sudah lunas
+    if (currentPocket.isActive) {
+      final updatedParticipants =
+          await repo.getReceivableParticipants(currentPocket.id);
+      final updatedFriends = updatedParticipants.where((p) => !p.isMe).toList();
+      final allSettled = updatedFriends.isNotEmpty &&
+          updatedFriends.every((p) => p.isSettled);
+      if (allSettled && context.mounted) {
+        final shouldClose = await showAutoCloseSettledPocketDialog(
+          context,
+          pocket: currentPocket,
+          isReceivable: true,
+        );
+        if (shouldClose && context.mounted) {
+          await repo.closePocketReleaseFunds(currentPocket.id);
+          if (!context.mounted) return;
+          final messenger = ScaffoldMessenger.maybeOf(context);
+          Navigator.of(context).pop();
+          showCerahSnackBar(
+            context,
+            messenger: messenger,
+            message: strings.pocketClosedReleaseSnackbar(currentPocket.name),
+            tone: CerahSnackBarTone.success,
+            icon: Icons.check_circle_outline_rounded,
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _handleCloseReceivablePocket(
+    BuildContext context,
+    WidgetRef ref, {
+    required PocketModel currentPocket,
+    required List<AccountModel> liquidAccounts,
+  }) async {
+    final strings = AppStrings.of(context);
+    final choice = await showClosePocketDialog(
+      context,
+      pocket: currentPocket,
+      liquidAccounts: liquidAccounts,
+    );
+    if (choice == null || !context.mounted) return;
+
+    await ref
+        .read(financeRepositoryProvider)
+        .closePocketReleaseFunds(currentPocket.id);
+    if (!context.mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    Navigator.of(context).pop();
+    showCerahSnackBar(
+      context,
+      messenger: messenger,
+      message: strings.pocketClosedReleaseSnackbar(currentPocket.name),
+      tone: CerahSnackBarTone.success,
+      icon: Icons.check_circle_outline_rounded,
     );
   }
 
@@ -424,6 +483,30 @@ class ReceivableDetailSheet extends ConsumerWidget {
                             );
                           },
                         ),
+                        if (currentPocket.isActive)
+                          ActionChip(
+                            key: const Key('btn_close_receivable_pocket'),
+                            side: BorderSide.none,
+                            backgroundColor: palette.positiveBackground,
+                            avatar: Icon(
+                              Icons.check_circle_outline_rounded,
+                              size: 16,
+                              color: palette.positiveIndicator,
+                            ),
+                            label: Text(
+                              strings.closePocketButton,
+                              style: TextStyle(
+                                color: palette.positiveIndicator,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            onPressed: () => _handleCloseReceivablePocket(
+                              context,
+                              ref,
+                              currentPocket: currentPocket,
+                              liquidAccounts: liquidAccounts,
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -449,6 +532,7 @@ class ReceivableDetailSheet extends ConsumerWidget {
                             : () => _openSettleDialog(
                                   context,
                                   ref,
+                                  currentPocket: currentPocket,
                                   participant: p,
                                   isPartialMode: false,
                                   liquidAccounts: liquidAccounts,
@@ -458,6 +542,7 @@ class ReceivableDetailSheet extends ConsumerWidget {
                             : () => _openSettleDialog(
                                   context,
                                   ref,
+                                  currentPocket: currentPocket,
                                   participant: p,
                                   isPartialMode: true,
                                   liquidAccounts: liquidAccounts,

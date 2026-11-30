@@ -13,6 +13,7 @@ import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/cerah_snackbar.dart';
 import '../split_bill_screen.dart';
 import '../utils/pocket_ui_helpers.dart';
+import 'close_pocket_dialog.dart';
 
 Future<void> showPocketFormBottomSheet(
   BuildContext context, {
@@ -58,6 +59,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
   late String _allocationRule;
   late String _billingPeriodUnit;
   late bool _isRecurring;
+  late bool _isHidden;
 
   String? _errorMessage;
   bool _isSubmitting = false;
@@ -95,6 +97,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
     _allocationRule = p?.allocationRule ?? 'AUTO_BY_CYCLE';
     _billingPeriodUnit = p?.billingPeriodUnit ?? PocketModel.periodUnitMonth;
     _isRecurring = p?.isRecurring ?? true;
+    _isHidden = p?.isHidden ?? false;
 
     _targetController.addListener(_onAllocatedChanged);
     _allocatedController.addListener(_onAllocatedChanged);
@@ -217,6 +220,8 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
           billingPeriodValue: billingPeriodVal,
           billingPeriodUnit: billingPeriodUnit,
           isRecurring: isRecurring,
+          isHidden: _isHidden,
+          isCompleted: false,
         );
         await repo.updatePocket(updated);
       } else {
@@ -233,6 +238,8 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
           billingPeriodValue: billingPeriodVal,
           billingPeriodUnit: billingPeriodUnit,
           isRecurring: isRecurring,
+          isHidden: _isHidden,
+          isCompleted: false,
         );
         await repo.createPocket(created);
       }
@@ -342,60 +349,63 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
     }
   }
 
-  Future<void> _handleMarkDone() async {
+  Future<void> _handleClosePocket() async {
     final pocket = widget.pocket;
     if (pocket == null) return;
     final strings = AppStrings.of(context);
-    final palette = AppPalette.of(context);
+    final accounts = ref.read(accountsStreamProvider).valueOrNull ?? const [];
+    final liquidAccounts = accounts.where((a) => a.type == 'LIQUID').toList();
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(strings.markPocketDoneDialogTitle),
-        content: Text(
-          strings.markPocketDoneDialogBody(
-            pocket.name,
-            pocket.allocatedAmount,
-            CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(strings.cancelButton),
-          ),
-          FilledButton(
-            key: const Key('btn_confirm_mark_pocket_done'),
-            style: FilledButton.styleFrom(
-              backgroundColor: palette.positiveIndicator,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(strings.markPocketDoneButton),
-          ),
-        ],
-      ),
+    final choice = await showClosePocketDialog(
+      context,
+      pocket: pocket,
+      liquidAccounts: liquidAccounts,
     );
 
-    if (confirmed != true || !mounted) return;
+    if (choice == null || !mounted) return;
 
     setState(() => _isSubmitting = true);
     try {
-      await ref.read(financeRepositoryProvider).markPocketDone(pocket.id);
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      Navigator.of(context).pop();
-      showCerahSnackBar(
-        context,
-        messenger: messenger,
-        message: strings.pocketMarkedDoneSnackbar(pocket.name),
-        tone: CerahSnackBarTone.success,
-        icon: Icons.check_circle_outline_rounded,
-      );
+      final repo = ref.read(financeRepositoryProvider);
+      if (choice.action == ClosePocketAction.recordFinalExpense &&
+          choice.accountId != null) {
+        final now = ref.read(transactionClockProvider)();
+        await repo.closePocketWithFinalExpense(
+          pocketId: pocket.id,
+          accountId: choice.accountId!,
+          timestamp: now,
+          note: choice.note,
+        );
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        Navigator.of(context).pop();
+        showCerahSnackBar(
+          context,
+          messenger: messenger,
+          message: strings.pocketClosedWithExpenseSnackbar(
+            pocket.name,
+            CurrencyFormatter.formatRupiah(pocket.allocatedAmount),
+          ),
+          tone: CerahSnackBarTone.success,
+          icon: Icons.check_circle_outline_rounded,
+        );
+      } else {
+        await repo.closePocketReleaseFunds(pocket.id);
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        Navigator.of(context).pop();
+        showCerahSnackBar(
+          context,
+          messenger: messenger,
+          message: strings.pocketClosedReleaseSnackbar(pocket.name),
+          tone: CerahSnackBarTone.success,
+          icon: Icons.check_circle_outline_rounded,
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'Gagal menandai pocket selesai: $e';
+        _errorMessage = 'Gagal menutup pocket: $e';
         _isSubmitting = false;
       });
     }
@@ -1123,6 +1133,53 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               ],
             ],
 
+            const SizedBox(height: 16),
+
+            // Toggle Privasi: Sembunyikan dari Beranda (isHidden)
+            Material(
+              color: palette.backgroundCanvas,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: palette.surfaceBorder),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SwitchListTile(
+                key: const Key('switch_hide_pocket'),
+                value: _isHidden,
+                onChanged: _isSubmitting
+                    ? null
+                    : (val) => setState(() => _isHidden = val),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                secondary: Icon(
+                  _isHidden
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_outlined,
+                  size: 20,
+                  color: _isHidden
+                      ? palette.primaryAction
+                      : palette.textSecondary,
+                ),
+                title: Text(
+                  strings.hideFromHomeTitle,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  strings.hideFromHomeSubtitle,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+
             if (_errorMessage != null) ...[
               const SizedBox(height: 12),
               Text(
@@ -1154,64 +1211,66 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
             // Secondary Actions (Edit Mode Only)
             if (_isEditMode) ...[
-              if (!isDebtReceivable) ...[
+              if (!isDebtReceivable && _isRecurring) ...[
                 const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
-                  child: !_isRecurring
-                      ? FilledButton.tonalIcon(
-                          key: const Key('btn_mark_pocket_done'),
-                          onPressed: _isSubmitting ? null : _handleMarkDone,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: palette.positiveBackground,
-                            foregroundColor: palette.positiveIndicator,
-                          ),
-                          icon: const Icon(
-                            Icons.check_circle_outline_rounded,
-                            size: 18,
-                          ),
-                          label: Text(strings.markPocketDoneButton),
-                        )
-                      : FilledButton.tonalIcon(
-                          key: const Key('btn_reset_pocket_period'),
-                          onPressed: _isSubmitting ? null : _handleResetPeriod,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: palette.softContainer,
-                            foregroundColor: palette.softContainerText,
-                          ),
-                          icon: const Icon(
-                            Icons.restart_alt_rounded,
-                            size: 18,
-                          ),
-                          label: Text(strings.resetPocketPeriodButton),
-                        ),
+                  child: FilledButton.tonalIcon(
+                    key: const Key('btn_reset_pocket_period'),
+                    onPressed: _isSubmitting ? null : _handleResetPeriod,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: palette.softContainer,
+                      foregroundColor: palette.softContainerText,
+                    ),
+                    icon: const Icon(
+                      Icons.restart_alt_rounded,
+                      size: 18,
+                    ),
+                    label: Text(strings.resetPocketPeriodButton),
+                  ),
                 ),
               ],
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('btn_deactivate_pocket'),
-                      onPressed: _isSubmitting ? null : _handleDeactivate,
-                      icon: const Icon(Icons.visibility_off_outlined, size: 18),
-                      label: Text(strings.deactivateButton),
-                    ),
+              // Tersedia untuk SELURUH tipe pocket (tabungan, hutang, piutang, tagihan, cicilan, batas jajan)
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  key: const Key('btn_mark_pocket_done'),
+                  onPressed: _isSubmitting ? null : _handleClosePocket,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: palette.positiveBackground,
+                    foregroundColor: palette.positiveIndicator,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('btn_delete_pocket'),
-                      onPressed: _isSubmitting ? null : _handleDelete,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: palette.deficitAlert,
-                        side: BorderSide(color: palette.deficitBorder),
-                      ),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      label: Text(strings.deleteButton),
-                    ),
+                  icon: const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 18,
                   ),
-                ],
+                  label: Text(strings.closePocketButton),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('btn_deactivate_pocket'),
+                  onPressed: _isSubmitting ? null : _handleDeactivate,
+                  icon: const Icon(Icons.pause_circle_outline_rounded, size: 18),
+                  label: Text(strings.pausePocketButton),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('btn_delete_pocket'),
+                  onPressed: _isSubmitting ? null : _handleDelete,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.deficitAlert,
+                    side: BorderSide(color: palette.deficitBorder),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: Text(strings.deletePermanentlyButton),
+                ),
               ),
             ],
           ],

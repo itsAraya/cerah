@@ -47,6 +47,8 @@ extension PocketMapper on Pocket {
       billingPeriodValue: billingPeriodValue,
       billingPeriodUnit: billingPeriodUnit,
       isRecurring: isRecurring,
+      isHidden: isHidden,
+      isCompleted: isCompleted,
     );
   }
 }
@@ -66,6 +68,8 @@ extension PocketModelMapper on PocketModel {
       billingPeriodValue: Value(billingPeriodValue),
       billingPeriodUnit: Value(billingPeriodUnit),
       isRecurring: Value(isRecurring),
+      isHidden: Value(isHidden),
+      isCompleted: Value(isCompleted),
     );
   }
 }

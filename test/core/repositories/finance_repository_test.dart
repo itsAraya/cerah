@@ -1477,4 +1477,285 @@ void main() {
       },
     );
   });
+
+  group('FinanceRepository Pocket Privacy & Lifecycle (Tiket 6.1)', () {
+    setUp(() async {
+      await repository.initialize(currentTimestamp: 1700000000000);
+    });
+
+    test(
+      'Hidden active pocket tetap mengunci Main_Safe_To_Spend, dihitung di total terkunci, dan tetap menerima potongan siklus otomatis',
+      () async {
+        await repository.createPocket(
+          const PocketModel(
+            id: 'p_hidden_oblig',
+            name: 'Dana Rahasia',
+            icon: 'savings',
+            behaviorType: PocketModel.behaviorFixedCommitment,
+            targetAmount: 400000,
+            allocatedAmount: 100000,
+            allocationRule: 'AUTO_BY_CYCLE',
+            isActive: true,
+            isHidden: true,
+          ),
+        );
+        await repository.createPocket(
+          const PocketModel(
+            id: 'p_hidden_receivable',
+            name: 'Piutang Rahasia',
+            icon: 'handshake',
+            behaviorType: PocketModel.behaviorDebtReceivable,
+            allocatedAmount: 75000,
+            isActive: true,
+            isHidden: true,
+          ),
+        );
+
+        // Saldo awal Bank Jago 1.000.000 via rekonsiliasi
+        await repository.reconcileAccountBalance(
+          accountId: 'account_bank_jago',
+          actualBalance: 1000000,
+          recordAdjustmentTransaction: false,
+          timestamp: 1700000100000,
+        );
+
+        var accounts = await repository.getAccounts();
+        var pockets = await repository.getPockets();
+
+        // 1. Sebelum pemasukan utama: locked = 100.000 -> Safe-to-Spend = 900.000, receivables = 75.000
+        expect(engine.calculateTotalLockedPockets(pockets), equals(100000));
+        expect(
+          engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+          equals(900000),
+        );
+        expect(engine.calculateTotalReceivables(pockets), equals(75000));
+
+        // 2. Simulasi potongan siklus juga menyertakan pocket aktif tersembunyi
+        final sims = engine.simulateObligationCuts(
+          pockets: pockets,
+          cycleDurationDays: 14,
+        );
+        expect(sims.any((s) => s.pocket.id == 'p_hidden_oblig' && s.actualNextCut == 200000), isTrue);
+
+        // 3. Pemasukan utama Rp 1.000.000 (siklus 14 hari -> 50% dari 400.000 = +200.000)
+        await repository.recordTransaction(
+          const TransactionModel(
+            id: 'tx_primary_hidden_test',
+            type: 'INCOME',
+            amount: 1000000,
+            accountId: 'account_bank_jago',
+            categoryId: 'cat_gaji',
+            isPrimaryIncome: true,
+            timestamp: 1700000200000,
+          ),
+        );
+
+        accounts = await repository.getAccounts();
+        pockets = await repository.getPockets();
+        final updatedHidden =
+            pockets.firstWhere((p) => p.id == 'p_hidden_oblig');
+        expect(updatedHidden.isActive, isTrue);
+        expect(updatedHidden.isHidden, isTrue);
+        expect(updatedHidden.allocatedAmount, equals(300000));
+        // Saldo Jago 2.000.000 - terkunci 300.000 = 1.700.000
+        expect(
+          engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+          equals(1700000),
+        );
+      },
+    );
+
+    test(
+      'closePocketReleaseFunds, closePocketWithFinalExpense, setPocketActive, dan restorePocket bekerja atomik 100% int murni',
+      () async {
+        await repository.reconcileAccountBalance(
+          accountId: 'account_bank_jago',
+          actualBalance: 2000000,
+          recordAdjustmentTransaction: false,
+          timestamp: 1700000100000,
+        );
+        await repository.reconcileAccountBalance(
+          accountId: 'account_gopay',
+          actualBalance: 500000,
+          recordAdjustmentTransaction: false,
+          timestamp: 1700000100000,
+        );
+
+        await repository.createPocket(
+          const PocketModel(
+            id: 'p_release',
+            name: 'Kirim Kakak',
+            icon: 'family_restroom',
+            behaviorType: PocketModel.behaviorFixedCommitment,
+            targetAmount: 300000,
+            allocatedAmount: 150000,
+            isActive: true,
+            isRecurring: true,
+          ),
+        );
+        await repository.createPocket(
+          const PocketModel(
+            id: 'p_expense_close',
+            name: 'Tabungan HP',
+            icon: 'savings',
+            behaviorType: PocketModel.behaviorSinkingFund,
+            targetAmount: 400000,
+            allocatedAmount: 400000,
+            isActive: true,
+            isRecurring: false,
+          ),
+        );
+        await repository.createPocket(
+          const PocketModel(
+            id: 'p_debt_close',
+            name: 'Hutang Budi',
+            icon: 'handshake',
+            behaviorType: PocketModel.behaviorDebtPayable,
+            targetAmount: 200000,
+            allocatedAmount: 200000,
+            isActive: true,
+          ),
+        );
+        await repository.createPocket(
+          const PocketModel(
+            id: 'p_zero_close',
+            name: 'Batas Jajan',
+            icon: 'wallet',
+            behaviorType: PocketModel.behaviorSpendingCap,
+            targetAmount: 100000,
+            allocatedAmount: 0,
+            isActive: true,
+          ),
+        );
+        await repository.createPocket(
+          const PocketModel(
+            id: 'p_receivable_close',
+            name: 'Piutang Andi',
+            icon: 'handshake',
+            behaviorType: PocketModel.behaviorDebtReceivable,
+            allocatedAmount: 50000,
+            isActive: true,
+          ),
+        );
+
+        // Total Liquid = 2.500.000, Locked = 150.000 + 400.000 + 200.000 = 750.000 -> Safe = 1.750.000
+        expect(
+          engine.calculateMainSafeToSpend(
+            accounts: await repository.getAccounts(),
+            pockets: await repository.getPockets(),
+          ),
+          equals(1750000),
+        );
+
+        // 1. closePocketReleaseFunds pada FIXED_COMMITMENT (recurring) -> lepas 150.000 ke Safe-to-Spend
+        await repository.closePocketReleaseFunds('p_release');
+        var pRelease = (await repository.getPockets())
+            .firstWhere((p) => p.id == 'p_release');
+        expect(pRelease.isActive, isFalse);
+        expect(pRelease.isCompleted, isTrue);
+        expect(pRelease.allocatedAmount, equals(0));
+        expect(
+          engine.calculateMainSafeToSpend(
+            accounts: await repository.getAccounts(),
+            pockets: await repository.getPockets(),
+          ),
+          equals(1900000),
+        );
+
+        // 2. closePocketWithFinalExpense pada SINKING_FUND (400.000 via GoPay)
+        final closingTxId = await repository.closePocketWithFinalExpense(
+          pocketId: 'p_expense_close',
+          accountId: 'account_gopay',
+          timestamp: 1700000300000,
+          note: 'Beli HP Baru',
+        );
+        expect(closingTxId, isNotNull);
+
+        final gopay = (await repository.getAccounts())
+            .firstWhere((a) => a.id == 'account_gopay');
+        expect(gopay.balance, equals(100000)); // 500.000 - 400.000
+        final pExp = (await repository.getPockets())
+            .firstWhere((p) => p.id == 'p_expense_close');
+        expect(pExp.isActive, isFalse);
+        expect(pExp.isCompleted, isTrue);
+        expect(pExp.allocatedAmount, equals(0));
+        final closingTx = (await repository.getTransactions())
+            .firstWhere((t) => t.id == closingTxId);
+        expect(closingTx.type, equals('EXPENSE'));
+        expect(closingTx.amount, equals(400000));
+        expect(closingTx.accountId, equals('account_gopay'));
+        expect(closingTx.pocketId, equals('p_expense_close'));
+        expect(closingTx.merchantOrNote, equals('Beli HP Baru'));
+        // Safe-to-Spend tetap 1.900.000 karena uang keluar dari GoPay 400.000 & cadangan terkunci turun 400.000!
+        expect(
+          engine.calculateMainSafeToSpend(
+            accounts: await repository.getAccounts(),
+            pockets: await repository.getPockets(),
+          ),
+          equals(1900000),
+        );
+
+        // 3. closePocketWithFinalExpense pada DEBT_PAYABLE -> kurangi targetAmount & saldo Bank Jago
+        final debtTxId = await repository.closePocketWithFinalExpense(
+          pocketId: 'p_debt_close',
+          accountId: 'account_bank_jago',
+          timestamp: 1700000400000,
+        );
+        expect(debtTxId, isNotNull);
+        final pDebt = (await repository.getPockets())
+            .firstWhere((p) => p.id == 'p_debt_close');
+        expect(pDebt.isActive, isFalse);
+        expect(pDebt.isCompleted, isTrue);
+        expect(pDebt.allocatedAmount, equals(0));
+        expect(pDebt.targetAmount, equals(0));
+
+        // 4. closePocketWithFinalExpense pada pocket allocatedAmount == 0 -> tutup tanpa transaksi Rp 0
+        final zeroTxId = await repository.closePocketWithFinalExpense(
+          pocketId: 'p_zero_close',
+          accountId: 'account_bank_jago',
+          timestamp: 1700000500000,
+        );
+        expect(zeroTxId, isNull);
+        final pZero = (await repository.getPockets())
+            .firstWhere((p) => p.id == 'p_zero_close');
+        expect(pZero.isActive, isFalse);
+        expect(pZero.isCompleted, isTrue);
+
+        // 5. closePocketWithFinalExpense menolak DEBT_RECEIVABLE & akun LIABILITY
+        await expectLater(
+          () => repository.closePocketWithFinalExpense(
+            pocketId: 'p_receivable_close',
+            accountId: 'account_bank_jago',
+            timestamp: 1700000600000,
+          ),
+          throwsA(isA<ArgumentError>()),
+        );
+        await repository.restorePocket('p_release');
+        await repository.updatePocket(
+          pRelease.copyWith(isActive: true, isCompleted: false, allocatedAmount: 50000),
+        );
+        await expectLater(
+          () => repository.closePocketWithFinalExpense(
+            pocketId: 'p_release',
+            accountId: 'account_shopee_paylater',
+            timestamp: 1700000600000,
+          ),
+          throwsA(isA<ArgumentError>()),
+        );
+
+        // 6. setPocketActive(false) menandai Dijeda (isCompleted=false), restorePocket mereset isCompleted=false & isActive=true
+        await repository.setPocketActive('p_release', false);
+        pRelease = (await repository.getPockets())
+            .firstWhere((p) => p.id == 'p_release');
+        expect(pRelease.isActive, isFalse);
+        expect(pRelease.isCompleted, isFalse);
+
+        await repository.restorePocket('p_expense_close');
+        final restoredExp = (await repository.getPockets())
+            .firstWhere((p) => p.id == 'p_expense_close');
+        expect(restoredExp.isActive, isTrue);
+        expect(restoredExp.isCompleted, isFalse);
+      },
+    );
+  });
 }

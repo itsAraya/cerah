@@ -503,5 +503,133 @@ void main() {
         );
       },
     );
+
+    test(
+      'Safe migration v4 -> v5 preserves existing pockets with default isHidden=false and isCompleted=false',
+      () async {
+        await db.close();
+        final migratedV4ToV5Db = AppDatabase.forTesting(
+          NativeDatabase.memory(
+            setup: (rawDb) {
+              rawDb.execute('''
+                CREATE TABLE cycle_settings (
+                  id INTEGER NOT NULL PRIMARY KEY,
+                  cycle_duration_days INTEGER NOT NULL DEFAULT 14,
+                  trigger_mode TEXT NOT NULL DEFAULT 'EVENT_DRIVEN',
+                  fixed_day_of_month INTEGER NULL,
+                  active_cycle_start INTEGER NOT NULL,
+                  active_cycle_end INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE accounts (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  type TEXT NOT NULL,
+                  balance INTEGER NOT NULL DEFAULT 0,
+                  is_default_payment INTEGER NOT NULL DEFAULT 0
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE pockets (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  icon TEXT NOT NULL,
+                  behavior_type TEXT NOT NULL,
+                  target_amount INTEGER NOT NULL DEFAULT 0,
+                  allocated_amount INTEGER NOT NULL DEFAULT 0,
+                  allocation_rule TEXT NOT NULL DEFAULT 'AUTO_BY_CYCLE',
+                  custom_split_value INTEGER NOT NULL DEFAULT 0,
+                  is_active INTEGER NOT NULL DEFAULT 1,
+                  billing_period_value INTEGER NOT NULL DEFAULT 1,
+                  billing_period_unit TEXT NOT NULL DEFAULT 'MONTH',
+                  is_recurring INTEGER NOT NULL DEFAULT 1
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE categories (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  type TEXT NOT NULL,
+                  icon TEXT NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE transactions (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  type TEXT NOT NULL,
+                  amount INTEGER NOT NULL,
+                  account_id TEXT NOT NULL REFERENCES accounts (id),
+                  destination_account_id TEXT NULL REFERENCES accounts (id),
+                  pocket_id TEXT NULL REFERENCES pockets (id),
+                  category_id TEXT NOT NULL REFERENCES categories (id),
+                  merchant_or_note TEXT NULL,
+                  is_primary_income INTEGER NOT NULL DEFAULT 0,
+                  timestamp INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE receivable_participants (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  pocket_id TEXT NOT NULL REFERENCES pockets (id),
+                  name TEXT NOT NULL,
+                  share_amount INTEGER NOT NULL,
+                  paid_amount INTEGER NOT NULL DEFAULT 0,
+                  is_me INTEGER NOT NULL DEFAULT 0,
+                  item_summary TEXT NULL,
+                  created_at INTEGER NOT NULL
+                );
+              ''');
+
+              rawDb.execute('''
+                INSERT INTO pockets (id, name, icon, behavior_type, target_amount, allocated_amount, allocation_rule, custom_split_value, is_active, billing_period_value, billing_period_unit, is_recurring)
+                VALUES ('pocket_v4_aktif', 'Dana Darurat', 'savings', 'SINKING_FUND', 5000000, 1250000, 'AUTO_BY_CYCLE', 0, 1, 1, 'MONTH', 1),
+                       ('pocket_v4_arsip', 'Servis Lama', 'build', 'SINKING_FUND', 300000, 0, 'AUTO_BY_CYCLE', 0, 0, 1, 'MONTH', 0);
+              ''');
+              rawDb.execute('PRAGMA user_version = 4;');
+            },
+          ),
+        );
+
+        addTearDown(() async => migratedV4ToV5Db.close());
+
+        final pockets =
+            await migratedV4ToV5Db.select(migratedV4ToV5Db.pockets).get();
+        expect(pockets.length, equals(2));
+
+        final active = pockets.firstWhere((p) => p.id == 'pocket_v4_aktif');
+        expect(active.name, equals('Dana Darurat'));
+        expect(active.allocatedAmount, equals(1250000));
+        expect(active.isActive, isTrue);
+        expect(active.isHidden, isFalse);
+        expect(active.isCompleted, isFalse);
+
+        final archived = pockets.firstWhere((p) => p.id == 'pocket_v4_arsip');
+        expect(archived.isActive, isFalse);
+        expect(archived.isHidden, isFalse);
+        expect(archived.isCompleted, isFalse);
+
+        // Verifikasi kolom baru v5 dapat ditulis & dibaca dengan akurat
+        await migratedV4ToV5Db.into(migratedV4ToV5Db.pockets).insert(
+              PocketsCompanion.insert(
+                id: 'pocket_v5_hidden',
+                name: 'Tabungan Rahasia',
+                icon: 'savings',
+                behaviorType: 'SINKING_FUND',
+                targetAmount: const Value(2000000),
+                allocatedAmount: const Value(500000),
+                isActive: const Value(true),
+                isHidden: const Value(true),
+                isCompleted: const Value(false),
+              ),
+            );
+
+        final inserted = await (migratedV4ToV5Db.select(migratedV4ToV5Db.pockets)
+              ..where((p) => p.id.equals('pocket_v5_hidden')))
+            .getSingle();
+        expect(inserted.isHidden, isTrue);
+        expect(inserted.isCompleted, isFalse);
+      },
+    );
   });
 }

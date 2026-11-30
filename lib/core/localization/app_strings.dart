@@ -1608,6 +1608,105 @@ class AppStrings {
       ? 'Failed to delete transaction: $error'
       : 'Gagal menghapus transaksi: $error';
   String get archivedPocketSuffix => isEn ? 'Archived' : 'Arsip';
+
+  // ===========================================================================
+  // POCKET PRIVACY & LIFECYCLE (TIKET 6.1)
+  // ===========================================================================
+  String get hideFromHomeTitle =>
+      isEn ? 'Hide from Home' : 'Sembunyikan dari Beranda';
+  String get hideFromHomeSubtitle => isEn
+      ? 'Stays active, keeps locking funds from Safe-to-Spend, and still receives cycle auto-deductions.'
+      : 'Tetap aktif, tetap mengunci kas di Uang Bebas Pakai, dan tetap menerima potongan siklus otomatis.';
+  String hiddenPocketsChipLabel(int count) =>
+      isEn ? 'Hidden ($count)' : 'Tersembunyi ($count)';
+  String get hiddenPocketBadgeTooltip =>
+      isEn ? 'Hidden from Home' : 'Tersembunyi dari Beranda';
+  String allPocketsHiddenTitle(int count) => isEn
+      ? 'All $count Active Pocket${count == 1 ? '' : 's'} Hidden'
+      : 'Semua $count Pocket Aktif Disembunyikan';
+  String get allPocketsHiddenSubtitle => isEn
+      ? 'Locked funds are still active and deducted from Safe-to-Spend. Tap below to peek temporarily.'
+      : 'Dana terkunci tetap aktif dan memotong Uang Bebas Pakai. Ketuk di bawah untuk melihat sementara.';
+  String get peekHiddenPocketsButton =>
+      isEn ? 'Peek Temporarily' : 'Tampilkan Sementara';
+
+  String get closePocketButton =>
+      isEn ? 'End / Close Pocket' : 'Selesai / Tutup Pocket';
+  String get pausePocketButton =>
+      isEn ? 'Pause Temporarily' : 'Nonaktifkan Sementara';
+  String get closePocketDialogTitle =>
+      isEn ? 'End / Close Pocket?' : 'Selesai / Tutup Pocket?';
+  String closePocketZeroBody(String name) => isEn
+      ? 'Pocket "$name" will be marked Completed / Settled and moved to Archived Pockets. Your transaction history remains intact.'
+      : 'Pocket "$name" akan ditandai Selesai / Lunas dan dipindahkan ke Arsip Pocket. Riwayat transaksi tetap tersimpan aman.';
+  String closePocketReceivableBody(
+    String name,
+    int remainingAmount,
+    String formattedRemaining,
+  ) {
+    if (isEn) {
+      if (remainingAmount > 0) {
+        return 'Pocket "$name" will be closed and moved to Archive as Completed. The remaining receivable balance of $formattedRemaining will be cleared to Rp 0.';
+      }
+      return 'Pocket "$name" will be marked Completed / Settled and moved to Archived Pockets.';
+    }
+    if (remainingAmount > 0) {
+      return 'Pocket "$name" akan ditutup dan diarsipkan sebagai Selesai / Lunas. Sisa catatan piutang sebesar $formattedRemaining akan dinolkan.';
+    }
+    return 'Pocket "$name" akan ditandai Selesai / Lunas dan dipindahkan ke Arsip Pocket.';
+  }
+
+  String closePocketSmartSubtitle(String name, String formattedLocked) => isEn
+      ? '"$name" still has $formattedLocked locked. Choose how to handle this balance:'
+      : '"$name" masih memiliki dana terkunci sebesar $formattedLocked. Pilih cara menangani sisa dana:';
+  String get closeOptionReleaseTitle => isEn
+      ? 'Release Funds to Safe-to-Spend & Close'
+      : 'Cairkan Sisa ke Safe-to-Spend & Tutup';
+  String closeOptionReleaseSubtitle(String formattedLocked) => isEn
+      ? 'Returns $formattedLocked back to Safe-to-Spend without recording a new expense.'
+      : 'Mengembalikan $formattedLocked ke Uang Bebas Pakai tanpa mencatat pengeluaran baru.';
+  String get closeOptionExpenseTitle => isEn
+      ? 'Record Closing Expense & Close'
+      : 'Catat Pengeluaran Penutup + Tutup';
+  String closeOptionExpenseSubtitle(String formattedLocked) => isEn
+      ? 'Records a $formattedLocked expense from a liquid account so bank balance & history stay accurate.'
+      : 'Mencatat pengeluaran $formattedLocked dari akun likuid agar saldo bank & riwayat tetap akurat.';
+  String get closeExpenseAccountLabel =>
+      isEn ? 'Deduct From Liquid Account' : 'Potong dari Akun Likuid';
+  String get closeExpenseNoteLabel =>
+      isEn ? 'Closing Note (Optional)' : 'Catatan Penutupan (Opsional)';
+  String get confirmCloseReleaseButton =>
+      isEn ? 'Release & Close' : 'Cairkan & Tutup';
+  String get confirmCloseExpenseButton =>
+      isEn ? 'Record & Close' : 'Catat & Tutup';
+  String get confirmClosePocketButton =>
+      isEn ? 'Close Pocket' : 'Tutup Pocket';
+
+  String pocketClosedReleaseSnackbar(String name) => isEn
+      ? 'Pocket "$name" completed & moved to Archive.'
+      : 'Pocket "$name" selesai & dipindahkan ke Arsip.';
+  String pocketClosedWithExpenseSnackbar(String name, String formattedAmount) =>
+      isEn
+          ? 'Pocket "$name" closed with $formattedAmount expense recorded.'
+          : 'Pocket "$name" ditutup & pengeluaran $formattedAmount tercatat.';
+
+  String get autoCloseDebtSettledTitle =>
+      isEn ? 'Debt Fully Paid!' : 'Hutang Sudah Lunas!';
+  String autoCloseDebtSettledBody(String name) => isEn
+      ? 'Your debt in "$name" has reached Rp 0. Close this pocket and move it to Archive?'
+      : 'Hutang pada "$name" sudah mencapai Rp 0. Tutup pocket ini dan pindahkan ke Arsip?';
+  String get autoCloseReceivableSettledTitle =>
+      isEn ? 'All Settled!' : 'Semua Sudah Lunas!';
+  String autoCloseReceivableSettledBody(String name) => isEn
+      ? 'Everyone in "$name" has settled their share. Close this pocket and move it to Archive?'
+      : 'Seluruh peserta pada "$name" sudah lunas. Tutup pocket ini dan pindahkan ke Arsip?';
+  String get autoCloseLaterButton => isEn ? 'Later' : 'Nanti Saja';
+
+  String get archivedStatusCompletedBadge =>
+      isEn ? 'Completed / Settled' : 'Selesai / Lunas';
+  String get archivedStatusPausedBadge => isEn ? 'Paused' : 'Dijeda';
+  String get archivedPocketZeroLockedLabel =>
+      isEn ? 'Locked funds: Rp 0' : 'Dana terkunci: Rp 0';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

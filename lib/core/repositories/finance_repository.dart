@@ -396,8 +396,10 @@ class FinanceRepository {
           final existingIndex =
               currentPockets.indexWhere((p) => p.id == fallbackId);
           if (existingIndex != -1) {
-            final reactivated =
-                currentPockets[existingIndex].copyWith(isActive: true);
+            final reactivated = currentPockets[existingIndex].copyWith(
+              isActive: true,
+              isCompleted: false,
+            );
             await (db.update(db.pockets)..where((p) => p.id.equals(fallbackId)))
                 .write(reactivated.toCompanion());
             currentPockets = [
@@ -663,22 +665,183 @@ class FinanceRepository {
 
   Future<void> setPocketActive(String pocketId, bool isActive) async {
     await (db.update(db.pockets)..where((p) => p.id.equals(pocketId))).write(
-      PocketsCompanion(isActive: Value(isActive)),
+      PocketsCompanion(
+        isActive: Value(isActive),
+        isCompleted: const Value(false),
+      ),
     );
   }
 
-  /// Menandai pocket sekali pakai (`isRecurring == false`) sebagai Selesai (Done) secara atomik:
-  /// menetapkan `isActive = false` dan `allocatedAmount = 0` agar sisa dana terkunci
-  /// langsung kembali ke `Main_Safe_To_Spend` tanpa meninggalkan saldo terkunci yatim.
-  Future<void> markPocketDone(String pocketId) async {
+  /// Menutup / menyelesaikan pocket secara atomik dengan melepas sisa dana
+  /// terkunci kembali ke `Main_Safe_To_Spend`:
+  /// menetapkan `isActive = false`, `isCompleted = true`, dan `allocatedAmount = 0`.
+  Future<void> closePocketReleaseFunds(String pocketId) async {
     await db.transaction(() async {
+      final existing = await (db.select(db.pockets)
+            ..where((p) => p.id.equals(pocketId)))
+          .getSingleOrNull();
+      if (existing == null) {
+        throw StateError('Pocket $pocketId tidak ditemukan');
+      }
       await (db.update(db.pockets)..where((p) => p.id.equals(pocketId))).write(
         const PocketsCompanion(
           isActive: Value(false),
+          isCompleted: Value(true),
           allocatedAmount: Value(0),
         ),
       );
     });
+  }
+
+  /// Menutup / menyelesaikan pocket secara atomik disertai pencatatan transaksi
+  /// `EXPENSE` penutup sebesar `allocatedAmount` pada akun `LIQUID` terpilih
+  /// (100% `int` murni).
+  ///
+  /// - Ditolak untuk `DEBT_RECEIVABLE` (piutang teman bukan pengeluaran).
+  /// - Jika `allocatedAmount > 0`: mencatat transaksi `EXPENSE` terhubung ke
+  ///   `pocketId`, mengurangi saldo akun `LIQUID`, mengurangi `targetAmount`
+  ///   (khusus `DEBT_PAYABLE`), lalu set `allocatedAmount = 0`, `isActive = false`,
+  ///   dan `isCompleted = true`.
+  /// - Jika `allocatedAmount == 0`: langsung menutup pocket (`isActive = false`,
+  ///   `isCompleted = true`) tanpa membuat transaksi Rp 0.
+  ///
+  /// Mengembalikan `transactionId` jika transaksi penutup dibuat, atau `null`.
+  Future<String?> closePocketWithFinalExpense({
+    required String pocketId,
+    required String accountId,
+    String? categoryId,
+    required int timestamp,
+    String? note,
+  }) async {
+    const uuid = Uuid();
+    return await db.transaction<String?>(() async {
+      final existingRow = await (db.select(db.pockets)
+            ..where((p) => p.id.equals(pocketId)))
+          .getSingleOrNull();
+      if (existingRow == null) {
+        throw StateError('Pocket $pocketId tidak ditemukan');
+      }
+      final pocket = existingRow.toModel();
+      if (pocket.behaviorType == PocketModel.behaviorDebtReceivable) {
+        throw ArgumentError(
+          'Pocket piutang (DEBT_RECEIVABLE) tidak mendukung pengeluaran penutup',
+        );
+      }
+
+      if (pocket.allocatedAmount <= 0) {
+        await (db.update(db.pockets)..where((p) => p.id.equals(pocketId)))
+            .write(
+          const PocketsCompanion(
+            allocatedAmount: Value(0),
+            isActive: Value(false),
+            isCompleted: Value(true),
+          ),
+        );
+        return null;
+      }
+
+      final accountRow = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(accountId)))
+          .getSingleOrNull();
+      if (accountRow == null || accountRow.type != 'LIQUID') {
+        throw ArgumentError(
+          'Akun pengeluaran penutup harus bertipe LIQUID ($accountId)',
+        );
+      }
+      final account = accountRow.toModel();
+
+      final allCategories = (await db.select(db.categories).get())
+          .map((c) => c.toModel())
+          .toList();
+      if (allCategories.isEmpty) {
+        throw StateError(
+          'Tidak ada kategori untuk mencatat transaksi pengeluaran penutup',
+        );
+      }
+      final resolvedCategoryId = _resolveClosingExpenseCategoryId(
+        allCategories,
+        requestedCategoryId: categoryId,
+        behaviorType: pocket.behaviorType,
+      );
+
+      final amount = pocket.allocatedAmount;
+      final trimmedNote = note?.trim() ?? '';
+      final txId = 'tx_${uuid.v4()}';
+      final closingTx = TransactionModel(
+        id: txId,
+        type: 'EXPENSE',
+        amount: amount,
+        accountId: account.id,
+        pocketId: pocket.id,
+        categoryId: resolvedCategoryId,
+        merchantOrNote: trimmedNote.isNotEmpty ? trimmedNote : pocket.name,
+        isPrimaryIncome: false,
+        timestamp: timestamp,
+      );
+
+      // 1. Catat transaksi EXPENSE penutup
+      await db.into(db.transactions).insert(closingTx.toCompanion());
+
+      // 2. Kurangi saldo akun LIQUID
+      await (db.update(db.accounts)..where((a) => a.id.equals(account.id)))
+          .write(
+        AccountsCompanion(
+          balance: Value(account.balance - amount),
+        ),
+      );
+
+      // 3. Set allocatedAmount = 0, isActive = false, isCompleted = true
+      final updatedTarget =
+          pocket.behaviorType == PocketModel.behaviorDebtPayable
+              ? max(0, pocket.targetAmount - amount)
+              : pocket.targetAmount;
+      await (db.update(db.pockets)..where((p) => p.id.equals(pocket.id))).write(
+        PocketsCompanion(
+          allocatedAmount: const Value(0),
+          targetAmount: Value(updatedTarget),
+          isActive: const Value(false),
+          isCompleted: const Value(true),
+        ),
+      );
+
+      return txId;
+    });
+  }
+
+  String _resolveClosingExpenseCategoryId(
+    List<CategoryModel> categories, {
+    required String? requestedCategoryId,
+    required String behaviorType,
+  }) {
+    if (requestedCategoryId != null &&
+        categories.any((c) => c.id == requestedCategoryId)) {
+      return requestedCategoryId;
+    }
+    final preferredIds = switch (behaviorType) {
+      PocketModel.behaviorDebtPayable ||
+      PocketModel.behaviorInstallmentReserve =>
+        const ['cat_cicilan', 'cat_tagihan', 'cat_lainnya'],
+      PocketModel.behaviorFixedCommitment => const [
+          'cat_tagihan',
+          'cat_keluarga',
+          'cat_lainnya',
+        ],
+      PocketModel.behaviorSinkingFund => const [
+          'cat_belanja',
+          'cat_lainnya',
+        ],
+      _ => const ['cat_lainnya', 'cat_belanja'],
+    };
+    return _resolveAdjustmentCategoryId(
+      categories,
+      preferredIds: preferredIds,
+      fallbackType: 'EXPENSE',
+    );
+  }
+
+  /// Alias kompatibilitas mundur untuk [closePocketReleaseFunds].
+  Future<void> markPocketDone(String pocketId) async {
+    await closePocketReleaseFunds(pocketId);
   }
 
   /// Mereset periode pengumpulan pocket wajib berulang (`isRecurring == true`) secara atomik:
@@ -689,13 +852,14 @@ class FinanceRepository {
         const PocketsCompanion(
           allocatedAmount: Value(0),
           isActive: Value(true),
+          isCompleted: Value(false),
         ),
       );
     });
   }
 
-  /// Mengaktifkan kembali pocket dari arsip secara atomik (`isActive = true`)
-  /// tanpa merusak riwayat transaksi maupun peserta piutang terkait.
+  /// Mengaktifkan kembali pocket dari arsip secara atomik (`isActive = true`,
+  /// `isCompleted = false`) tanpa merusak riwayat transaksi maupun peserta piutang terkait.
   Future<void> restorePocket(String pocketId) async {
     await db.transaction(() async {
       final existing = await (db.select(db.pockets)
@@ -705,7 +869,10 @@ class FinanceRepository {
         throw StateError('Pocket $pocketId tidak ditemukan');
       }
       await (db.update(db.pockets)..where((p) => p.id.equals(pocketId))).write(
-        const PocketsCompanion(isActive: Value(true)),
+        const PocketsCompanion(
+          isActive: Value(true),
+          isCompleted: Value(false),
+        ),
       );
     });
   }
@@ -805,6 +972,7 @@ class FinanceRepository {
           targetAmount: 0,
           allocatedAmount: totalReceivableAmount,
           isActive: true,
+          isCompleted: false,
         );
         await (db.update(db.pockets)..where((p) => p.id.equals(pocketId)))
             .write(updatedPocket.toCompanion());

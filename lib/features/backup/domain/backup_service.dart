@@ -156,6 +156,8 @@ class BackupService {
             'billing_period_value': model.billingPeriodValue,
             'billing_period_unit': model.billingPeriodUnit,
             'is_recurring': model.isRecurring,
+            'is_hidden': model.isHidden,
+            'is_completed': model.isCompleted,
           };
         }).toList(),
         'categories': categoryRows.map((row) {
@@ -523,6 +525,20 @@ class BackupService {
           context: ctx,
         );
 
+        // Safe fallback defaults for v5 columns if missing in v1-v4 backups
+        final isHidden = _optionalStrictBoolWithDefault(
+          row,
+          'is_hidden',
+          defaultValue: false,
+          context: ctx,
+        );
+        final isCompleted = _optionalStrictBoolWithDefault(
+          row,
+          'is_completed',
+          defaultValue: false,
+          context: ctx,
+        );
+
         pockets.add(
           PocketModel(
             id: id,
@@ -537,6 +553,8 @@ class BackupService {
             billingPeriodValue: billingPeriodValue,
             billingPeriodUnit: billingPeriodUnit,
             isRecurring: isRecurring,
+            isHidden: isHidden,
+            isCompleted: isCompleted,
           ),
         );
       }

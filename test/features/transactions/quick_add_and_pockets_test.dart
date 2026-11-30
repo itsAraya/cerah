@@ -833,7 +833,7 @@ void main() {
     expect(find.text('Rp 300.000'), findsOneWidget);
 
     // ---------------------------------------------------------
-    // 4. AKSI TANDAI SELESAI / DONE (SEKALI PAKAI)
+    // 4. AKSI SELESAI / TUTUP POCKET (CAIRKAN SISA KE SAFE-TO-SPEND)
     // ---------------------------------------------------------
     await scrollAndTap(
       tester,
@@ -844,13 +844,15 @@ void main() {
       tester,
       find.byKey(const Key('btn_mark_pocket_done')),
     );
-    expect(find.text('Tandai Pocket Selesai (Done)?'), findsOneWidget);
+    expect(find.text('Selesai / Tutup Pocket?'), findsOneWidget);
     expect(
-      find.textContaining('Sisa dana terkunci sebesar Rp 65.000 akan dilepas'),
-      findsOneWidget,
+      find.textContaining('Rp 65.000'),
+      findsWidgets,
     );
+    expect(find.byKey(const Key('close_option_release')), findsOneWidget);
+    expect(find.byKey(const Key('close_option_expense')), findsOneWidget);
     await tester.tap(
-      find.byKey(const Key('btn_confirm_mark_pocket_done')),
+      find.byKey(const Key('btn_confirm_close_pocket')),
     );
     await tester.pumpAndSettle();
 

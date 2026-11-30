@@ -36,6 +36,8 @@ class Pockets extends Table {
   IntColumn get billingPeriodValue => integer().withDefault(const Constant(1))();
   TextColumn get billingPeriodUnit => text().withDefault(const Constant('MONTH'))(); // 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
   BoolColumn get isRecurring => boolean().withDefault(const Constant(true))();
+  BoolColumn get isHidden => boolean().withDefault(const Constant(false))();
+  BoolColumn get isCompleted => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};

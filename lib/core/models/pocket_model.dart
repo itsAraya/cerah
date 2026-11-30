@@ -23,6 +23,8 @@ class PocketModel {
   final int billingPeriodValue;
   final String billingPeriodUnit; // 'DAY' | 'WEEK' | 'MONTH' | 'YEAR'
   final bool isRecurring;
+  final bool isHidden;
+  final bool isCompleted;
 
   const PocketModel({
     required this.id,
@@ -37,6 +39,8 @@ class PocketModel {
     this.billingPeriodValue = 1,
     this.billingPeriodUnit = periodUnitMonth,
     this.isRecurring = true,
+    this.isHidden = false,
+    this.isCompleted = false,
   });
 
   PocketModel copyWith({
@@ -52,6 +56,8 @@ class PocketModel {
     int? billingPeriodValue,
     String? billingPeriodUnit,
     bool? isRecurring,
+    bool? isHidden,
+    bool? isCompleted,
   }) {
     return PocketModel(
       id: id ?? this.id,
@@ -66,6 +72,8 @@ class PocketModel {
       billingPeriodValue: billingPeriodValue ?? this.billingPeriodValue,
       billingPeriodUnit: billingPeriodUnit ?? this.billingPeriodUnit,
       isRecurring: isRecurring ?? this.isRecurring,
+      isHidden: isHidden ?? this.isHidden,
+      isCompleted: isCompleted ?? this.isCompleted,
     );
   }
 
@@ -85,7 +93,9 @@ class PocketModel {
           isActive == other.isActive &&
           billingPeriodValue == other.billingPeriodValue &&
           billingPeriodUnit == other.billingPeriodUnit &&
-          isRecurring == other.isRecurring;
+          isRecurring == other.isRecurring &&
+          isHidden == other.isHidden &&
+          isCompleted == other.isCompleted;
 
   @override
   int get hashCode =>
@@ -100,5 +110,7 @@ class PocketModel {
       isActive.hashCode ^
       billingPeriodValue.hashCode ^
       billingPeriodUnit.hashCode ^
-      isRecurring.hashCode;
+      isRecurring.hashCode ^
+      isHidden.hashCode ^
+      isCompleted.hashCode;
 }
