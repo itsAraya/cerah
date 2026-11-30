@@ -102,6 +102,13 @@ void main() {
           find.byKey(const Key('pocket_allocated_field')),
           '300000',
         );
+        await tester.pumpAndSettle();
+        final formScrollable = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        );
+        await tester.drag(formScrollable.first, const Offset(0, -400));
+        await tester.pumpAndSettle();
         await scrollAndTap(tester, find.byKey(const Key('switch_hide_pocket')));
         await scrollAndTap(tester, find.byKey(const Key('btn_save_pocket')));
 
@@ -245,8 +252,22 @@ void main() {
         expect((closePocketRect.center.dy - closeSheetRect.center.dy).abs(), lessThan(4));
 
         // Verifikasi tombol Simpan, Jeda, & Hapus sejajar di bawah dengan rasio 7 : 1.5 : 1.5 (14 : 3 : 3)
+        // sekaligus verifikasi header (Edit Pocket, Reset, Tutup, Close X) tetap sticky di atas setelah scroll ke bawah!
         await tester.ensureVisible(find.byKey(const Key('btn_save_pocket')));
         await tester.pumpAndSettle();
+        final resetRectAfterScroll = tester.getRect(
+          find.byKey(const Key('btn_reset_pocket_period')),
+        );
+        final closePocketRectAfterScroll = tester.getRect(
+          find.byKey(const Key('btn_mark_pocket_done')),
+        );
+        final closeSheetRectAfterScroll = tester.getRect(
+          find.byKey(const Key('btn_close_pocket_sheet')),
+        );
+        expect(resetRectAfterScroll.top, closeTo(resetRect.top, 0.5));
+        expect(closePocketRectAfterScroll.top, closeTo(closePocketRect.top, 0.5));
+        expect(closeSheetRectAfterScroll.top, closeTo(closeSheetRect.top, 0.5));
+
         final saveBtnRect = tester.getRect(
           find.byKey(const Key('btn_save_pocket')),
         );
@@ -261,7 +282,9 @@ void main() {
         expect((pauseBtnRect.width - deleteBtnRect.width).abs(), lessThan(2));
         expect(saveBtnRect.width / pauseBtnRect.width, closeTo(14 / 3, 0.25));
 
-        await scrollAndTap(tester, find.byKey(const Key('btn_mark_pocket_done')));
+        // Karena header sticky, tombol Tutup Pocket langsung bisa ditekan tanpa scroll ke atas
+        await tester.tap(find.byKey(const Key('btn_mark_pocket_done')));
+        await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('dialog_close_pocket')), findsOneWidget);
         expect(find.byKey(const Key('close_option_release')), findsOneWidget);
