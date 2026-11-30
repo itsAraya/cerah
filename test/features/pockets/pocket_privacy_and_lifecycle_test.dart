@@ -219,53 +219,11 @@ void main() {
           find.byKey(const Key('pocket_card_p_recurring_bill')),
         );
         expect(
-          find.byKey(const Key('pocket_edit_bottom_bar')),
-          findsOneWidget,
-        );
-        expect(find.byKey(const Key('btn_save_pocket')), findsOneWidget);
-        expect(
-          find.byKey(const Key('btn_pocket_actions_menu')),
-          findsOneWidget,
-        );
-        // Awalnya menu 3 garis tertutup & tombol menampilkan Icons.menu_rounded
-        expect(
-          find.byKey(const Key('pocket_edit_actions_menu')),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: find.byKey(const Key('btn_pocket_actions_menu')),
-            matching: find.byIcon(Icons.menu_rounded),
-          ),
-          findsOneWidget,
-        );
-
-        // Verifikasi rasio lebar 7:3 antara tombol Simpan & tombol menu 3 garis
-        await tester.ensureVisible(find.byKey(const Key('btn_save_pocket')));
-        await tester.pumpAndSettle();
-        final saveBtnRect = tester.getRect(
-          find.byKey(const Key('btn_save_pocket')),
-        );
-        final menuBtnRect = tester.getRect(
-          find.byKey(const Key('btn_pocket_actions_menu')),
-        );
-        expect(saveBtnRect.width / menuBtnRect.width, closeTo(7 / 3, 0.15));
-        expect(menuBtnRect.left, greaterThan(saveBtnRect.right));
-
-        // Klik tombol 3 garis -> ikon berubah menjadi X (Icons.close_rounded) & menu terbuka
-        await scrollAndTap(
-          tester,
-          find.byKey(const Key('btn_pocket_actions_menu')),
-        );
-        expect(
-          find.byKey(const Key('pocket_edit_actions_menu')),
+          find.byKey(const Key('pocket_form_header_row')),
           findsOneWidget,
         );
         expect(
-          find.descendant(
-            of: find.byKey(const Key('btn_pocket_actions_menu')),
-            matching: find.byIcon(Icons.close_rounded),
-          ),
+          find.byKey(const Key('pocket_edit_bottom_actions_row')),
           findsOneWidget,
         );
         expect(find.byKey(const Key('btn_reset_pocket_period')), findsOneWidget);
@@ -273,27 +231,36 @@ void main() {
         expect(find.byKey(const Key('btn_deactivate_pocket')), findsOneWidget);
         expect(find.byKey(const Key('btn_delete_pocket')), findsOneWidget);
 
-        // Klik X -> kembali ke 3 garis & menu tertutup, lalu buka lagi untuk aksi Tutup Pocket
-        await scrollAndTap(
-          tester,
-          find.byKey(const Key('btn_pocket_actions_menu')),
+        // Verifikasi Reset & Tutup sejajar di header dengan judul Edit Pocket & tombol X Close
+        final resetRect = tester.getRect(
+          find.byKey(const Key('btn_reset_pocket_period')),
         );
-        expect(
-          find.byKey(const Key('pocket_edit_actions_menu')),
-          findsNothing,
+        final closePocketRect = tester.getRect(
+          find.byKey(const Key('btn_mark_pocket_done')),
         );
-        expect(
-          find.descendant(
-            of: find.byKey(const Key('btn_pocket_actions_menu')),
-            matching: find.byIcon(Icons.menu_rounded),
-          ),
-          findsOneWidget,
+        final closeSheetRect = tester.getRect(
+          find.byKey(const Key('btn_close_pocket_sheet')),
         );
+        expect((resetRect.center.dy - closeSheetRect.center.dy).abs(), lessThan(4));
+        expect((closePocketRect.center.dy - closeSheetRect.center.dy).abs(), lessThan(4));
 
-        await scrollAndTap(
-          tester,
-          find.byKey(const Key('btn_pocket_actions_menu')),
+        // Verifikasi tombol Simpan, Jeda, & Hapus sejajar di bawah dengan rasio 7 : 1.5 : 1.5 (14 : 3 : 3)
+        await tester.ensureVisible(find.byKey(const Key('btn_save_pocket')));
+        await tester.pumpAndSettle();
+        final saveBtnRect = tester.getRect(
+          find.byKey(const Key('btn_save_pocket')),
         );
+        final pauseBtnRect = tester.getRect(
+          find.byKey(const Key('btn_deactivate_pocket')),
+        );
+        final deleteBtnRect = tester.getRect(
+          find.byKey(const Key('btn_delete_pocket')),
+        );
+        expect((saveBtnRect.center.dy - pauseBtnRect.center.dy).abs(), lessThan(2));
+        expect((pauseBtnRect.center.dy - deleteBtnRect.center.dy).abs(), lessThan(2));
+        expect((pauseBtnRect.width - deleteBtnRect.width).abs(), lessThan(2));
+        expect(saveBtnRect.width / pauseBtnRect.width, closeTo(14 / 3, 0.25));
+
         await scrollAndTap(tester, find.byKey(const Key('btn_mark_pocket_done')));
 
         expect(find.byKey(const Key('dialog_close_pocket')), findsOneWidget);
@@ -312,10 +279,6 @@ void main() {
         await scrollAndTap(
           tester,
           find.byKey(const Key('pocket_card_p_target_gadget')),
-        );
-        await scrollAndTap(
-          tester,
-          find.byKey(const Key('btn_pocket_actions_menu')),
         );
         await scrollAndTap(tester, find.byKey(const Key('btn_mark_pocket_done')));
         await tester.tap(find.byKey(const Key('close_option_expense')));
@@ -351,10 +314,6 @@ void main() {
         await scrollAndTap(
           tester,
           find.byKey(const Key('pocket_card_p_pause_me')),
-        );
-        await scrollAndTap(
-          tester,
-          find.byKey(const Key('btn_pocket_actions_menu')),
         );
         await scrollAndTap(tester, find.byKey(const Key('btn_deactivate_pocket')));
 
@@ -628,11 +587,6 @@ void main() {
             await scrollAndTap(
               tester,
               find.byKey(const Key('pocket_card_p_vis_1')),
-            );
-            expect(tester.takeException(), isNull);
-            await scrollAndTap(
-              tester,
-              find.byKey(const Key('btn_pocket_actions_menu')),
             );
             expect(tester.takeException(), isNull);
             await scrollAndTap(

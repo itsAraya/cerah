@@ -400,7 +400,6 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${laptopPocket.id}')),
     );
-    await scrollAndTap(tester, find.byKey(const Key('btn_pocket_actions_menu')));
     await scrollAndTap(tester, find.byKey(const Key('btn_delete_pocket')));
     await tester.tap(find.byKey(const Key('btn_confirm_delete_pocket')));
     await tester.pumpAndSettle();
@@ -433,7 +432,6 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${liburanPocket.id}')),
     );
-    await scrollAndTap(tester, find.byKey(const Key('btn_pocket_actions_menu')));
     await scrollAndTap(tester, find.byKey(const Key('btn_deactivate_pocket')));
 
     // Pocket dinonaktifkan -> hilang dari grid aktif & saldo pulih ke Rp 90.000
@@ -819,7 +817,6 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${sabunPocket.id}')),
     );
-    await scrollAndTap(tester, find.byKey(const Key('btn_pocket_actions_menu')));
     expect(find.byKey(const Key('btn_reset_pocket_period')), findsOneWidget);
     await scrollAndTap(
       tester,
@@ -842,7 +839,6 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${kipasPocket.id}')),
     );
-    await scrollAndTap(tester, find.byKey(const Key('btn_pocket_actions_menu')));
     expect(find.byKey(const Key('btn_mark_pocket_done')), findsOneWidget);
     await scrollAndTap(
       tester,
