@@ -218,8 +218,37 @@ void main() {
           tester,
           find.byKey(const Key('pocket_card_p_recurring_bill')),
         );
+        expect(
+          find.byKey(const Key('pocket_edit_quick_actions_bar')),
+          findsOneWidget,
+        );
         expect(find.byKey(const Key('btn_reset_pocket_period')), findsOneWidget);
         expect(find.byKey(const Key('btn_mark_pocket_done')), findsOneWidget);
+        expect(find.byKey(const Key('btn_deactivate_pocket')), findsOneWidget);
+        expect(find.byKey(const Key('btn_delete_pocket')), findsOneWidget);
+
+        // Pastikan ke-4 tombol aksi sekunder berupa icon-only tanpa teks & tombol Save berada paling bawah
+        for (final key in const [
+          Key('btn_reset_pocket_period'),
+          Key('btn_mark_pocket_done'),
+          Key('btn_deactivate_pocket'),
+          Key('btn_delete_pocket'),
+        ]) {
+          expect(
+            find.descendant(of: find.byKey(key), matching: find.byType(Text)),
+            findsNothing,
+          );
+        }
+        await tester.ensureVisible(find.byKey(const Key('btn_save_pocket')));
+        await tester.pumpAndSettle();
+        final actionsBarRect = tester.getRect(
+          find.byKey(const Key('pocket_edit_quick_actions_bar')),
+        );
+        final saveBtnRect = tester.getRect(
+          find.byKey(const Key('btn_save_pocket')),
+        );
+        expect(saveBtnRect.top, greaterThan(actionsBarRect.bottom));
+
         await scrollAndTap(tester, find.byKey(const Key('btn_mark_pocket_done')));
 
         expect(find.byKey(const Key('dialog_close_pocket')), findsOneWidget);

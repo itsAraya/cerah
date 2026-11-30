@@ -1194,7 +1194,64 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
             const SizedBox(height: 20),
 
-            // Submit Button
+            // Secondary Icon-Only Actions Bar (Edit Mode Only — Reset, Selesai, Nonaktif, Hapus)
+            if (_isEditMode) ...[
+              Row(
+                key: const Key('pocket_edit_quick_actions_bar'),
+                children: [
+                  if (!isDebtReceivable && _isRecurring) ...[
+                    Expanded(
+                      child: _PocketIconActionButton(
+                        buttonKey: const Key('btn_reset_pocket_period'),
+                        icon: Icons.restart_alt_rounded,
+                        tooltip: strings.resetPocketPeriodButton,
+                        backgroundColor: palette.softContainer,
+                        foregroundColor: palette.softContainerText,
+                        onPressed: _isSubmitting ? null : _handleResetPeriod,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: _PocketIconActionButton(
+                      buttonKey: const Key('btn_mark_pocket_done'),
+                      icon: Icons.check_circle_outline_rounded,
+                      tooltip: strings.closePocketButton,
+                      backgroundColor: palette.positiveBackground,
+                      foregroundColor: palette.positiveIndicator,
+                      onPressed: _isSubmitting ? null : _handleClosePocket,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _PocketIconActionButton(
+                      buttonKey: const Key('btn_deactivate_pocket'),
+                      icon: Icons.pause_circle_outline_rounded,
+                      tooltip: strings.pausePocketButton,
+                      backgroundColor: palette.backgroundCanvas,
+                      foregroundColor: palette.textSecondary,
+                      borderColor: palette.surfaceBorder,
+                      onPressed: _isSubmitting ? null : _handleDeactivate,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _PocketIconActionButton(
+                      buttonKey: const Key('btn_delete_pocket'),
+                      icon: Icons.delete_outline_rounded,
+                      tooltip: strings.deletePermanentlyButton,
+                      backgroundColor: palette.deficitBackground,
+                      foregroundColor: palette.deficitAlert,
+                      borderColor: palette.deficitBorder.withValues(alpha: 0.6),
+                      onPressed: _isSubmitting ? null : _handleDelete,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            // Primary Submit Button (Selalu di paling bawah)
             SizedBox(
               width: double.infinity,
               height: 52,
@@ -1208,72 +1265,71 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 ),
               ),
             ),
-
-            // Secondary Actions (Edit Mode Only)
-            if (_isEditMode) ...[
-              if (!isDebtReceivable && _isRecurring) ...[
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.tonalIcon(
-                    key: const Key('btn_reset_pocket_period'),
-                    onPressed: _isSubmitting ? null : _handleResetPeriod,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: palette.softContainer,
-                      foregroundColor: palette.softContainerText,
-                    ),
-                    icon: const Icon(
-                      Icons.restart_alt_rounded,
-                      size: 18,
-                    ),
-                    label: Text(strings.resetPocketPeriodButton),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              // Tersedia untuk SELURUH tipe pocket (tabungan, hutang, piutang, tagihan, cicilan, batas jajan)
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.tonalIcon(
-                  key: const Key('btn_mark_pocket_done'),
-                  onPressed: _isSubmitting ? null : _handleClosePocket,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: palette.positiveBackground,
-                    foregroundColor: palette.positiveIndicator,
-                  ),
-                  icon: const Icon(
-                    Icons.check_circle_outline_rounded,
-                    size: 18,
-                  ),
-                  label: Text(strings.closePocketButton),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  key: const Key('btn_deactivate_pocket'),
-                  onPressed: _isSubmitting ? null : _handleDeactivate,
-                  icon: const Icon(Icons.pause_circle_outline_rounded, size: 18),
-                  label: Text(strings.pausePocketButton),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  key: const Key('btn_delete_pocket'),
-                  onPressed: _isSubmitting ? null : _handleDelete,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: palette.deficitAlert,
-                    side: BorderSide(color: palette.deficitBorder),
-                  ),
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  label: Text(strings.deletePermanentlyButton),
-                ),
-              ),
-            ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PocketIconActionButton extends StatelessWidget {
+  final Key buttonKey;
+  final IconData icon;
+  final String tooltip;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Color? borderColor;
+  final VoidCallback? onPressed;
+
+  const _PocketIconActionButton({
+    required this.buttonKey,
+    required this.icon,
+    required this.tooltip,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    this.borderColor,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    final effectiveBg = enabled
+        ? backgroundColor
+        : backgroundColor.withValues(alpha: 0.45);
+    final effectiveFg = enabled
+        ? foregroundColor
+        : foregroundColor.withValues(alpha: 0.45);
+
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: tooltip,
+        child: Material(
+          color: effectiveBg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.control),
+            side: borderColor != null
+                ? BorderSide(color: borderColor!)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: buttonKey,
+            onTap: onPressed,
+            child: SizedBox(
+              height: 46,
+              child: Center(
+                child: Icon(
+                  icon,
+                  size: 21,
+                  color: effectiveFg,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
