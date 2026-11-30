@@ -222,6 +222,7 @@ void main() {
       tester,
       find.byKey(const Key('btn_edit_receivable_pocket')),
     );
+    await scrollAndTap(tester, find.byKey(const Key('btn_pocket_actions_menu')));
     expect(find.byKey(const Key('btn_delete_pocket')), findsOneWidget);
     expect(tester.takeException(), isNull);
 

@@ -63,6 +63,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
   String? _errorMessage;
   bool _isSubmitting = false;
+  bool _showActionsMenu = false;
 
   bool get _isEditMode => widget.pocket != null;
 
@@ -1194,77 +1195,212 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
             const SizedBox(height: 20),
 
-            // Secondary Icon-Only Actions Bar (Edit Mode Only — Reset, Selesai, Nonaktif, Hapus)
-            if (_isEditMode) ...[
+            // Expandable Actions Menu (Edit Mode Only — Reset, Selesai, Jeda, Hapus)
+            if (_isEditMode)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.bottomCenter,
+                child: _showActionsMenu
+                    ? Container(
+                        key: const Key('pocket_edit_actions_menu'),
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: palette.backgroundCanvas,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: palette.surfaceBorder),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!isDebtReceivable && _isRecurring) ...[
+                              _PocketActionMenuItem(
+                                buttonKey: const Key('btn_reset_pocket_period'),
+                                icon: Icons.restart_alt_rounded,
+                                label: strings.resetPocketPeriodButton,
+                                iconBackgroundColor: palette.softContainer,
+                                iconColor: palette.softContainerText,
+                                textColor: palette.textPrimary,
+                                onTap: _isSubmitting
+                                    ? null
+                                    : () {
+                                        setState(
+                                          () => _showActionsMenu = false,
+                                        );
+                                        _handleResetPeriod();
+                                      },
+                              ),
+                              Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: palette.surfaceBorder,
+                              ),
+                            ],
+                            _PocketActionMenuItem(
+                              buttonKey: const Key('btn_mark_pocket_done'),
+                              icon: Icons.check_circle_outline_rounded,
+                              label: strings.closePocketButton,
+                              iconBackgroundColor: palette.positiveBackground,
+                              iconColor: palette.positiveIndicator,
+                              textColor: palette.positiveIndicator,
+                              onTap: _isSubmitting
+                                  ? null
+                                  : () {
+                                      setState(() => _showActionsMenu = false);
+                                      _handleClosePocket();
+                                    },
+                            ),
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: palette.surfaceBorder,
+                            ),
+                            _PocketActionMenuItem(
+                              buttonKey: const Key('btn_deactivate_pocket'),
+                              icon: Icons.pause_circle_outline_rounded,
+                              label: strings.pausePocketButton,
+                              iconBackgroundColor: palette.surfaceCard,
+                              iconColor: palette.textSecondary,
+                              textColor: palette.textPrimary,
+                              onTap: _isSubmitting
+                                  ? null
+                                  : () {
+                                      setState(() => _showActionsMenu = false);
+                                      _handleDeactivate();
+                                    },
+                            ),
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: palette.surfaceBorder,
+                            ),
+                            _PocketActionMenuItem(
+                              buttonKey: const Key('btn_delete_pocket'),
+                              icon: Icons.delete_outline_rounded,
+                              label: strings.deletePermanentlyButton,
+                              iconBackgroundColor: palette.deficitBackground,
+                              iconColor: palette.deficitAlert,
+                              textColor: palette.deficitAlert,
+                              onTap: _isSubmitting
+                                  ? null
+                                  : () {
+                                      setState(() => _showActionsMenu = false);
+                                      _handleDelete();
+                                    },
+                            ),
+                          ],
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+
+            // Bottom Action Bar: Save (7) : Menu 3 Garis <-> X (3) pada Edit Mode
+            if (_isEditMode)
               Row(
-                key: const Key('pocket_edit_quick_actions_bar'),
+                key: const Key('pocket_edit_bottom_bar'),
                 children: [
-                  if (!isDebtReceivable && _isRecurring) ...[
-                    Expanded(
-                      child: _PocketIconActionButton(
-                        buttonKey: const Key('btn_reset_pocket_period'),
-                        icon: Icons.restart_alt_rounded,
-                        tooltip: strings.resetPocketPeriodButton,
-                        backgroundColor: palette.softContainer,
-                        foregroundColor: palette.softContainerText,
-                        onPressed: _isSubmitting ? null : _handleResetPeriod,
+                  Expanded(
+                    flex: 7,
+                    child: SizedBox(
+                      height: 52,
+                      child: FilledButton(
+                        key: const Key('btn_save_pocket'),
+                        onPressed: _isSubmitting ? null : _handleSave,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(strings.saveChangesButton),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: _PocketIconActionButton(
-                      buttonKey: const Key('btn_mark_pocket_done'),
-                      icon: Icons.check_circle_outline_rounded,
-                      tooltip: strings.closePocketButton,
-                      backgroundColor: palette.positiveBackground,
-                      foregroundColor: palette.positiveIndicator,
-                      onPressed: _isSubmitting ? null : _handleClosePocket,
-                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: _PocketIconActionButton(
-                      buttonKey: const Key('btn_deactivate_pocket'),
-                      icon: Icons.pause_circle_outline_rounded,
-                      tooltip: strings.pausePocketButton,
-                      backgroundColor: palette.backgroundCanvas,
-                      foregroundColor: palette.textSecondary,
-                      borderColor: palette.surfaceBorder,
-                      onPressed: _isSubmitting ? null : _handleDeactivate,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _PocketIconActionButton(
-                      buttonKey: const Key('btn_delete_pocket'),
-                      icon: Icons.delete_outline_rounded,
-                      tooltip: strings.deletePermanentlyButton,
-                      backgroundColor: palette.deficitBackground,
-                      foregroundColor: palette.deficitAlert,
-                      borderColor: palette.deficitBorder.withValues(alpha: 0.6),
-                      onPressed: _isSubmitting ? null : _handleDelete,
+                    flex: 3,
+                    child: Tooltip(
+                      message: _showActionsMenu
+                          ? (strings.isEn ? 'Close Menu' : 'Tutup Menu')
+                          : (strings.isEn ? 'More Actions' : 'Aksi Lainnya'),
+                      child: Semantics(
+                        button: true,
+                        enabled: !_isSubmitting,
+                        toggled: _showActionsMenu,
+                        label: _showActionsMenu
+                            ? (strings.isEn ? 'Close Menu' : 'Tutup Menu')
+                            : (strings.isEn ? 'More Actions' : 'Aksi Lainnya'),
+                        child: Material(
+                          color: _showActionsMenu
+                              ? palette.backgroundCanvas
+                              : palette.softContainer,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              AppRadii.control,
+                            ),
+                            side: _showActionsMenu
+                                ? BorderSide(
+                                    color: palette.primaryAction,
+                                    width: 1.5,
+                                  )
+                                : BorderSide.none,
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const Key('btn_pocket_actions_menu'),
+                            onTap: _isSubmitting
+                                ? null
+                                : () => setState(
+                                      () => _showActionsMenu = !_showActionsMenu,
+                                    ),
+                            child: SizedBox(
+                              height: 52,
+                              child: Center(
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 220),
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  transitionBuilder: (child, animation) {
+                                    return RotationTransition(
+                                      turns: Tween<double>(
+                                        begin: 0.75,
+                                        end: 1.0,
+                                      ).animate(animation),
+                                      child: FadeTransition(
+                                        opacity: animation,
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: Icon(
+                                    _showActionsMenu
+                                        ? Icons.close_rounded
+                                        : Icons.menu_rounded,
+                                    key: ValueKey<bool>(_showActionsMenu),
+                                    size: 22,
+                                    color: _showActionsMenu
+                                        ? palette.primaryAction
+                                        : palette.softContainerText,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 12),
-            ],
-
-            // Primary Submit Button (Selalu di paling bawah)
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: FilledButton(
-                key: const Key('btn_save_pocket'),
-                onPressed: _isSubmitting ? null : _handleSave,
-                child: Text(
-                  _isEditMode
-                      ? strings.saveChangesButton
-                      : strings.savePocketButton,
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton(
+                  key: const Key('btn_save_pocket'),
+                  onPressed: _isSubmitting ? null : _handleSave,
+                  child: Text(strings.savePocketButton),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -1272,63 +1408,63 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
   }
 }
 
-class _PocketIconActionButton extends StatelessWidget {
+class _PocketActionMenuItem extends StatelessWidget {
   final Key buttonKey;
   final IconData icon;
-  final String tooltip;
-  final Color backgroundColor;
-  final Color foregroundColor;
-  final Color? borderColor;
-  final VoidCallback? onPressed;
+  final String label;
+  final Color iconBackgroundColor;
+  final Color iconColor;
+  final Color textColor;
+  final VoidCallback? onTap;
 
-  const _PocketIconActionButton({
+  const _PocketActionMenuItem({
     required this.buttonKey,
     required this.icon,
-    required this.tooltip,
-    required this.backgroundColor,
-    required this.foregroundColor,
-    this.borderColor,
-    required this.onPressed,
+    required this.label,
+    required this.iconBackgroundColor,
+    required this.iconColor,
+    required this.textColor,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onPressed != null;
-    final effectiveBg = enabled
-        ? backgroundColor
-        : backgroundColor.withValues(alpha: 0.45);
-    final effectiveFg = enabled
-        ? foregroundColor
-        : foregroundColor.withValues(alpha: 0.45);
-
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: tooltip,
-        child: Material(
-          color: effectiveBg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.control),
-            side: borderColor != null
-                ? BorderSide(color: borderColor!)
-                : BorderSide.none,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: buttonKey,
-            onTap: onPressed,
-            child: SizedBox(
-              height: 46,
-              child: Center(
+    final enabled = onTap != null;
+    return InkWell(
+      key: buttonKey,
+      onTap: onTap,
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: iconBackgroundColor,
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 child: Icon(
                   icon,
-                  size: 21,
-                  color: effectiveFg,
+                  size: 18,
+                  color: iconColor,
                 ),
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: textColor,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
