@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Izin notifikasi lokal Android 13+ (tanpa overlay / SYSTEM_ALERT_WINDOW) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Izin auto-rebind NotificationListenerService pasca-restart perangkat -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:label="Cerah"
@@ -86,6 +88,18 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Auto-rebind NotificationListenerService pasca-restart perangkat -->
+        <receiver
+            android:name=".CerahBootReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

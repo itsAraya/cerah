@@ -1,15 +1,19 @@
 import 'package:cerah/core/database/app_database.dart';
 import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/localization/app_strings.dart';
 import 'package:cerah/core/models/transaction_model.dart';
+import 'package:cerah/core/preferences/app_preferences_provider.dart';
 import 'package:cerah/core/providers/finance_providers.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
 import 'package:cerah/core/theme/app_theme.dart';
 import 'package:cerah/features/analytics/data/csv_file_exporter.dart';
+import 'package:cerah/features/analytics/presentation/analytics_dashboard_screen.dart';
 import 'package:cerah/features/home/presentation/home_screen.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeCsvFileExporter extends CsvFileExporter {
   String? lastExportedFileName;
@@ -96,6 +100,16 @@ void main() {
     expect(find.text('Savings Rate: —'), findsOneWidget);
     expect(find.byKey(const Key('cashflow_chart_empty_state')), findsOneWidget);
     expect(find.byKey(const Key('early_estimate_banner')), findsOneWidget);
+
+    // Pastikan banner Early Estimate memakai Icons.info_outline_rounded (bukan auto_awesome_rounded)
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('early_estimate_banner')),
+        matching: find.byIcon(Icons.info_outline_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.auto_awesome_rounded), findsNothing);
 
     // Scroll ke bawah untuk memeriksa empty state kategori
     await tester.scrollUntilVisible(
@@ -302,6 +316,230 @@ void main() {
 
     expect(fakeExporter.lastCopiedContent, isNotNull);
     expect(fakeExporter.lastCopiedContent, contains('Sepatu Lari'));
+
+    await db.close();
+  });
+
+  testWidgets(
+      '1 Yr cashflow X-axis avoids OktNov collision, uses info_outline_rounded (no auto_awesome), and syncs EN/ID chart localization on 360x800 Light & Dark',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    // Gunakan Desember 2026 agar 12 bulan mencakup Feb, Apr, Jun, Aug/Agu, Oct/Okt, Dec/Des
+    final decNow = DateTime(2026, 12, 15, 12, 0).millisecondsSinceEpoch;
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    const engine = RecalculationEngine();
+    final repo = FinanceRepository(db: db, engine: engine);
+    final fakeExporter = FakeCsvFileExporter();
+    await repo.initialize(currentTimestamp: decNow);
+
+    // Transaksi 5 hari lalu (< 30 hari) agar early_estimate_banner tampil + grafik arus kas terisi
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_dec_income',
+        type: 'INCOME',
+        amount: 2500000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        merchantOrNote: 'Gaji Desember',
+        isPrimaryIncome: true,
+        timestamp: decNow - (5 * 86400000),
+      ),
+    );
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_dec_expense',
+        type: 'EXPENSE',
+        amount: 500000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_makan',
+        merchantOrNote: 'Makan Siang',
+        timestamp: decNow - (2 * 86400000),
+      ),
+    );
+
+    Future<void> pumpAnalytics({
+      required Locale locale,
+      required bool isDark,
+      required int nowMs,
+    }) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final notifier = AppPreferencesNotifier(
+        initialState: AppPreferencesState(
+          themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+          locale: locale,
+        ),
+        prefs: prefs,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            recalculationEngineProvider.overrideWithValue(engine),
+            financeRepositoryProvider.overrideWithValue(repo),
+            currentTimeProvider.overrideWithValue(nowMs),
+            transactionClockProvider.overrideWithValue(() => nowMs),
+            csvFileExporterProvider.overrideWithValue(fakeExporter),
+            appPreferencesProvider.overrideWith((_) => notifier),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            locale: locale,
+            localizationsDelegates: AppStrings.localizationsDelegates,
+            supportedLocales: AppStrings.supportedLocales,
+            home: AnalyticsDashboardScreen(key: UniqueKey()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // 1. Uji English (Light & Dark) pada 360x800
+    for (final isDark in [false, true]) {
+      await pumpAnalytics(
+        locale: const Locale('en'),
+        isDark: isDark,
+        nowMs: decNow,
+      );
+      expect(tester.takeException(), isNull);
+
+      // Pilih rentang 1 Yr (12 bulan: Jan..Dec -> indeks 1,3,5,7,9,11 = Feb, Apr, Jun, Aug, Oct, Dec)
+      await tester.tap(find.byKey(const Key('cashflow_range_12')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      expect(find.text('Feb'), findsOneWidget);
+      expect(find.text('Apr'), findsOneWidget);
+      expect(find.text('Jun'), findsOneWidget);
+      expect(find.text('Aug'), findsOneWidget);
+      expect(find.text('Oct'), findsOneWidget);
+      expect(find.text('Dec'), findsOneWidget);
+      // Pastikan label Indonesia & bulan genap sebelumnya (Nov) tidak tampil/bertabrakan
+      expect(find.text('Agu'), findsNothing);
+      expect(find.text('Okt'), findsNothing);
+      expect(find.text('Des'), findsNothing);
+      expect(find.text('Nov'), findsNothing);
+
+      // Pastikan label sumbu Y English memakai akhiran k/M (bukan rb/jt)
+      final enTexts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .toList();
+      expect(
+        enTexts.any((s) => RegExp(r'^-?\d+(?:\.\d)?[kMB]$').hasMatch(s)),
+        isTrue,
+      );
+      expect(
+        enTexts.any((s) => RegExp(r'^-?\d+(?:,\d)?(?:rb|jt)$').hasMatch(s)),
+        isFalse,
+      );
+
+      // Scroll ke Growth Projection -> pastikan +6M / +12M tampil, tidak ada +6B / +12B,
+      // dan early_estimate_banner memakai Icons.info_outline_rounded (bukan auto_awesome_rounded)
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('early_estimate_banner')),
+        180,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      expect(find.text('+6M'), findsOneWidget);
+      expect(find.text('+12M'), findsOneWidget);
+      expect(find.text('+6B'), findsNothing);
+      expect(find.text('+12B'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('early_estimate_banner')),
+          matching: find.byIcon(Icons.info_outline_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.auto_awesome_rounded), findsNothing);
+
+      // Ganti ke horizon 36 bulan (3 Yrs) -> +18M & +36M
+      await tester.ensureVisible(
+        find.byKey(const Key('projection_horizon_36')),
+      );
+      await tester.tap(find.byKey(const Key('projection_horizon_36')));
+      await tester.pumpAndSettle();
+      expect(find.text('+18M'), findsOneWidget);
+      expect(find.text('+36M'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+
+    // 2. Uji Bahasa Indonesia (Light & Dark) dengan akhir November 2026 -> bebas tabrakan OktNov!
+    // Tambahkan transaksi di November 2026 agar chart 1 Thn (Des 2025..Nov 2026) terisi penuh
+    await repo.recordTransaction(
+      TransactionModel(
+        id: 'tx_nov_income',
+        type: 'INCOME',
+        amount: 1500000,
+        accountId: 'account_bank_jago',
+        categoryId: 'cat_gaji',
+        merchantOrNote: 'Gaji November',
+        isPrimaryIncome: true,
+        timestamp: fixedNow - (3 * 86400000),
+      ),
+    );
+
+    for (final isDark in [false, true]) {
+      await pumpAnalytics(
+        locale: const Locale('id'),
+        isDark: isDark,
+        nowMs: fixedNow,
+      );
+      expect(tester.takeException(), isNull);
+
+      // Pilih 1 Thn pada akhir Nov 2026 -> 12 bulan (Des 2025..Nov 2026) -> indeks 1,3,5,7,9,11 = Jan, Mar, Mei, Jul, Sep, Nov
+      await tester.tap(find.byKey(const Key('cashflow_range_12')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      expect(find.text('Jan'), findsOneWidget);
+      expect(find.text('Mar'), findsOneWidget);
+      expect(find.text('Mei'), findsOneWidget);
+      expect(find.text('Jul'), findsOneWidget);
+      expect(find.text('Sep'), findsOneWidget);
+      expect(find.text('Nov'), findsOneWidget);
+      // Indeks 10 ('Okt') wajib disembunyikan agar tidak dempet dengan indeks 11 ('Nov')
+      expect(find.text('Okt'), findsNothing);
+
+      // Pastikan label sumbu Y Indonesia memakai akhiran rb/jt (bukan k)
+      final idTexts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .toList();
+      expect(
+        idTexts.any((s) => RegExp(r'^-?\d+(?:,\d)?(?:rb|jt)$').hasMatch(s)),
+        isTrue,
+      );
+      expect(
+        idTexts.any((s) => RegExp(r'^-?\d+k$').hasMatch(s)),
+        isFalse,
+      );
+
+      // Scroll ke Growth Projection -> pastikan label ID tetap +6B & +12B
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('early_estimate_banner')),
+        180,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('+6B'), findsOneWidget);
+      expect(find.text('+12B'), findsOneWidget);
+      expect(find.text('+6M'), findsNothing);
+      expect(find.text('+12M'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
 
     await db.close();
   });

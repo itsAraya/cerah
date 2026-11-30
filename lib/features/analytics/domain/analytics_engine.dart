@@ -198,7 +198,38 @@ class AnalyticsEngine {
     'Des',
   ];
 
+  static const List<String> _englishShortMonths = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
   const AnalyticsEngine();
+
+  /// Menentukan apakah label sumbu X bulan pada indeks [index] harus ditampilkan.
+  /// Untuk jendela >= 12 bulan (`1 Thn` / `1 Yr`), menggunakan stride mundur dari
+  /// bulan terakhir `(seriesLength - 1 - index) % 2 == 0` agar berjarak seragam
+  /// 2 batang hingga bulan aktif (indeks `1, 3, 5, 7, 9, 11` untuk 12 bulan) tanpa
+  /// tabrakan dua label bersebelahan seperti `OktNov`.
+  static bool shouldShowCashflowBottomLabel({
+    required int index,
+    required int seriesLength,
+  }) {
+    if (index < 0 || index >= seriesLength) return false;
+    if (seriesLength >= 12) {
+      return (seriesLength - 1 - index) % 2 == 0;
+    }
+    return true;
+  }
 
   /// Format integer permille (per-1000) menjadi string persentase 1 desimal (misal: 185 -> "+18,5%", -5 -> "-0,5%").
   /// Mengecek `permille < 0` secara langsung agar nilai antara -1 s.d. -9 tetap memiliki tanda minus "-0,X%".
@@ -212,33 +243,44 @@ class AnalyticsEngine {
     return '$prefix$whole,$decimal%';
   }
 
-  /// Format nominal integer Rupiah menjadi label sumbu Y ringkas berbasis integer
-  /// (misal: 500000 -> "500rb", 1500000 -> "1,5jt", -200000 -> "-200rb", 0 -> "0").
-  static String formatCompactRupiahAxis(int amount) {
+  /// Format nominal integer Rupiah menjadi label sumbu Y ringkas berbasis integer murni (`int`).
+  /// - Indonesia (`isEn: false`): `500rb`, `1,5jt`, `2,5M`, `-200rb`, `0`
+  /// - English (`isEn: true`): `500k`, `1.5M`, `2.5B`, `-200k`, `0`
+  static String formatCompactRupiahAxis(int amount, {bool isEn = false}) {
     if (amount == 0) return '0';
     final sign = amount < 0 ? '-' : '';
     final absVal = amount.abs();
+    final decimalSep = isEn ? '.' : ',';
 
     if (absVal >= 1000000000) {
       final whole = absVal ~/ 1000000000;
       final tenth = (absVal % 1000000000) ~/ 100000000;
-      return tenth > 0 ? '$sign$whole,${tenth}M' : '$sign${whole}M';
+      final suffix = isEn ? 'B' : 'M';
+      return tenth > 0
+          ? '$sign$whole$decimalSep$tenth$suffix'
+          : '$sign$whole$suffix';
     }
     if (absVal >= 1000000) {
       final whole = absVal ~/ 1000000;
       final tenth = (absVal % 1000000) ~/ 100000;
-      return tenth > 0 ? '$sign$whole,${tenth}jt' : '$sign${whole}jt';
+      final suffix = isEn ? 'M' : 'jt';
+      return tenth > 0
+          ? '$sign$whole$decimalSep$tenth$suffix'
+          : '$sign$whole$suffix';
     }
     if (absVal >= 1000) {
       final whole = absVal ~/ 1000;
-      return '$sign${whole}rb';
+      final suffix = isEn ? 'k' : 'rb';
+      return '$sign$whole$suffix';
     }
     return '$sign$absVal';
   }
 
-  static String shortMonthLabel(int month) {
+  static String shortMonthLabel(int month, {bool isEn = false}) {
     final clamped = month.clamp(1, 12);
-    return _indonesianShortMonths[clamped - 1];
+    return isEn
+        ? _englishShortMonths[clamped - 1]
+        : _indonesianShortMonths[clamped - 1];
   }
 
   int calculateTotalLiquidAssets(List<AccountModel> accounts) {
@@ -283,6 +325,7 @@ class AnalyticsEngine {
     required List<TransactionModel> transactions,
     required int nowTimestamp,
     int monthsCount = 6,
+    bool isEn = false,
   }) {
     final safeCount = max(1, monthsCount);
     final nowDate = DateTime.fromMillisecondsSinceEpoch(nowTimestamp);
@@ -320,7 +363,7 @@ class AnalyticsEngine {
         MonthlyCashflowPoint(
           year: key.$1,
           month: key.$2,
-          label: shortMonthLabel(key.$2),
+          label: shortMonthLabel(key.$2, isEn: isEn),
           totalIncome: incomeByMonth[key] ?? 0,
           totalExpense: expenseByMonth[key] ?? 0,
         ),
@@ -488,6 +531,7 @@ class AnalyticsEngine {
     required List<TransactionModel> transactions,
     required int nowTimestamp,
     int monthsWindow = 6,
+    bool isEn = false,
   }) {
     final safeWindow = max(1, monthsWindow);
     final totalLiquidAssets = calculateTotalLiquidAssets(accounts);
@@ -498,6 +542,7 @@ class AnalyticsEngine {
       transactions: transactions,
       nowTimestamp: nowTimestamp,
       monthsCount: safeWindow,
+      isEn: isEn,
     );
 
     var periodTotalIncome = 0;

@@ -220,6 +220,43 @@ class NotificationListenerService {
     }
   }
 
+  /// Membuka halaman pengaturan Mulai Otomatis (Autostart) bawaan OEM
+  /// (Xiaomi/HyperOS, ColorOS/Oppo, Vivo, Samsung, dst.) dengan fallback aman
+  /// ke halaman Detail Aplikasi Android.
+  Future<bool> openAutostartSettings() async {
+    if (!isAndroidPlatform) {
+      return false;
+    }
+    try {
+      final opened =
+          await _channel.invokeMethod<bool>('openAutostartSettings');
+      return opened ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Memaksa Android `NotificationManagerService` menyambung ulang
+  /// `CerahNotificationListener` secara instan melalui `requestRebind` +
+  /// toggle state komponen (`DISABLED` -> `ENABLED` dengan `DONT_KILL_APP`)
+  /// tanpa mencabut izin dan tanpa dialog tunggu 10 detik Xiaomi/HyperOS.
+  Future<bool> forceRebindListenerService() async {
+    if (!isAndroidPlatform) {
+      return false;
+    }
+    try {
+      final reconnected =
+          await _channel.invokeMethod<bool>('forceRebindListenerService');
+      return reconnected ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Mengambil daftar package name yang diizinkan di whitelist listener Android.
   Future<List<String>> getWhitelistedPackages() async {
     if (!isAndroidPlatform) {

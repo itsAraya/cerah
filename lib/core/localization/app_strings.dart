@@ -596,6 +596,11 @@ class AppStrings {
       : 'Estimasi awal ($days hari data aktif < 30 hari): rata-rata bulanan dinormalisasi aman agar tidak bias di minggu pertama.';
   String get chartPastLabel => isEn ? 'Past' : 'Lalu';
   String get chartNowLabel => isEn ? 'Now' : 'Kini';
+  String chartHorizonOffsetLabel(int months) =>
+      isEn ? '+${months}M' : '+${months}B';
+  String analyticsLoadError(String err) => isEn
+      ? 'Failed to load analytics: $err'
+      : 'Gagal memuat analitik: $err';
 
   String categoryBreakdownTitle(int months) => isEn
       ? 'Expense Breakdown by Category ($months Mo)'
@@ -1007,6 +1012,14 @@ class AppStrings {
   String get openBatterySettingsButton =>
       isEn ? 'Battery Settings' : 'Pengaturan Baterai';
 
+  String get autostartSettingsTitle =>
+      isEn ? 'Autostart Settings' : 'Mulai Otomatis (Autostart)';
+  String get autostartSettingsDesc => isEn
+      ? 'Recommended on Xiaomi/HyperOS, Oppo, Vivo, & Samsung so the listener stays active in the background and after restart.'
+      : 'Disarankan untuk Xiaomi/HyperOS, Oppo, Vivo, & Samsung agar listener tetap aktif di latar belakang dan setelah HP di-restart.';
+  String get openAutostartSettingsButton =>
+      isEn ? 'Autostart Settings' : 'Pengaturan Autostart';
+
   String get whitelistSectionTitle =>
       isEn ? 'Whitelisted Finance Apps' : 'Whitelist Aplikasi Keuangan';
   String get whitelistSectionSubtitle => isEn
@@ -1220,8 +1233,18 @@ class AppStrings {
       ? 'Background service is bound in RAM and ready to detect whitelisted alerts.'
       : 'Service latar sudah terhubung di RAM dan siap mendeteksi notifikasi aplikasi keuangan.';
   String get listenerNeedsRebindDesc => isEn
-      ? 'If Xiaomi MIUI/HyperOS paused the listener, toggle Notification Access off and on again or tap Send Test Notification.'
-      : 'Jika Xiaomi MIUI/HyperOS menahan listener, matikan-nyalakan ulang Akses Notifikasi atau tekan Kirim Notifikasi Tes.';
+      ? 'Listener is unbound. Tap Instant Rebind below to reconnect immediately without revoking permission or waiting 10 seconds.'
+      : 'Listener sedang terputus. Tekan Sambungkan Ulang Instan di bawah untuk menyambung langsung tanpa mencabut izin atau menunggu 10 detik.';
+  String get forceRebindButton =>
+      isEn ? 'Instant Rebind' : 'Sambungkan Ulang Instan';
+  String get rebindingButtonLabel =>
+      isEn ? 'Reconnecting...' : 'Menyambungkan...';
+  String get rebindSuccessSnackbar => isEn
+      ? 'Listener reconnected instantly!'
+      : 'Listener berhasil disambungkan ulang!';
+  String get rebindPendingSnackbar => isEn
+      ? 'Rebind requested. If it stays unbound on Xiaomi/HyperOS, enable Autostart below.'
+      : 'Permintaan sambung ulang dikirim. Jika masih terputus di Xiaomi/HyperOS, aktifkan Mulai Otomatis (Autostart) di bawah.';
   String get sendTestNotificationButton =>
       isEn ? 'Send Test Notification' : 'Kirim Notifikasi Tes';
   String get testNotificationSentSnackbar => isEn

@@ -70,6 +70,90 @@ void main() {
         equals('2,5M'),
       );
     });
+
+    test('formatCompactRupiahAxis formats integer Rupiah into compact English labels (isEn: true)', () {
+      expect(
+        AnalyticsEngine.formatCompactRupiahAxis(0, isEn: true),
+        equals('0'),
+      );
+      expect(
+        AnalyticsEngine.formatCompactRupiahAxis(950, isEn: true),
+        equals('950'),
+      );
+      expect(
+        AnalyticsEngine.formatCompactRupiahAxis(500000, isEn: true),
+        equals('500k'),
+      );
+      expect(
+        AnalyticsEngine.formatCompactRupiahAxis(1500000, isEn: true),
+        equals('1.5M'),
+      );
+      expect(
+        AnalyticsEngine.formatCompactRupiahAxis(2000000, isEn: true),
+        equals('2M'),
+      );
+      expect(
+        AnalyticsEngine.formatCompactRupiahAxis(-200000, isEn: true),
+        equals('-200k'),
+      );
+      expect(
+        AnalyticsEngine.formatCompactRupiahAxis(2500000000, isEn: true),
+        equals('2.5B'),
+      );
+      expect(
+        AnalyticsEngine.formatCompactRupiahAxis(3000000000, isEn: true),
+        equals('3B'),
+      );
+    });
+
+    test('shortMonthLabel supports both Indonesian (default) and English month names', () {
+      expect(AnalyticsEngine.shortMonthLabel(5), equals('Mei'));
+      expect(AnalyticsEngine.shortMonthLabel(8), equals('Agu'));
+      expect(AnalyticsEngine.shortMonthLabel(10), equals('Okt'));
+      expect(AnalyticsEngine.shortMonthLabel(12), equals('Des'));
+
+      expect(AnalyticsEngine.shortMonthLabel(5, isEn: true), equals('May'));
+      expect(AnalyticsEngine.shortMonthLabel(8, isEn: true), equals('Aug'));
+      expect(AnalyticsEngine.shortMonthLabel(10, isEn: true), equals('Oct'));
+      expect(AnalyticsEngine.shortMonthLabel(12, isEn: true), equals('Dec'));
+    });
+
+    test('shouldShowCashflowBottomLabel uses backward stride for 12 months (1,3,5,7,9,11) without OktNov collision', () {
+      final shownFor12 = [
+        for (var i = 0; i < 12; i++)
+          if (AnalyticsEngine.shouldShowCashflowBottomLabel(
+            index: i,
+            seriesLength: 12,
+          ))
+            i,
+      ];
+      expect(shownFor12, equals([1, 3, 5, 7, 9, 11]));
+
+      final shownFor6 = [
+        for (var i = 0; i < 6; i++)
+          if (AnalyticsEngine.shouldShowCashflowBottomLabel(
+            index: i,
+            seriesLength: 6,
+          ))
+            i,
+      ];
+      expect(shownFor6, equals([0, 1, 2, 3, 4, 5]));
+
+      expect(
+        AnalyticsEngine.shouldShowCashflowBottomLabel(
+          index: -1,
+          seriesLength: 12,
+        ),
+        isFalse,
+      );
+      expect(
+        AnalyticsEngine.shouldShowCashflowBottomLabel(
+          index: 12,
+          seriesLength: 12,
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('AnalyticsEngine Net Worth & Cashflow Rules', () {

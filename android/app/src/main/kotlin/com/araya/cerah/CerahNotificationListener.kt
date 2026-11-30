@@ -5,11 +5,13 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.text.NumberFormat
@@ -50,6 +52,39 @@ class CerahNotificationListener : NotificationListenerService() {
         private val listenerConnected = AtomicBoolean(false)
 
         fun isServiceConnected(): Boolean = listenerConnected.get()
+
+        fun isNotificationAccessGranted(context: Context): Boolean {
+            return try {
+                val enabledListeners = Settings.Secure.getString(
+                    context.contentResolver,
+                    "enabled_notification_listeners",
+                ) ?: return false
+
+                val component = ComponentName(context, CerahNotificationListener::class.java)
+                val fullName = component.flattenToString()
+                val shortName = component.flattenToShortString()
+                enabledListeners.split(':').any { entry ->
+                    val trimmed = entry.trim()
+                    trimmed == fullName || trimmed == shortName
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun tryRequestRebind(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                return false
+            }
+            return try {
+                requestRebind(ComponentName(context, CerahNotificationListener::class.java))
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         fun normalizeLocaleCode(raw: String?): String {
             return if (raw?.trim()?.lowercase(Locale.ROOT)?.startsWith("en") == true) {
@@ -303,6 +338,17 @@ class CerahNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         listenerConnected.set(false)
         super.onListenerDisconnected()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            isNotificationAccessGranted(applicationContext)
+        ) {
+            try {
+                requestRebind(ComponentName(this, CerahNotificationListener::class.java))
+            } catch (_: SecurityException) {
+                // Abaikan tanpa logging
+            } catch (_: Exception) {
+                // Abaikan tanpa logging
+            }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

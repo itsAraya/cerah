@@ -87,6 +87,8 @@ void main() {
       expect(await desktopService.isNotificationAccessGranted(), isFalse);
       expect(await desktopService.isPostNotificationGranted(), isFalse);
       expect(await desktopService.isListenerServiceConnected(), isFalse);
+      expect(await desktopService.forceRebindListenerService(), isFalse);
+      expect(await desktopService.openAutostartSettings(), isFalse);
       expect(await desktopService.sendTestDetectionNotification(), isFalse);
       expect(await desktopService.setNotificationLocale('en'), isFalse);
       expect(await desktopService.getInitialDetectedTransaction(), isNull);
@@ -96,6 +98,44 @@ void main() {
       );
       expect(invoked, isFalse);
     });
+
+    test(
+      'forceRebindListenerService & openAutostartSettings memanggil MethodChannel pada Android dan fallback aman saat exception',
+      () async {
+        final invoked = <String>[];
+        var shouldThrow = false;
+
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(notifChannel, (call) async {
+          invoked.add(call.method);
+          if (shouldThrow) {
+            throw PlatformException(code: 'ERR', message: 'mock error');
+          }
+          switch (call.method) {
+            case 'forceRebindListenerService':
+              return true;
+            case 'openAutostartSettings':
+              return true;
+            default:
+              return null;
+          }
+        });
+
+        final androidService =
+            NotificationListenerService(debugIsAndroidOverride: true);
+
+        expect(await androidService.forceRebindListenerService(), isTrue);
+        expect(await androidService.openAutostartSettings(), isTrue);
+        expect(
+          invoked,
+          equals(['forceRebindListenerService', 'openAutostartSettings']),
+        );
+
+        shouldThrow = true;
+        expect(await androidService.forceRebindListenerService(), isFalse);
+        expect(await androidService.openAutostartSettings(), isFalse);
+      },
+    );
 
     test(
       'setNotificationLocale menyinkronkan kode bahasa ternormalisasi (en/id) ke MethodChannel pada Android & aman saat AppPreferencesNotifier berubah',
@@ -378,6 +418,9 @@ void main() {
               return true;
             case 'openNotificationAccessSettings':
             case 'openBatteryOptimizationSettings':
+            case 'openAutostartSettings':
+              return true;
+            case 'forceRebindListenerService':
               return true;
             case 'getWhitelistedPackages':
               return savedWhitelist;
@@ -439,11 +482,16 @@ void main() {
           find.byKey(const Key('btn_open_battery_settings')),
         );
         await tester.tap(find.byKey(const Key('btn_open_battery_settings')));
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_open_autostart_settings')),
+        );
+        await tester.tap(find.byKey(const Key('btn_open_autostart_settings')));
         await tester.pumpAndSettle();
 
         expect(invokedMethods, contains('openNotificationAccessSettings'));
         expect(invokedMethods, contains('requestPostNotificationPermission'));
         expect(invokedMethods, contains('openBatteryOptimizationSettings'));
+        expect(invokedMethods, contains('openAutostartSettings'));
 
         // Verifikasi badge status koneksi listener & tombol Kirim Notifikasi Tes
         expect(
@@ -478,6 +526,114 @@ void main() {
     );
 
     testWidgets(
+      'Tombol Sambungkan Ulang Instan (Rebind) menampilkan loading singkat, mengubah status Unbound -> Connected, & memberi feedback SnackBar (sukses & pending)',
+      (tester) async {
+        final (db, repo) = await createSeededRepo();
+
+        var isConnected = false;
+        var rebindShouldSucceed = true;
+        var rebindCalls = 0;
+
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(notifChannel, (call) async {
+          switch (call.method) {
+            case 'isNotificationAccessGranted':
+              return true;
+            case 'isPostNotificationGranted':
+              return true;
+            case 'isListenerServiceConnected':
+              return isConnected;
+            case 'forceRebindListenerService':
+              rebindCalls++;
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+              if (rebindShouldSucceed) {
+                isConnected = true;
+                return true;
+              }
+              return false;
+            case 'getWhitelistedPackages':
+              return const ['com.jago.digitalBanking'];
+            default:
+              return null;
+          }
+        });
+
+        final androidService =
+            NotificationListenerService(debugIsAndroidOverride: true);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              financeRepositoryProvider.overrideWithValue(repo),
+              notificationListenerServiceProvider
+                  .overrideWithValue(androidService),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              locale: const Locale('id'),
+              localizationsDelegates: AppStrings.localizationsDelegates,
+              supportedLocales: AppStrings.supportedLocales,
+              home: const NotificationSettingsScreen(),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        // Status awal: izin aktif tetapi listener belum terhubung
+        expect(find.text('PERLU REBIND'), findsOneWidget);
+        expect(
+          find.byKey(const Key('btn_force_rebind_listener')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('autostart_settings_card')),
+          findsOneWidget,
+        );
+
+        // 1. Uji kasus pending (masih terputus setelah request rebind)
+        rebindShouldSucceed = false;
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_force_rebind_listener')),
+        );
+        await tester.tap(find.byKey(const Key('btn_force_rebind_listener')));
+        await tester.pump();
+        expect(
+          find.byKey(const Key('rebind_loading_indicator')),
+          findsOneWidget,
+        );
+        await tester.pumpAndSettle();
+
+        expect(rebindCalls, equals(1));
+        expect(find.text('PERLU REBIND'), findsOneWidget);
+        expect(
+          find.textContaining('Permintaan sambung ulang dikirim'),
+          findsOneWidget,
+        );
+
+        // 2. Uji kasus sukses (instan terhubung kembali)
+        rebindShouldSucceed = true;
+        await tester.tap(find.byKey(const Key('btn_force_rebind_listener')));
+        await tester.pump();
+        expect(
+          find.byKey(const Key('rebind_loading_indicator')),
+          findsOneWidget,
+        );
+        await tester.pumpAndSettle();
+
+        expect(rebindCalls, equals(2));
+        expect(find.text('TERHUBUNG'), findsOneWidget);
+        expect(
+          find.text('Listener berhasil disambungkan ulang!'),
+          findsOneWidget,
+        );
+
+        await db.close();
+      },
+    );
+
+    testWidgets(
       'Regression 360x800: 0 overflow pada NotificationSettingsScreen (Desktop & Android, ID/EN & Light/Dark Mode)',
       (tester) async {
         tester.view.physicalSize = const Size(360, 800);
@@ -491,8 +647,10 @@ void main() {
             .setMockMethodCallHandler(notifChannel, (call) async {
           switch (call.method) {
             case 'isNotificationAccessGranted':
-              return false;
+              return true;
             case 'isPostNotificationGranted':
+              return false;
+            case 'isListenerServiceConnected':
               return false;
             case 'getWhitelistedPackages':
               return const [

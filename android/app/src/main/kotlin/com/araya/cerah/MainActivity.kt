@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -44,11 +46,20 @@ class MainActivity : FlutterActivity() {
     private var pendingDetectedTransaction: Map<String, Any?>? = null
     private var pendingPostNotificationResult: MethodChannel.Result? = null
     private var pendingIconIsDark: Boolean? = null
+    private var isActivityDestroyed: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isActivityDestroyed = false
         sweepOrphanedSharedReceiptFiles()
         handleIncomingIntent(intent, isWarmStart = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isNotificationAccessGranted() && !CerahNotificationListener.isServiceConnected()) {
+            tryRequestListenerRebind()
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -111,6 +122,12 @@ class MainActivity : FlutterActivity() {
                         tryRequestListenerRebind()
                     }
                     result.success(connected)
+                }
+                "forceRebindListenerService" -> {
+                    forceRebindListenerService(result)
+                }
+                "openAutostartSettings" -> {
+                    result.success(openAutostartSettings())
                 }
                 "sendTestDetectionNotification" -> {
                     val sent = CerahNotificationListener.sendTestDetectionNotification(
@@ -229,6 +246,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        isActivityDestroyed = true
         shareChannel?.setMethodCallHandler(null)
         shareChannel = null
         notificationChannel?.setMethodCallHandler(null)
@@ -327,6 +345,19 @@ class MainActivity : FlutterActivity() {
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP,
             )
+
+            // Cegah MIUI/HyperOS memutus listener permanen pasca-toggle komponen launcher
+            if (isNotificationAccessGranted()) {
+                tryRequestListenerRebind()
+                val appContext = applicationContext
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (CerahNotificationListener.isNotificationAccessGranted(appContext) &&
+                        !CerahNotificationListener.isServiceConnected()
+                    ) {
+                        CerahNotificationListener.tryRequestRebind(appContext)
+                    }
+                }, 600L)
+            }
         } catch (_: Exception) {
             // Abaikan tanpa logging sesuai aturan privasi & anti-crash OS
         }
@@ -436,25 +467,14 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun isNotificationAccessGranted(): Boolean {
-        val enabledListeners = Settings.Secure.getString(
-            contentResolver,
-            "enabled_notification_listeners",
-        ) ?: return false
-
-        val component = ComponentName(this, CerahNotificationListener::class.java)
-        val fullName = component.flattenToString()
-        val shortName = component.flattenToShortString()
-        return enabledListeners.split(':').any { entry ->
-            val trimmed = entry.trim()
-            trimmed == fullName || trimmed == shortName
-        }
+        return CerahNotificationListener.isNotificationAccessGranted(applicationContext)
     }
 
     private fun tryRequestListenerRebind() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
                 NotificationListenerService.requestRebind(
-                    ComponentName(this, CerahNotificationListener::class.java),
+                    ComponentName(applicationContext, CerahNotificationListener::class.java),
                 )
             } catch (_: SecurityException) {
                 // Abaikan tanpa logging
@@ -462,6 +482,144 @@ class MainActivity : FlutterActivity() {
                 // Abaikan tanpa logging
             }
         }
+    }
+
+    /**
+     * Memaksa `NotificationManagerService` menyambung ulang `CerahNotificationListener` secara
+     * instan (0 detik tunggu) tanpa mencabut izin Notification Access dan tanpa memicu dialog
+     * countdown 10 detik pada Xiaomi MIUI/HyperOS.
+     */
+    private fun forceRebindListenerService(result: MethodChannel.Result) {
+        if (!isNotificationAccessGranted()) {
+            result.success(false)
+            return
+        }
+
+        val appContext = applicationContext
+        val component = ComponentName(appContext, CerahNotificationListener::class.java)
+        val pm = appContext.packageManager
+
+        tryRequestListenerRebind()
+
+        try {
+            pm.setComponentEnabledSetting(
+                component,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        } catch (_: Exception) {
+            // Abaikan tanpa logging
+        } finally {
+            try {
+                pm.setComponentEnabledSetting(
+                    component,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            } catch (_: Exception) {
+                // Abaikan tanpa logging
+            }
+        }
+
+        tryRequestListenerRebind()
+
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (!CerahNotificationListener.isServiceConnected()) {
+                CerahNotificationListener.tryRequestRebind(appContext)
+            }
+            if (!isActivityDestroyed) {
+                try {
+                    result.success(CerahNotificationListener.isServiceConnected())
+                } catch (_: Exception) {
+                    // Abaikan tanpa logging
+                }
+            }
+        }, 450L)
+    }
+
+    private fun openAutostartSettings(): Boolean {
+        val oemAutostartComponents = listOf(
+            // Xiaomi / HyperOS / MIUI
+            ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            ),
+            ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.powercenter.PowerSettings",
+            ),
+            // ColorOS / Oppo / Realme / OnePlus (Oplus)
+            ComponentName(
+                "com.coloros.safecenter",
+                "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            ),
+            ComponentName(
+                "com.coloros.safecenter",
+                "com.coloros.safecenter.startupapp.StartupAppListActivity",
+            ),
+            ComponentName(
+                "com.oplus.safecenter",
+                "com.oplus.safecenter.permission.startup.StartupAppListActivity",
+            ),
+            ComponentName(
+                "com.oppo.safe",
+                "com.oppo.safe.permission.startup.StartupAppListActivity",
+            ),
+            // Vivo / iQOO
+            ComponentName(
+                "com.vivo.permissionmanager",
+                "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+            ),
+            ComponentName(
+                "com.iqoo.secure",
+                "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager",
+            ),
+            ComponentName(
+                "com.iqoo.secure",
+                "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+            ),
+            // Samsung One UI
+            ComponentName(
+                "com.samsung.android.lool",
+                "com.samsung.android.sm.battery.ui.BatteryActivity",
+            ),
+            ComponentName(
+                "com.samsung.android.lool",
+                "com.samsung.android.sm.ui.battery.BatteryActivity",
+            ),
+            ComponentName(
+                "com.samsung.android.sm",
+                "com.samsung.android.sm.ui.battery.BatteryActivity",
+            ),
+            // Huawei / Honor / Asus / OnePlus legacy
+            ComponentName(
+                "com.huawei.systemmanager",
+                "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            ),
+            ComponentName(
+                "com.asus.mobilemanager",
+                "com.asus.mobilemanager.autostart.AutoStartActivity",
+            ),
+            ComponentName(
+                "com.oneplus.security",
+                "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity",
+            ),
+        )
+
+        for (component in oemAutostartComponents) {
+            try {
+                val intent = Intent().apply {
+                    this.component = component
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                return true
+            } catch (_: Exception) {
+                // Coba intent OEM berikutnya tanpa logging
+            }
+        }
+
+        return openAppDetailsSettings()
     }
 
     private fun openNotificationAccessSettings(): Boolean {

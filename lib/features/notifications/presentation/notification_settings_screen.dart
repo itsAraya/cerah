@@ -26,6 +26,7 @@ class _NotificationSettingsScreenState
   bool _isNotificationAccessGranted = false;
   bool _isPostNotificationGranted = false;
   bool _isListenerServiceConnected = false;
+  bool _isRebindingListener = false;
   Set<String> _whitelistedPackages =
       Set<String>.from(BankNotificationParser.defaultWhitelistedPackages);
   String? _lastRejectedSimulationMessage;
@@ -101,6 +102,43 @@ class _NotificationSettingsScreenState
     final granted = await service.requestPostNotificationPermission();
     if (!mounted) return;
     setState(() => _isPostNotificationGranted = granted);
+  }
+
+  Future<void> _handleForceRebind() async {
+    if (_isRebindingListener) return;
+    setState(() => _isRebindingListener = true);
+
+    try {
+      final service = ref.read(notificationListenerServiceProvider);
+      final rebindOk = await service.forceRebindListenerService();
+      final connected =
+          rebindOk ? true : await service.isListenerServiceConnected();
+      if (!mounted) return;
+
+      setState(() => _isListenerServiceConnected = connected);
+
+      final strings = AppStrings.of(context);
+      if (connected) {
+        showCerahSnackBar(
+          context,
+          message: strings.rebindSuccessSnackbar,
+          tone: CerahSnackBarTone.success,
+          icon: Icons.sync_rounded,
+        );
+      } else {
+        showCerahSnackBar(
+          context,
+          message: strings.rebindPendingSnackbar,
+          tone: CerahSnackBarTone.info,
+          icon: Icons.info_outline_rounded,
+          duration: const Duration(seconds: 4),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRebindingListener = false);
+      }
+    }
   }
 
   Future<void> _handleSendTestNotification() async {
@@ -633,18 +671,86 @@ class _NotificationSettingsScreenState
                     ),
                   ),
                   const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
-                    key: const Key('btn_send_test_notification'),
-                    onPressed: _handleSendTestNotification,
-                    icon: const Icon(
-                      Icons.notifications_active_outlined,
-                      size: 18,
-                    ),
-                    label: Text(strings.sendTestNotificationButton),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: palette.softContainer,
-                      foregroundColor: palette.softContainerText,
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (_isNotificationAccessGranted)
+                        _isListenerServiceConnected
+                            ? FilledButton.tonalIcon(
+                                key: const Key('btn_force_rebind_listener'),
+                                onPressed: _isRebindingListener
+                                    ? null
+                                    : _handleForceRebind,
+                                icon: _isRebindingListener
+                                    ? SizedBox(
+                                        key: const Key(
+                                          'rebind_loading_indicator',
+                                        ),
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: palette.softContainerText,
+                                        ),
+                                      )
+                                    : const Icon(Icons.sync_rounded, size: 18),
+                                label: Text(
+                                  _isRebindingListener
+                                      ? strings.rebindingButtonLabel
+                                      : strings.forceRebindButton,
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: palette.softContainer,
+                                  foregroundColor: palette.softContainerText,
+                                ),
+                              )
+                            : FilledButton.icon(
+                                key: const Key('btn_force_rebind_listener'),
+                                onPressed: _isRebindingListener
+                                    ? null
+                                    : _handleForceRebind,
+                                icon: _isRebindingListener
+                                    ? SizedBox(
+                                        key: const Key(
+                                          'rebind_loading_indicator',
+                                        ),
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: palette.isDark
+                                              ? const Color(0xFF081E2E)
+                                              : Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(Icons.sync_rounded, size: 18),
+                                label: Text(
+                                  _isRebindingListener
+                                      ? strings.rebindingButtonLabel
+                                      : strings.forceRebindButton,
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: palette.primaryAction,
+                                  foregroundColor: palette.isDark
+                                      ? const Color(0xFF081E2E)
+                                      : Colors.white,
+                                ),
+                              ),
+                      FilledButton.tonalIcon(
+                        key: const Key('btn_send_test_notification'),
+                        onPressed: _handleSendTestNotification,
+                        icon: const Icon(
+                          Icons.notifications_active_outlined,
+                          size: 18,
+                        ),
+                        label: Text(strings.sendTestNotificationButton),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: palette.softContainer,
+                          foregroundColor: palette.softContainerText,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -686,6 +792,49 @@ class _NotificationSettingsScreenState
                       foregroundColor: palette.softContainerText,
                     ),
                     child: Text(strings.openBatterySettingsButton),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              key: const Key('autostart_settings_card'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.backgroundCanvas,
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    strings.autostartSettingsTitle,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    strings.autostartSettingsDesc,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    key: const Key('btn_open_autostart_settings'),
+                    onPressed: service.openAutostartSettings,
+                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                    label: Text(strings.openAutostartSettingsButton),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: palette.softContainer,
+                      foregroundColor: palette.softContainerText,
+                    ),
                   ),
                 ],
               ),

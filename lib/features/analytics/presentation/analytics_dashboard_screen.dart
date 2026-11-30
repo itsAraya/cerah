@@ -151,7 +151,7 @@ class _AnalyticsDashboardScreenState
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Text(
-              'Gagal memuat analitik: $err',
+              strings.analyticsLoadError(err.toString()),
               style: TextStyle(color: palette.deficitAlert),
             ),
           ),
@@ -500,7 +500,11 @@ class _AnalyticsDashboardScreenState
           else
             SizedBox(
               height: 210,
-              child: _buildCashflowBarChart(snapshot.monthlySeries, palette),
+              child: _buildCashflowBarChart(
+                snapshot.monthlySeries,
+                palette,
+                strings,
+              ),
             ),
         ],
       ),
@@ -510,6 +514,7 @@ class _AnalyticsDashboardScreenState
   Widget _buildCashflowBarChart(
     List<MonthlyCashflowPoint> series,
     AppPalette palette,
+    AppStrings strings,
   ) {
     var maxNet = 0;
     var minNet = 0;
@@ -574,7 +579,10 @@ class _AnalyticsDashboardScreenState
                 return Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: Text(
-                    AnalyticsEngine.formatCompactRupiahAxis(value.round()),
+                    AnalyticsEngine.formatCompactRupiahAxis(
+                      value.round(),
+                      isEn: strings.isEn,
+                    ),
                     textAlign: TextAlign.right,
                     style: TextStyle(
                       fontSize: 10,
@@ -593,18 +601,19 @@ class _AnalyticsDashboardScreenState
               reservedSize: 26,
               getTitlesWidget: (value, meta) {
                 final idx = value.round();
-                if (idx < 0 || idx >= series.length) {
-                  return const SizedBox.shrink();
-                }
-                if (series.length >= 12 &&
-                    idx.isOdd &&
-                    idx != series.length - 1) {
+                if (!AnalyticsEngine.shouldShowCashflowBottomLabel(
+                  index: idx,
+                  seriesLength: series.length,
+                )) {
                   return const SizedBox.shrink();
                 }
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    series[idx].label,
+                    AnalyticsEngine.shortMonthLabel(
+                      series[idx].month,
+                      isEn: strings.isEn,
+                    ),
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -816,7 +825,7 @@ class _AnalyticsDashboardScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
-                    Icons.auto_awesome_rounded,
+                    Icons.info_outline_rounded,
                     size: 16,
                     color: palette.warningIndicator,
                   ),
@@ -982,7 +991,10 @@ class _AnalyticsDashboardScreenState
                 return Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: Text(
-                    AnalyticsEngine.formatCompactRupiahAxis(value.round()),
+                    AnalyticsEngine.formatCompactRupiahAxis(
+                      value.round(),
+                      isEn: strings.isEn,
+                    ),
                     textAlign: TextAlign.right,
                     style: TextStyle(
                       fontSize: 10,
@@ -1009,9 +1021,9 @@ class _AnalyticsDashboardScreenState
                   case 1:
                     label = strings.chartNowLabel;
                   case 2:
-                    label = '+${midHorizonMonths}B';
+                    label = strings.chartHorizonOffsetLabel(midHorizonMonths);
                   case 3:
-                    label = '+${projection.months}B';
+                    label = strings.chartHorizonOffsetLabel(projection.months);
                   default:
                     return const SizedBox.shrink();
                 }
