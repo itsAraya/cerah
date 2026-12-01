@@ -31,7 +31,7 @@ typedef ExternalUrlOpener = Future<bool> Function(String url);
 /// - Seluruh channel Android dibungkus guard ketat `if (!kIsWeb && Platform.isAndroid)`.
 class AppUpdateService {
   /// Harus selalu selaras dengan `version:` pada `pubspec.yaml`.
-  static const String defaultAppVersion = '1.0.0';
+  static const String defaultAppVersion = '1.1.0';
 
   /// Diisi otomatis saat build tag GitHub Actions via `--dart-define=CERAH_APP_VERSION=...`.
   static const String compiledAppVersion = String.fromEnvironment(
@@ -364,37 +364,37 @@ class AppUpdateService {
   static AppReleaseInfo samplePreviewRelease({required bool isEn}) {
     if (isEn) {
       return const AppReleaseInfo(
-        tagName: 'v1.1.0',
-        versionName: '1.1.0',
-        releaseTitle: 'Cerah v1.1.0',
+        tagName: 'v1.2.0',
+        versionName: '1.2.0',
+        releaseTitle: 'Cerah v1.2.0',
         changelogLines: [
           'Automatic GitHub Releases with direct 1-click APK downloads',
           'In-App Update Checker with clean What\'s New changelog sheet',
           'Instant Rebind & OEM Autostart shortcut for Bank Notification Listener',
-          'Improved 1-Year Monthly Cashflow chart labels & EN/ID localization',
+          'Flexible Analytics periods, auto-granularity & smooth custom projections',
         ],
         rawBody: '',
         downloadUrl:
-            'https://github.com/itsAraya/cerah/releases/download/v1.1.0/cerah-v1.1.0.apk',
-        releasePageUrl: 'https://github.com/itsAraya/cerah/releases/tag/v1.1.0',
-        publishedAtIso: '2026-11-30T10:00:00Z',
+            'https://github.com/itsAraya/cerah/releases/download/v1.2.0/cerah-v1.2.0.apk',
+        releasePageUrl: 'https://github.com/itsAraya/cerah/releases/tag/v1.2.0',
+        publishedAtIso: '2026-12-01T10:00:00Z',
       );
     }
     return const AppReleaseInfo(
-      tagName: 'v1.1.0',
-      versionName: '1.1.0',
-      releaseTitle: 'Cerah v1.1.0',
+      tagName: 'v1.2.0',
+      versionName: '1.2.0',
+      releaseTitle: 'Cerah v1.2.0',
       changelogLines: [
         'Rilis otomatis GitHub Releases dengan unduhan APK 1-klik tanpa login',
         'Pemeriksa Pembaruan otomatis di dalam aplikasi lengkap dengan catatan perubahan',
         'Tombol Sambungkan Ulang Instan & pintasan Autostart OEM untuk Notifikasi Bank',
-        'Perbaikan label grafik arus kas 1 Tahun & penyelarasan bahasa ID/EN',
+        'Periode Analitik fleksibel, auto-granularity & proyeksi kustom halus',
       ],
       rawBody: '',
       downloadUrl:
-          'https://github.com/itsAraya/cerah/releases/download/v1.1.0/cerah-v1.1.0.apk',
-      releasePageUrl: 'https://github.com/itsAraya/cerah/releases/tag/v1.1.0',
-      publishedAtIso: '2026-11-30T10:00:00Z',
+          'https://github.com/itsAraya/cerah/releases/download/v1.2.0/cerah-v1.2.0.apk',
+      releasePageUrl: 'https://github.com/itsAraya/cerah/releases/tag/v1.2.0',
+      publishedAtIso: '2026-12-01T10:00:00Z',
     );
   }
 }
