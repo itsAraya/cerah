@@ -34,6 +34,8 @@ class MainActivity : FlutterActivity() {
         private const val EXTERNAL_URL_CHANNEL = "com.cerah.app/external_url"
         private const val SHARED_FILE_PREFIX = "shared_receipt_"
         private const val ORPHAN_FILE_MAX_AGE_MS = 5 * 60 * 1000L // 5 menit
+        private const val MAX_SHARED_IMAGE_BYTES = 20L * 1024L * 1024L // 20 MB
+        private const val COPY_BUFFER_SIZE = 8192
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 4101
     }
 
@@ -854,14 +856,44 @@ class MainActivity : FlutterActivity() {
         )
 
         return try {
+            var exceededLimit = false
+            var totalBytes = 0L
             val copied = contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(tempFile).use { output ->
-                    input.copyTo(output)
+                    val buffer = ByteArray(COPY_BUFFER_SIZE)
+                    while (true) {
+                        val bytesRead = input.read(buffer)
+                        if (bytesRead == -1) break
+                        if (bytesRead == 0) continue
+                        totalBytes += bytesRead.toLong()
+                        if (totalBytes > MAX_SHARED_IMAGE_BYTES) {
+                            exceededLimit = true
+                            break
+                        }
+                        output.write(buffer, 0, bytesRead)
+                    }
+                    if (!exceededLimit) {
+                        output.flush()
+                    }
                 }
                 true
             } ?: false
 
-            if (copied && tempFile.exists() && tempFile.length() > 0L) {
+            if (exceededLimit) {
+                try {
+                    if (tempFile.exists()) {
+                        tempFile.delete()
+                    }
+                } catch (_: Exception) {
+                    // Abaikan error hapus file parsial; dilarang mencatat log URI/konten sensitif
+                }
+                return mapOf(
+                    "type" to "error",
+                    "errorMessage" to "Ukuran gambar struk terlalu besar (maksimal 20 MB).",
+                )
+            }
+
+            if (copied && totalBytes > 0L && tempFile.exists() && tempFile.length() > 0L) {
                 mapOf(
                     "type" to "image",
                     "imagePath" to tempFile.absolutePath,
