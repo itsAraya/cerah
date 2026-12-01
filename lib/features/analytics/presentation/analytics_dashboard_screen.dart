@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,8 +24,14 @@ class AnalyticsDashboardScreen extends ConsumerStatefulWidget {
 
 class _AnalyticsDashboardScreenState
     extends ConsumerState<AnalyticsDashboardScreen> {
-  int _selectedCashflowMonths = 6; // 3 | 6 | 12
-  int _selectedProjectionHorizon = 12; // 3 | 6 | 12 | 36
+  static const List<int> _projectionPresets = [1, 3, 6, 12, 36];
+
+  AnalyticsPeriodQuery _selectedPeriod =
+      const AnalyticsPeriodQuery.sixMonths();
+  int _selectedProjectionHorizon = 12; // 1..60 bulan
+
+  bool get _isCustomProjectionHorizon =>
+      !_projectionPresets.contains(_selectedProjectionHorizon);
 
   IconData _getCategoryIcon(String categoryId, String iconName) {
     switch (categoryId) {
@@ -93,13 +100,121 @@ class _AnalyticsDashboardScreenState
     }
   }
 
+  String _periodShortTitle(AnalyticsSnapshot snapshot, AppStrings strings) {
+    switch (snapshot.periodQuery.preset) {
+      case AnalyticsPeriodPreset.currentCycle:
+        return strings.analyticsPeriodCurrentCycle;
+      case AnalyticsPeriodPreset.oneMonth:
+        return strings.analyticsPeriodOneMonth;
+      case AnalyticsPeriodPreset.threeMonths:
+        return strings.horizonShortLabel(3);
+      case AnalyticsPeriodPreset.sixMonths:
+        return strings.horizonShortLabel(6);
+      case AnalyticsPeriodPreset.oneYear:
+        return strings.horizonShortLabel(12);
+      case AnalyticsPeriodPreset.custom:
+        return strings.analyticsPeriodCustom;
+    }
+  }
+
+  String _granularityLabel(
+    CashflowGranularity granularity,
+    AppStrings strings,
+  ) {
+    switch (granularity) {
+      case CashflowGranularity.daily:
+        return strings.analyticsGranularityDaily;
+      case CashflowGranularity.weekly:
+        return strings.analyticsGranularityWeekly;
+      case CashflowGranularity.monthly:
+        return strings.analyticsGranularityMonthly;
+    }
+  }
+
+  Future<void> _pickCustomDateRange(AnalyticsSnapshot snapshot) async {
+    final nowMs = ref.read(transactionClockProvider)();
+    final nowDate = DateTime.fromMillisecondsSinceEpoch(nowMs);
+    final today = DateTime(nowDate.year, nowDate.month, nowDate.day);
+    final firstDate = DateTime(2020, 1, 1);
+
+    DateTime clampDate(DateTime d) {
+      final pure = DateTime(d.year, d.month, d.day);
+      if (pure.isAfter(today)) return today;
+      if (pure.isBefore(firstDate)) return firstDate;
+      return pure;
+    }
+
+    final initialStart = snapshot.rangeStartMs > 0
+        ? clampDate(DateTime.fromMillisecondsSinceEpoch(snapshot.rangeStartMs))
+        : clampDate(today.subtract(const Duration(days: 13)));
+    final initialEnd = snapshot.rangeEndMs > 0
+        ? clampDate(DateTime.fromMillisecondsSinceEpoch(snapshot.rangeEndMs))
+        : today;
+    final orderedStart =
+        initialStart.isAfter(initialEnd) ? initialEnd : initialStart;
+
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: firstDate,
+      lastDate: today,
+      initialDateRange: DateTimeRange(start: orderedStart, end: initialEnd),
+    );
+    if (picked == null || !mounted) return;
+
+    final startMs = DateTime(
+      picked.start.year,
+      picked.start.month,
+      picked.start.day,
+    ).millisecondsSinceEpoch;
+    final endMs = DateTime(
+      picked.end.year,
+      picked.end.month,
+      picked.end.day,
+      23,
+      59,
+      59,
+      999,
+    ).millisecondsSinceEpoch;
+
+    setState(() {
+      _selectedPeriod = AnalyticsPeriodQuery.custom(
+        startMs: startMs,
+        endMs: endMs,
+      );
+    });
+  }
+
+  Future<void> _openCustomHorizonSheet() async {
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppPalette.of(context).surfaceCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadii.sheet),
+        ),
+      ),
+      builder: (_) => _CustomProjectionHorizonSheet(
+        initialMonths: _selectedProjectionHorizon,
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _selectedProjectionHorizon = selected.clamp(
+        AnalyticsEngine.minProjectionHorizonMonths,
+        AnalyticsEngine.maxProjectionHorizonMonths,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(appPreferencesProvider);
     final strings = AppStrings.of(context);
     final palette = AppPalette.of(context);
     final snapshotAsync =
-        ref.watch(analyticsSnapshotProvider(_selectedCashflowMonths));
+        ref.watch(analyticsSnapshotForPeriodProvider(_selectedPeriod));
 
     return Scaffold(
       backgroundColor: palette.backgroundCanvas,
@@ -135,6 +250,8 @@ class _AnalyticsDashboardScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _buildUnifiedPeriodSelectorCard(snapshot, palette, strings),
+              const SizedBox(height: 16),
               _buildNetWorthAndCashflowHero(snapshot, palette, strings),
               const SizedBox(height: 20),
               _buildMonthlyCashflowChartCard(snapshot, palette, strings),
@@ -160,6 +277,189 @@ class _AnalyticsDashboardScreenState
     );
   }
 
+  Widget _buildUnifiedPeriodSelectorCard(
+    AnalyticsSnapshot snapshot,
+    AppPalette palette,
+    AppStrings strings,
+  ) {
+    final showRangeBadge =
+        _selectedPeriod.preset == AnalyticsPeriodPreset.custom ||
+            _selectedPeriod.preset == AnalyticsPeriodPreset.currentCycle;
+    final rangeText = AnalyticsEngine.formatDateRangeLabel(
+      startMs: snapshot.rangeStartMs,
+      endMs: snapshot.rangeEndMs,
+      isEn: strings.isEn,
+    );
+
+    return Container(
+      key: const Key('analytics_period_selector_card'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: palette.surfaceCard,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(color: palette.surfaceBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.date_range_rounded,
+                size: 16,
+                color: palette.primaryAction,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  strings.analyticsPeriodSectionLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _SmoothOptionPill(
+                pillKey: const Key('period_preset_cycle'),
+                label: strings.analyticsPeriodCurrentCycle,
+                selected:
+                    _selectedPeriod.preset == AnalyticsPeriodPreset.currentCycle,
+                palette: palette,
+                onTap: () {
+                  setState(() {
+                    _selectedPeriod =
+                        const AnalyticsPeriodQuery.currentCycle();
+                  });
+                },
+              ),
+              _SmoothOptionPill(
+                pillKey: const Key('period_preset_1m'),
+                label: strings.analyticsPeriodOneMonth,
+                selected:
+                    _selectedPeriod.preset == AnalyticsPeriodPreset.oneMonth,
+                palette: palette,
+                onTap: () {
+                  setState(() {
+                    _selectedPeriod = const AnalyticsPeriodQuery.oneMonth();
+                  });
+                },
+              ),
+              _SmoothOptionPill(
+                pillKey: const Key('cashflow_range_3'),
+                label: strings.horizonShortLabel(3),
+                selected:
+                    _selectedPeriod.preset == AnalyticsPeriodPreset.threeMonths,
+                palette: palette,
+                onTap: () {
+                  setState(() {
+                    _selectedPeriod = const AnalyticsPeriodQuery.threeMonths();
+                  });
+                },
+              ),
+              _SmoothOptionPill(
+                pillKey: const Key('cashflow_range_6'),
+                label: strings.horizonShortLabel(6),
+                selected:
+                    _selectedPeriod.preset == AnalyticsPeriodPreset.sixMonths,
+                palette: palette,
+                onTap: () {
+                  setState(() {
+                    _selectedPeriod = const AnalyticsPeriodQuery.sixMonths();
+                  });
+                },
+              ),
+              _SmoothOptionPill(
+                pillKey: const Key('cashflow_range_12'),
+                label: strings.horizonShortLabel(12),
+                selected:
+                    _selectedPeriod.preset == AnalyticsPeriodPreset.oneYear,
+                palette: palette,
+                onTap: () {
+                  setState(() {
+                    _selectedPeriod = const AnalyticsPeriodQuery.oneYear();
+                  });
+                },
+              ),
+              _SmoothOptionPill(
+                pillKey: const Key('period_preset_custom'),
+                label: strings.analyticsPeriodCustom,
+                icon: Icons.tune_rounded,
+                selected:
+                    _selectedPeriod.preset == AnalyticsPeriodPreset.custom,
+                palette: palette,
+                onTap: () => _pickCustomDateRange(snapshot),
+              ),
+            ],
+          ),
+          if (showRangeBadge) ...[
+            const SizedBox(height: 10),
+            InkWell(
+              key: const Key('active_period_range_badge'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: _selectedPeriod.preset == AnalyticsPeriodPreset.custom
+                  ? () => _pickCustomDateRange(snapshot)
+                  : null,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.softContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.calendar_today_rounded,
+                      size: 12,
+                      color: palette.softContainerText,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        rangeText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: palette.softContainerText,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    if (_selectedPeriod.preset ==
+                        AnalyticsPeriodPreset.custom) ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.edit_rounded,
+                        size: 12,
+                        color: palette.softContainerText,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildNetWorthAndCashflowHero(
     AnalyticsSnapshot snapshot,
     AppPalette palette,
@@ -168,6 +468,7 @@ class _AnalyticsDashboardScreenState
     final isNegativeNetWorth = snapshot.currentNetWorth < 0;
     final savingsRate = snapshot.periodSavingsRatePermille;
     final isPositiveSavings = (savingsRate ?? 0) >= 0;
+    final periodTitle = _periodShortTitle(snapshot, strings);
 
     return Container(
       key: const Key('analytics_net_worth_card'),
@@ -262,7 +563,7 @@ class _AnalyticsDashboardScreenState
             children: [
               Expanded(
                 child: _buildCashflowMetricItem(
-                  label: strings.periodIncomeLabel(snapshot.monthsWindow),
+                  label: strings.periodIncomeForLabel(periodTitle),
                   amount: snapshot.periodTotalIncome,
                   color: palette.positiveIndicator,
                   prefix: '+',
@@ -272,7 +573,7 @@ class _AnalyticsDashboardScreenState
               const SizedBox(width: 12),
               Expanded(
                 child: _buildCashflowMetricItem(
-                  label: strings.periodExpenseLabel(snapshot.monthsWindow),
+                  label: strings.periodExpenseForLabel(periodTitle),
                   amount: snapshot.periodTotalExpense,
                   color: palette.textPrimary,
                   prefix: '-',
@@ -423,7 +724,8 @@ class _AnalyticsDashboardScreenState
     AppPalette palette,
     AppStrings strings,
   ) {
-    final hasAnyDataInWindow = snapshot.monthlySeries.any(
+    final series = snapshot.cashflowSeries;
+    final hasAnyDataInWindow = series.any(
       (p) => p.totalIncome > 0 || p.totalExpense > 0,
     );
 
@@ -439,13 +741,39 @@ class _AnalyticsDashboardScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            strings.monthlyCashflowChartTitle,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: palette.textPrimary,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  strings.monthlyCashflowChartTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                key: const Key('cashflow_granularity_badge'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: palette.softContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  _granularityLabel(snapshot.cashflowGranularity, strings),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: palette.softContainerText,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(
@@ -454,39 +782,6 @@ class _AnalyticsDashboardScreenState
               fontSize: 12,
               color: palette.textSecondary,
             ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final months in const [3, 6, 12])
-                ChoiceChip(
-                  key: Key('cashflow_range_$months'),
-                  side: BorderSide.none,
-                  label: Text(strings.horizonShortLabel(months)),
-                  selected: _selectedCashflowMonths == months,
-                  selectedColor: palette.primaryAction,
-                  backgroundColor: palette.softContainer,
-                  checkmarkColor:
-                      palette.isDark ? const Color(0xFF081E2E) : Colors.white,
-                  visualDensity: VisualDensity.compact,
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: _selectedCashflowMonths == months
-                        ? (palette.isDark
-                            ? const Color(0xFF081E2E)
-                            : Colors.white)
-                        : palette.softContainerText,
-                  ),
-                  onSelected: (_) {
-                    setState(() {
-                      _selectedCashflowMonths = months;
-                    });
-                  },
-                ),
-            ],
           ),
           const SizedBox(height: 16),
           if (!hasAnyDataInWindow)
@@ -501,7 +796,8 @@ class _AnalyticsDashboardScreenState
             SizedBox(
               height: 210,
               child: _buildCashflowBarChart(
-                snapshot.monthlySeries,
+                series,
+                snapshot.cashflowGranularity,
                 palette,
                 strings,
               ),
@@ -512,7 +808,8 @@ class _AnalyticsDashboardScreenState
   }
 
   Widget _buildCashflowBarChart(
-    List<MonthlyCashflowPoint> series,
+    List<CashflowBucketPoint> series,
+    CashflowGranularity granularity,
     AppPalette palette,
     AppStrings strings,
   ) {
@@ -532,10 +829,20 @@ class _AnalyticsDashboardScreenState
     final spanInt = max(100000, safeMaxInt - paddedMinInt);
     final intervalInt = max(25000, spanInt ~/ 4);
 
-    final barWidth =
-        series.length >= 12 ? 12.0 : (series.length >= 6 ? 18.0 : 26.0);
+    final double barWidth;
+    if (series.length >= 12) {
+      barWidth = 11.0;
+    } else if (series.length >= 8) {
+      barWidth = 14.0;
+    } else if (series.length >= 5) {
+      barWidth = 18.0;
+    } else {
+      barWidth = 26.0;
+    }
 
     return BarChart(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       BarChartData(
         minY: paddedMinInt.toDouble(),
         maxY: safeMaxInt.toDouble(),
@@ -598,26 +905,36 @@ class _AnalyticsDashboardScreenState
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 26,
+              reservedSize: 28,
               getTitlesWidget: (value, meta) {
                 final idx = value.round();
+                if ((value - idx).abs() > 0.01) {
+                  return const SizedBox.shrink();
+                }
                 if (!AnalyticsEngine.shouldShowCashflowBottomLabel(
                   index: idx,
                   seriesLength: series.length,
+                  granularity: granularity,
                 )) {
                   return const SizedBox.shrink();
                 }
+                final label = granularity == CashflowGranularity.monthly
+                    ? AnalyticsEngine.shortMonthLabel(
+                        series[idx].month,
+                        isEn: strings.isEn,
+                      )
+                    : series[idx].label;
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    AnalyticsEngine.shortMonthLabel(
-                      series[idx].month,
-                      isEn: strings.isEn,
-                    ),
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.visible,
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       color: palette.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 );
@@ -653,19 +970,17 @@ class _AnalyticsDashboardScreenState
     AppPalette palette,
     AppStrings strings,
   ) {
-    final projection =
-        snapshot.projectionsByHorizon[_selectedProjectionHorizon] ??
-        GrowthProjectionHorizon(
-          months: _selectedProjectionHorizon,
-          currentNetWorth: snapshot.currentNetWorth,
-          averageMonthlyNet: snapshot.averageMonthlyNet,
-          projectedDelta:
-              snapshot.averageMonthlyNet * _selectedProjectionHorizon,
-          projectedNetWorth: snapshot.currentNetWorth +
-              (snapshot.averageMonthlyNet * _selectedProjectionHorizon),
-          growthPermille: null,
-          monthsToBreakEven: snapshot.monthsToBreakEven,
-        );
+    final engine = ref.read(analyticsEngineProvider);
+    final projection = engine.calculateGrowthProjection(
+      currentNetWorth: snapshot.currentNetWorth,
+      averageMonthlyNet: snapshot.averageMonthlyNet,
+      horizonMonths: _selectedProjectionHorizon,
+      monthsToBreakEven: snapshot.monthsToBreakEven,
+    );
+
+    final customPillLabel = _isCustomProjectionHorizon
+        ? '${strings.analyticsPeriodCustom} (${strings.horizonShortLabel(_selectedProjectionHorizon)})'
+        : strings.analyticsPeriodCustom;
 
     return Container(
       key: const Key('growth_projection_card'),
@@ -700,102 +1015,105 @@ class _AnalyticsDashboardScreenState
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final horizon in AnalyticsEngine.defaultHorizons)
-                ChoiceChip(
-                  key: Key('projection_horizon_$horizon'),
-                  side: BorderSide.none,
-                  label: Text(strings.horizonShortLabel(horizon)),
+              for (final horizon in _projectionPresets)
+                _SmoothOptionPill(
+                  pillKey: Key('projection_horizon_$horizon'),
+                  label: strings.horizonShortLabel(horizon),
                   selected: _selectedProjectionHorizon == horizon,
-                  selectedColor: palette.primaryAction,
-                  backgroundColor: palette.softContainer,
-                  checkmarkColor:
-                      palette.isDark ? const Color(0xFF081E2E) : Colors.white,
-                  visualDensity: VisualDensity.compact,
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: _selectedProjectionHorizon == horizon
-                        ? (palette.isDark
-                            ? const Color(0xFF081E2E)
-                            : Colors.white)
-                        : palette.softContainerText,
-                  ),
-                  onSelected: (_) {
+                  palette: palette,
+                  onTap: () {
                     setState(() {
                       _selectedProjectionHorizon = horizon;
                     });
                   },
                 ),
+              _SmoothOptionPill(
+                pillKey: const Key('projection_horizon_custom'),
+                label: customPillLabel,
+                icon: Icons.tune_rounded,
+                selected: _isCustomProjectionHorizon,
+                palette: palette,
+                onTap: _openCustomHorizonSheet,
+              ),
             ],
           ),
           const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: palette.backgroundCanvas,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: palette.surfaceBorder),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      strings.estimateAheadLabel(
-                        strings.horizonShortLabel(_selectedProjectionHorizon),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 108),
+            child: Container(
+              key: const Key('projection_estimate_summary_box'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: palette.backgroundCanvas,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: palette.surfaceBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          strings.estimateAheadLabel(
+                            strings.horizonShortLabel(projection.months),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _buildGrowthStatusBadge(
+                        snapshot,
+                        projection,
+                        palette,
+                        strings,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      key: const Key('projected_net_worth_amount'),
+                      CurrencyFormatter.formatRupiah(
+                        projection.projectedNetWorth,
                       ),
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textSecondary,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: projection.projectedNetWorth < 0
+                            ? palette.deficitAlert
+                            : palette.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    _buildGrowthStatusBadge(
-                      snapshot,
-                      projection,
-                      palette,
-                      strings,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    strings.averageNetCashflowLabel(
+                      '${snapshot.averageMonthlyNet > 0 ? '+' : ''}${CurrencyFormatter.formatRupiah(snapshot.averageMonthlyNet)}',
                     ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    key: const Key('projected_net_worth_amount'),
-                    CurrencyFormatter.formatRupiah(
-                      projection.projectedNetWorth,
-                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: projection.projectedNetWorth < 0
-                          ? palette.deficitAlert
-                          : palette.textPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSecondary,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  strings.averageNetCashflowLabel(
-                    '${snapshot.averageMonthlyNet > 0 ? '+' : ''}${CurrencyFormatter.formatRupiah(snapshot.averageMonthlyNet)}',
-                  ),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textSecondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -930,11 +1248,16 @@ class _AnalyticsDashboardScreenState
     AppPalette palette,
     AppStrings strings,
   ) {
+    // Normalisasi seluruh titik pada ruang X tetap 0..3 agar transisi Y & gradien
+    // berjalan halus tanpa loncatan horizontal atau glitch saat horizon berubah.
     final currentNW = snapshot.currentNetWorth;
     final avgNet = snapshot.averageMonthlyNet;
     final prevMonthNW = currentNW - avgNet;
-    final midHorizonMonths = max(1, projection.months ~/ 2);
-    final midNW = currentNW + (avgNet * midHorizonMonths);
+    final isSingleMonth = projection.months == 1;
+    final midHorizonMonths = isSingleMonth ? 1 : (projection.months ~/ 2);
+    final midNW = isSingleMonth
+        ? currentNW + (avgNet ~/ 2)
+        : currentNW + (avgNet * midHorizonMonths);
     final endNW = projection.projectedNetWorth;
 
     final values = [prevMonthNW, currentNW, midNW, endNW];
@@ -956,6 +1279,8 @@ class _AnalyticsDashboardScreenState
         avgNet >= 0 ? palette.positiveIndicator : palette.deficitAlert;
 
     return LineChart(
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
       LineChartData(
         minX: 0,
         maxX: 3,
@@ -1014,6 +1339,9 @@ class _AnalyticsDashboardScreenState
               reservedSize: 26,
               getTitlesWidget: (value, meta) {
                 final step = value.round();
+                if ((value - step).abs() > 0.01) {
+                  return const SizedBox.shrink();
+                }
                 String label;
                 switch (step) {
                   case 0:
@@ -1021,7 +1349,9 @@ class _AnalyticsDashboardScreenState
                   case 1:
                     label = strings.chartNowLabel;
                   case 2:
-                    label = strings.chartHorizonOffsetLabel(midHorizonMonths);
+                    label = isSingleMonth
+                        ? strings.chartHalfMonthOffsetLabel
+                        : strings.chartHorizonOffsetLabel(midHorizonMonths);
                   case 3:
                     label = strings.chartHorizonOffsetLabel(projection.months);
                   default:
@@ -1035,6 +1365,7 @@ class _AnalyticsDashboardScreenState
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       color: palette.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 );
@@ -1080,6 +1411,7 @@ class _AnalyticsDashboardScreenState
     AppStrings strings,
   ) {
     final breakdowns = snapshot.categoryBreakdowns;
+    final periodTitle = _periodShortTitle(snapshot, strings);
 
     return Container(
       key: const Key('category_breakdown_card'),
@@ -1094,7 +1426,7 @@ class _AnalyticsDashboardScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            strings.categoryBreakdownTitle(snapshot.monthsWindow),
+            strings.categoryBreakdownTitleForPeriod(periodTitle),
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
@@ -1250,6 +1582,277 @@ class _AnalyticsDashboardScreenState
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Pil pemilih halus tanpa checkmark & tanpa border (`BorderSide.none`) dengan
+/// ukuran stabil agar bebas tumpang tindih teks saat transisi pilihan.
+class _SmoothOptionPill extends StatelessWidget {
+  final Key pillKey;
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final AppPalette palette;
+  final VoidCallback onTap;
+
+  const _SmoothOptionPill({
+    required this.pillKey,
+    required this.label,
+    this.icon,
+    required this.selected,
+    required this.palette,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedFg = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+    final fgColor = selected ? selectedFg : palette.softContainerText;
+    final bgColor = selected ? palette.primaryAction : palette.softContainer;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: pillKey,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 14, color: fgColor),
+                const SizedBox(width: 5),
+              ],
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: fgColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+                child: Text(label),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CustomProjectionHorizonSheet extends StatefulWidget {
+  final int initialMonths;
+
+  const _CustomProjectionHorizonSheet({
+    required this.initialMonths,
+  });
+
+  @override
+  State<_CustomProjectionHorizonSheet> createState() =>
+      _CustomProjectionHorizonSheetState();
+}
+
+class _CustomProjectionHorizonSheetState
+    extends State<_CustomProjectionHorizonSheet> {
+  late int _months;
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _months = widget.initialMonths.clamp(
+      AnalyticsEngine.minProjectionHorizonMonths,
+      AnalyticsEngine.maxProjectionHorizonMonths,
+    );
+    _controller = TextEditingController(text: _months.toString());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int? get _parsedValidMonths {
+    final raw = _controller.text.trim();
+    if (raw.isEmpty) return null;
+    final parsed = int.tryParse(raw);
+    if (parsed == null ||
+        parsed < AnalyticsEngine.minProjectionHorizonMonths ||
+        parsed > AnalyticsEngine.maxProjectionHorizonMonths) {
+      return null;
+    }
+    return parsed;
+  }
+
+  void _updateFromSlider(double value) {
+    final next = value.round().clamp(
+          AnalyticsEngine.minProjectionHorizonMonths,
+          AnalyticsEngine.maxProjectionHorizonMonths,
+        );
+    setState(() {
+      _months = next;
+      _controller.text = next.toString();
+      _controller.selection = TextSelection.fromPosition(
+        TextPosition(offset: _controller.text.length),
+      );
+    });
+  }
+
+  void _updateFromInput(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    setState(() {
+      if (parsed != null &&
+          parsed >= AnalyticsEngine.minProjectionHorizonMonths &&
+          parsed <= AnalyticsEngine.maxProjectionHorizonMonths) {
+        _months = parsed;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final strings = AppStrings.of(context);
+    final validMonths = _parsedValidMonths;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: SingleChildScrollView(
+        key: const Key('custom_horizon_sheet'),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: palette.surfaceBorder,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    strings.customHorizonSheetTitle,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: palette.textPrimary,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: palette.textSecondary,
+                  ),
+                  tooltip: strings.closeTooltip,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              strings.customHorizonSheetSubtitle,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: palette.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: palette.softContainer,
+                borderRadius: BorderRadius.circular(AppRadii.control),
+              ),
+              child: Text(
+                key: const Key('custom_horizon_summary_text'),
+                strings.customHorizonDurationSummary(_months),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: palette.softContainerText,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Slider(
+              key: const Key('custom_horizon_slider'),
+              value: _months.toDouble(),
+              min: AnalyticsEngine.minProjectionHorizonMonths.toDouble(),
+              max: AnalyticsEngine.maxProjectionHorizonMonths.toDouble(),
+              divisions: AnalyticsEngine.maxProjectionHorizonMonths -
+                  AnalyticsEngine.minProjectionHorizonMonths,
+              label: strings.horizonShortLabel(_months),
+              activeColor: palette.primaryAction,
+              onChanged: _updateFromSlider,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('custom_horizon_input'),
+              controller: _controller,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(2),
+              ],
+              onChanged: _updateFromInput,
+              decoration: InputDecoration(
+                labelText: strings.customHorizonMonthsInputLabel,
+                errorText:
+                    validMonths == null ? strings.customHorizonRangeError : null,
+                suffixText: strings.isEn ? 'mo' : 'bln',
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(strings.cancelButton),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    key: const Key('btn_apply_custom_horizon'),
+                    onPressed: validMonths == null
+                        ? null
+                        : () => Navigator.of(context).pop(validMonths),
+                    child: Text(strings.customHorizonApplyButton),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

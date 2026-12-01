@@ -32,6 +32,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   late final NotificationListenerService _notificationListenerService;
   bool _isProcessingSharedIntake = false;
   bool _isIntakeSheetOpen = false;
+  bool _isCheckingUpdateSilently = false;
+
+  bool get _isCurrentRoute =>
+      mounted && (ModalRoute.of(context)?.isCurrent ?? false);
 
   @override
   void initState() {
@@ -53,6 +57,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(appClockProvider.notifier).refresh();
+      if (_isCurrentRoute) {
+        unawaited(_checkForAppUpdateSilently());
+      }
     }
   }
 
@@ -89,21 +96,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Future<void> _checkForAppUpdateSilently() async {
-    if (!mounted || _isProcessingSharedIntake || _isIntakeSheetOpen) return;
-    final updateService = ref.read(appUpdateServiceProvider);
-    final result = await updateService.checkForUpdate(isManual: false);
-    if (!mounted || _isProcessingSharedIntake || _isIntakeSheetOpen) return;
-    if (!result.hasAvailableUpdate || result.release == null) return;
+    if (!mounted ||
+        _isCheckingUpdateSilently ||
+        _isProcessingSharedIntake ||
+        _isIntakeSheetOpen ||
+        !_isCurrentRoute) {
+      return;
+    }
 
-    _isIntakeSheetOpen = true;
+    _isCheckingUpdateSilently = true;
     try {
-      await showUpdateAvailableSheet(
-        context,
-        currentVersion: result.currentVersion,
-        release: result.release!,
-      );
+      final updateService = ref.read(appUpdateServiceProvider);
+      final result = await updateService.checkForUpdate(isManual: false);
+      if (!mounted ||
+          _isProcessingSharedIntake ||
+          _isIntakeSheetOpen ||
+          !_isCurrentRoute) {
+        return;
+      }
+      if (!result.hasAvailableUpdate || result.release == null) return;
+
+      _isIntakeSheetOpen = true;
+      try {
+        await showUpdateAvailableSheet(
+          context,
+          currentVersion: result.currentVersion,
+          release: result.release!,
+        );
+      } finally {
+        _isIntakeSheetOpen = false;
+      }
     } finally {
-      _isIntakeSheetOpen = false;
+      _isCheckingUpdateSilently = false;
     }
   }
 

@@ -49,6 +49,7 @@ void main() {
 
       // Strip build metadata & pre-release
       expect(AppUpdateParser.parseSemVer('v1.3.2+10302'), equals([1, 3, 2]));
+      expect(AppUpdateParser.normalizeVersionName('v1.2.3+10203'), equals('1.2.3'));
       expect(AppUpdateParser.parseSemVer('1.4.0-rc.1'), equals([1, 4, 0]));
       expect(AppUpdateParser.parseSemVer('1.5'), equals([1, 5, 0]));
 
@@ -295,6 +296,9 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
         calls.add(call);
+        if (call.method == 'getAppVersion') {
+          return '1.0.0';
+        }
         return true;
       });
       addTearDown(() {
@@ -321,5 +325,170 @@ void main() {
       expect(calls.first.method, 'openUrl');
       expect((calls.first.arguments as Map)['url'], validUrl);
     });
+
+    test(
+      'resolveInstalledVersion membaca versi runtime Android, men-cache di memori, dan dipakai checkForUpdate',
+      () async {
+        const channel = MethodChannel(AppUpdateService.externalUrlChannelName);
+        var getVersionCalls = 0;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getAppVersion') {
+            getVersionCalls++;
+            return 'v1.2.0+10200';
+          }
+          return null;
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+        });
+
+        final service = AppUpdateService(
+          currentVersionOverride: '1.0.0',
+          debugIsAndroidOverride: true,
+          debugIsLinuxOverride: false,
+          customChannel: channel,
+          customFetcher: (_) async => const ReleaseFetchResponse(
+            statusCode: 200,
+            body: sampleReleaseJson, // v1.2.0
+          ),
+        );
+
+        // Nilai awal sinkron adalah fallback sebelum resolve dipanggil
+        expect(service.currentVersion, '1.0.0');
+
+        final resolved1 = await service.resolveInstalledVersion();
+        final resolved2 = await service.resolveInstalledVersion();
+        expect(resolved1, '1.2.0');
+        expect(resolved2, '1.2.0');
+        expect(service.currentVersion, '1.2.0');
+        expect(service.displayVersion, 'v1.2.0');
+        // Hanya 1x panggilan MethodChannel karena hasil di-cache di memori
+        expect(getVersionCalls, 1);
+
+        // checkForUpdate memakai versi terpasang aktual (1.2.0 vs release v1.2.0 -> upToDate!)
+        final check = await service.checkForUpdate(isManual: true);
+        expect(check.status, UpdateCheckStatus.upToDate);
+        expect(check.currentVersion, '1.2.0');
+      },
+    );
+
+    test(
+      'resolveInstalledVersion fallback aman ke compiledAppVersion/override saat kosong, invalid SemVer, MissingPluginException, atau non-Android',
+      () async {
+        const channel = MethodChannel(AppUpdateService.externalUrlChannelName);
+
+        // 1. Kosong / whitespace / invalid SemVer -> fallback ke compiledAppVersion
+        for (final badValue in <String?>[null, '', '   ', 'dev-build', 'v1.-2.0']) {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'getAppVersion') return badValue;
+            return null;
+          });
+
+          final svc = AppUpdateService(
+            debugIsAndroidOverride: true,
+            customChannel: channel,
+          );
+          expect(
+            await svc.resolveInstalledVersion(),
+            AppUpdateParser.normalizeVersionName(
+              AppUpdateService.compiledAppVersion,
+            ),
+          );
+        }
+
+        // 2. MissingPluginException (channel tidak terdaftar) -> fallback aman tanpa crash
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+        final missingPluginSvc = AppUpdateService(
+          currentVersionOverride: '1.3.5',
+          debugIsAndroidOverride: true,
+          customChannel: channel,
+        );
+        expect(await missingPluginSvc.resolveInstalledVersion(), '1.3.5');
+
+        // 3. Guard non-Android -> tidak pernah memanggil MethodChannel
+        var nonAndroidCalls = 0;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+          nonAndroidCalls++;
+          return '9.9.9';
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+        });
+
+        final desktopSvc = AppUpdateService(
+          currentVersionOverride: '1.0.0',
+          debugIsAndroidOverride: false,
+          debugIsLinuxOverride: true,
+          customChannel: channel,
+        );
+        expect(await desktopSvc.resolveInstalledVersion(), '1.0.0');
+        expect(nonAndroidCalls, 0);
+      },
+    );
+
+    test(
+      'throttle 24 jam TIDAK terkunci saat offline/error/captive-portal 200 invalid, dan terkunci setelah respons valid',
+      () async {
+        var nowMs = DateTime(2026, 12, 1, 9, 0).millisecondsSinceEpoch;
+        var step = 0;
+        var fetchCalls = 0;
+
+        final service = AppUpdateService(
+          currentVersionOverride: '1.0.0',
+          debugIsAndroidOverride: false,
+          clock: () => nowMs,
+          customFetcher: (_) async {
+            fetchCalls++;
+            step++;
+            if (step == 1) return null; // offline / timeout
+            if (step == 2) return const ReleaseFetchResponse(statusCode: 503);
+            if (step == 3) {
+              // Captive portal Wi-Fi mengembalikan HTTP 200 berisi HTML bukan JSON GitHub
+              return const ReleaseFetchResponse(
+                statusCode: 200,
+                body: '<html><body>Login Wi-Fi</body></html>',
+              );
+            }
+            if (step == 4) {
+              // JSON kosong tanpa tag_name valid
+              return const ReleaseFetchResponse(statusCode: 200, body: '{}');
+            }
+            return const ReleaseFetchResponse(
+              statusCode: 200,
+              body: sampleReleaseJson,
+            );
+          },
+        );
+
+        final prefs = await SharedPreferences.getInstance();
+
+        // 1..4 gagal/invalid -> status offlineOrError dan throttle TIDAK disimpan
+        for (var i = 1; i <= 4; i++) {
+          final res = await service.checkForUpdate(isManual: false);
+          expect(res.status, UpdateCheckStatus.offlineOrError);
+          expect(prefs.getInt(AppUpdateService.prefKeyLastCheckMs), isNull);
+          expect(fetchCalls, i);
+          nowMs += 60 * 1000;
+        }
+
+        // 5. Kembali online & respons valid -> update ditemukan & throttle 24 jam tersimpan
+        final okRes = await service.checkForUpdate(isManual: false);
+        expect(okRes.status, UpdateCheckStatus.updateAvailable);
+        expect(prefs.getInt(AppUpdateService.prefKeyLastCheckMs), equals(nowMs));
+        expect(fetchCalls, 5);
+
+        // 6. 5 menit kemudian -> terkunci throttle 24 jam (0 HTTP call tambahan)
+        nowMs += 5 * 60 * 1000;
+        final throttled = await service.checkForUpdate(isManual: false);
+        expect(throttled.status, UpdateCheckStatus.throttled);
+        expect(fetchCalls, 5);
+      },
+    );
   });
 }

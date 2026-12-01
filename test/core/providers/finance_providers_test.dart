@@ -4,11 +4,16 @@ import 'package:cerah/core/models/pocket_model.dart';
 import 'package:cerah/core/models/transaction_model.dart';
 import 'package:cerah/core/providers/finance_providers.dart';
 import 'package:cerah/core/repositories/finance_repository.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUpAll(() {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+
   late AppDatabase db;
   late ProviderContainer container;
   final fixedNow = 1700000000000;

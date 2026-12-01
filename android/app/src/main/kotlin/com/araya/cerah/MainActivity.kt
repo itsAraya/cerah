@@ -231,6 +231,9 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(openExternalHttpsUrl(rawUrl))
                 }
+                "getAppVersion" -> {
+                    result.success(getInstalledAppVersion())
+                }
                 else -> result.notImplemented()
             }
         }
@@ -303,6 +306,23 @@ class MainActivity : FlutterActivity() {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun getInstalledAppVersion(): String? {
+        return try {
+            val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            packageInfo.versionName?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
         }
     }
 

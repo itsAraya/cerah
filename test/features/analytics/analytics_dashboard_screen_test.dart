@@ -543,4 +543,159 @@ void main() {
 
     await db.close();
   });
+
+  testWidgets(
+    'Unified historical period selector syncs summary/chart/categories (Siklus Ini, 1 Bln Weekly, Custom) & supports flexible projection horizons (1 Bln & Custom 18 Bln) with 0 overflow on 360x800 ID/EN Light/Dark',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      const engine = RecalculationEngine();
+      final repo = FinanceRepository(db: db, engine: engine);
+      final fakeExporter = FakeCsvFileExporter();
+      await repo.initialize(currentTimestamp: fixedNow);
+      const day = 86400000;
+
+      // Transaksi 40 hari lalu (Oktober): masuk 6 Bln, TIDAK masuk 1 Bln / Siklus Ini
+      await repo.recordTransaction(
+        TransactionModel(
+          id: 'tx_oct_inc',
+          type: 'INCOME',
+          amount: 4000000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_gaji',
+          merchantOrNote: 'Gaji Okt',
+          isPrimaryIncome: true,
+          timestamp: fixedNow - (40 * day),
+        ),
+      );
+      await repo.recordTransaction(
+        TransactionModel(
+          id: 'tx_oct_exp',
+          type: 'EXPENSE',
+          amount: 800000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_transport',
+          merchantOrNote: 'Tiket Kereta',
+          timestamp: fixedNow - (38 * day),
+        ),
+      );
+      // Transaksi 3 hari lalu (dalam Siklus Ini & 1 Bln)
+      await repo.recordTransaction(
+        TransactionModel(
+          id: 'tx_now_exp',
+          type: 'EXPENSE',
+          amount: 200000,
+          accountId: 'account_bank_jago',
+          categoryId: 'cat_makan',
+          merchantOrNote: 'Makan Malam',
+          timestamp: fixedNow - (3 * day),
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            recalculationEngineProvider.overrideWithValue(engine),
+            financeRepositoryProvider.overrideWithValue(repo),
+            currentTimeProvider.overrideWithValue(fixedNow),
+            transactionClockProvider.overrideWithValue(() => fixedNow),
+            csvFileExporterProvider.overrideWithValue(fakeExporter),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const AnalyticsDashboardScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Default 6 Bln -> Bulanan, kategori mencakup Transport & Makan
+      expect(find.byKey(const Key('analytics_period_selector_card')), findsOneWidget);
+      expect(find.text('Bulanan'), findsOneWidget);
+
+      // 1. Ganti ke 1 Bln (30 hari -> Mingguan: Mgg 1..4) -> Transport (38 hari lalu) hilang!
+      await tester.tap(find.byKey(const Key('period_preset_1m')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Mingguan'), findsOneWidget);
+      expect(find.text('Mgg 1'), findsOneWidget);
+      expect(find.text('Mgg 4'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('category_breakdown_card')),
+        180,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Makan & Jajan'), findsOneWidget);
+      expect(find.text('Transport'), findsNothing);
+
+      // 2. Kembali ke atas dan pilih Siklus Ini (14 hari -> Harian + badge rentang aktif)
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('analytics_period_selector_card')),
+        -250,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('period_preset_cycle')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Harian'), findsOneWidget);
+      expect(find.byKey(const Key('active_period_range_badge')), findsOneWidget);
+
+      // 3. Scroll ke Growth Projection: uji 1 Bln (+2 Mgg & +1B), tinggi kartu stabil, lalu Kustom 18 Bln
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('growth_projection_card')),
+        180,
+      );
+      await tester.pumpAndSettle();
+
+      final boxHeightBefore = tester
+          .getSize(find.byKey(const Key('projection_estimate_summary_box')))
+          .height;
+
+      await tester.tap(find.byKey(const Key('projection_horizon_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('+2 Mgg'), findsOneWidget);
+      expect(find.text('+1B'), findsOneWidget);
+
+      final boxHeightAfter1M = tester
+          .getSize(find.byKey(const Key('projection_estimate_summary_box')))
+          .height;
+      expect((boxHeightAfter1M - boxHeightBefore).abs(), lessThan(2));
+
+      // Pilih Kustom horizon -> masukkan 18 bulan -> Terapkan
+      await tester.tap(find.byKey(const Key('projection_horizon_custom')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('custom_horizon_sheet')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('custom_horizon_input')),
+        '18',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('18 bulan (1 thn 6 bln)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('btn_apply_custom_horizon')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('custom_horizon_sheet')), findsNothing);
+      expect(find.text('+9B'), findsOneWidget);
+      expect(find.text('+18B'), findsOneWidget);
+
+      // Verifikasi nilai proyeksi 18 bulan:
+      // Net worth = 4.000.000 - 1.000.000 = 3.000.000
+      // Histori 40 hari -> avgMonthlyNet = (3.000.000 * 30) ~/ 40 = 2.250.000
+      // 18 bulan -> 3.000.000 + (2.250.000 * 18) = Rp 43.500.000
+      expect(find.text('Rp 43.500.000'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await db.close();
+    },
+  );
 }

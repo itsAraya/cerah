@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cerah/core/database/app_database.dart';
@@ -15,6 +16,7 @@ import 'package:cerah/features/updates/data/app_update_service.dart';
 import 'package:cerah/features/updates/domain/app_update_models.dart';
 import 'package:cerah/features/updates/presentation/update_available_sheet.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -223,9 +225,252 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'Warm-resume (AppLifecycleState.resumed) memicu silent check pasca-gagal offline, menghormati throttle 24 jam, dan mencegah request paralel/sheet ganda',
+      (tester) async {
+        final ctx = await _createTestRepo();
+        try {
+          var isOnline = false;
+          var fetchCount = 0;
+          Completer<ReleaseFetchResponse?>? inFlightCompleter;
+
+          final updateService = AppUpdateService(
+            currentVersionOverride: '1.0.0',
+            debugIsAndroidOverride: false,
+            customFetcher: (_) {
+              fetchCount++;
+              if (!isOnline) {
+                return Future<ReleaseFetchResponse?>.value(null);
+              }
+              if (inFlightCompleter != null) {
+                return inFlightCompleter.future;
+              }
+              return Future<ReleaseFetchResponse?>.value(
+                ReleaseFetchResponse(
+                  statusCode: 200,
+                  body: _buildReleaseJson(tag: 'v1.1.0'),
+                ),
+              );
+            },
+          );
+
+          // 1. Cold start saat offline -> gagal diam-diam (sheet tidak muncul, throttle tidak terkunci)
+          await tester.pumpWidget(_wrapTestApp(
+            db: ctx.db,
+            repo: ctx.repo,
+            home: const HomeScreen(),
+            updateService: updateService,
+          ));
+          await tester.pumpAndSettle();
+          expect(fetchCount, 1);
+          expect(find.byKey(const Key('update_available_sheet')), findsNothing);
+
+          // 2. Kembali online dengan request in-flight -> dua kali warm-resume berturut-turut
+          //    hanya menjalankan 1 request (tidak ada request paralel & tidak ada sheet ganda)
+          isOnline = true;
+          inFlightCompleter = Completer<ReleaseFetchResponse?>();
+
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+
+          expect(fetchCount, 2);
+
+          inFlightCompleter.complete(
+            ReleaseFetchResponse(
+              statusCode: 200,
+              body: _buildReleaseJson(tag: 'v1.1.0'),
+            ),
+          );
+          inFlightCompleter = null;
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(const Key('update_available_sheet')), findsOneWidget);
+
+          // 3. Saat sheet masih terbuka, warm-resume tidak memicu request atau sheet kedua
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pumpAndSettle();
+          expect(fetchCount, 2);
+          expect(find.byKey(const Key('update_available_sheet')), findsOneWidget);
+
+          // 4. Tutup sheet, lalu warm-resume lagi -> tetap menghormati throttle 24 jam (0 HTTP call tambahan)
+          await tester.tap(find.byKey(const Key('btn_update_later')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('update_available_sheet')), findsNothing);
+
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pumpAndSettle();
+          expect(fetchCount, 2);
+          expect(find.byKey(const Key('update_available_sheet')), findsNothing);
+        } finally {
+          await _disposeTestDb(tester, ctx.db);
+        }
+      },
+    );
+
+    testWidgets(
+      'Warm-resume tidak menyelonong membuka UpdateAvailableSheet ketika user sedang di halaman lain (isCurrent == false)',
+      (tester) async {
+        final ctx = await _createTestRepo();
+        try {
+          var isOnline = false;
+          var fetchCount = 0;
+
+          final updateService = AppUpdateService(
+            currentVersionOverride: '1.0.0',
+            debugIsAndroidOverride: false,
+            customFetcher: (_) async {
+              fetchCount++;
+              if (!isOnline) return null;
+              return ReleaseFetchResponse(
+                statusCode: 200,
+                body: _buildReleaseJson(tag: 'v1.1.0'),
+              );
+            },
+          );
+
+          await tester.pumpWidget(_wrapTestApp(
+            db: ctx.db,
+            repo: ctx.repo,
+            home: const HomeScreen(),
+            updateService: updateService,
+          ));
+          await tester.pumpAndSettle();
+          expect(fetchCount, 1);
+
+          // Navigasi ke halaman Pengaturan (HomeScreen tidak lagi isCurrent)
+          await tester.tap(find.byKey(const Key('btn_cycle_settings')));
+          await tester.pumpAndSettle();
+          expect(find.byType(CycleSettingsScreen), findsOneWidget);
+
+          // User kembali dari Android Settings (resumed) saat online
+          isOnline = true;
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pumpAndSettle();
+
+          // Tidak boleh memanggil auto-check maupun membuka sheet di atas CycleSettingsScreen
+          expect(fetchCount, 1);
+          expect(find.byKey(const Key('update_available_sheet')), findsNothing);
+        } finally {
+          await _disposeTestDb(tester, ctx.db);
+        }
+      },
+    );
   });
 
   group('CycleSettingsScreen — Pembaruan Aplikasi & Simulator Desktop', () {
+    testWidgets(
+      'CycleSettingsScreen menyelaraskan label versi dari getAppVersion runtime Android tanpa berkedip kosong',
+      (tester) async {
+        final ctx = await _createTestRepo();
+        const channel = MethodChannel(AppUpdateService.externalUrlChannelName);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getAppVersion') return '1.4.0';
+          return null;
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null);
+        });
+
+        try {
+          final service = AppUpdateService(
+            currentVersionOverride: '1.0.0',
+            debugIsAndroidOverride: true,
+            customChannel: channel,
+            customFetcher: (_) async => ReleaseFetchResponse(
+              statusCode: 200,
+              body: _buildReleaseJson(tag: 'v1.4.0'),
+            ),
+          );
+
+          await tester.pumpWidget(_wrapTestApp(
+            db: ctx.db,
+            repo: ctx.repo,
+            home: const CycleSettingsScreen(),
+            updateService: service,
+          ));
+          await tester.pumpAndSettle();
+
+          expect(find.text('v1.4.0'), findsOneWidget);
+          await tester.ensureVisible(
+            find.byKey(const Key('btn_check_for_updates')),
+          );
+          await tester.tap(find.byKey(const Key('btn_check_for_updates')));
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining('sudah menggunakan versi terbaru (v1.4.0)'),
+            findsOneWidget,
+          );
+        } finally {
+          await _disposeTestDb(tester, ctx.db);
+        }
+      },
+    );
     testWidgets(
       'Cek Pembaruan manual menampilkan UpdateAvailableSheet meski pernah di-skip & Simulator Desktop bekerja',
       (tester) async {

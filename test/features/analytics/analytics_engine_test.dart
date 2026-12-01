@@ -486,4 +486,243 @@ void main() {
       expect(snapshot.hasCashflowHistory, isFalse);
     });
   });
+
+  group('AnalyticsEngine Flexible Time Ranges, Auto-Granularity & Dynamic Horizons', () {
+    test('auto-granularity resolves daily (<=14d), weekly (15..45d), and monthly (>45d) with TRANSFER excluded', () {
+      final now = DateTime(2026, 11, 20, 12, 0).millisecondsSinceEpoch;
+      final transactions = [
+        TransactionModel(
+          id: 'tx_in_1',
+          type: 'INCOME',
+          amount: 1000000,
+          accountId: 'acc_jago',
+          categoryId: 'cat_gaji',
+          timestamp: DateTime(2026, 11, 10, 9, 0).millisecondsSinceEpoch,
+        ),
+        TransactionModel(
+          id: 'tx_exp_1',
+          type: 'EXPENSE',
+          amount: 250000,
+          accountId: 'acc_jago',
+          categoryId: 'cat_makan',
+          timestamp: DateTime(2026, 11, 18, 13, 0).millisecondsSinceEpoch,
+        ),
+        TransactionModel(
+          id: 'tx_trf_ignore',
+          type: 'TRANSFER',
+          amount: 999999,
+          accountId: 'acc_jago',
+          categoryId: 'cat_cicilan',
+          timestamp: DateTime(2026, 11, 18, 14, 0).millisecondsSinceEpoch,
+        ),
+      ];
+
+      // 1. <= 14 hari -> Harian (10 Nov..19 Nov = 10 hari)
+      final dailyStart = DateTime(2026, 11, 10).millisecondsSinceEpoch;
+      final dailyEnd =
+          DateTime(2026, 11, 19, 23, 59, 59, 999).millisecondsSinceEpoch;
+      expect(
+        AnalyticsEngine.resolveGranularityForRange(
+          startTimestamp: dailyStart,
+          endTimestamp: dailyEnd,
+        ),
+        CashflowGranularity.daily,
+      );
+      final dailySeries = engine.calculateCashflowSeriesForRange(
+        transactions: transactions,
+        startTimestamp: dailyStart,
+        endTimestamp: dailyEnd,
+        nowTimestamp: now,
+      );
+      expect(dailySeries.length, 10);
+      expect(dailySeries.first.label, '10 Nov');
+      expect(dailySeries.first.totalIncome, 1000000);
+      expect(dailySeries[8].label, '18 Nov');
+      expect(dailySeries[8].totalExpense, 250000);
+      expect(dailySeries[8].totalIncome, 0);
+
+      // 2. 15..45 hari (preset 1 Bln = 30 hari terakhir) -> Mingguan (Mgg 1..4 / W1..W4)
+      final oneMonthBounds = engine.resolvePeriodBounds(
+        query: const AnalyticsPeriodQuery.oneMonth(),
+        nowTimestamp: now,
+      );
+      expect(
+        AnalyticsEngine.resolveGranularityForRange(
+          startTimestamp: oneMonthBounds.startMs,
+          endTimestamp: oneMonthBounds.endMs,
+        ),
+        CashflowGranularity.weekly,
+      );
+      final weeklyId = engine.calculateCashflowSeriesForRange(
+        transactions: transactions,
+        startTimestamp: oneMonthBounds.startMs,
+        endTimestamp: oneMonthBounds.endMs,
+        nowTimestamp: now,
+        isEn: false,
+      );
+      final weeklyEn = engine.calculateCashflowSeriesForRange(
+        transactions: transactions,
+        startTimestamp: oneMonthBounds.startMs,
+        endTimestamp: oneMonthBounds.endMs,
+        nowTimestamp: now,
+        isEn: true,
+      );
+      expect(weeklyId.map((b) => b.label).toList(), ['Mgg 1', 'Mgg 2', 'Mgg 3', 'Mgg 4']);
+      expect(weeklyEn.map((b) => b.label).toList(), ['W1', 'W2', 'W3', 'W4']);
+      expect(
+        weeklyId.fold<int>(0, (sum, b) => sum + b.totalIncome),
+        1000000,
+      );
+      expect(
+        weeklyId.fold<int>(0, (sum, b) => sum + b.totalExpense),
+        250000,
+      );
+
+      // 3. > 45 hari -> Bulanan
+      final threeMoBounds = engine.resolvePeriodBounds(
+        query: const AnalyticsPeriodQuery.threeMonths(),
+        nowTimestamp: now,
+      );
+      expect(
+        AnalyticsEngine.resolveGranularityForRange(
+          startTimestamp: threeMoBounds.startMs,
+          endTimestamp: threeMoBounds.endMs,
+        ),
+        CashflowGranularity.monthly,
+      );
+    });
+
+    test('buildSnapshotForPeriod handles Siklus Ini (currentCycle) and Kustom (custom) consistently across summary, chart, and categories', () {
+      final now = DateTime(2026, 11, 20, 12, 0).millisecondsSinceEpoch;
+      final cycleStart = DateTime(2026, 11, 10).millisecondsSinceEpoch;
+      final cycleEnd =
+          cycleStart + (14 * AnalyticsEngine.msPerDay); // 14 hari -> daily
+
+      const accounts = [
+        AccountModel(
+          id: 'acc_jago',
+          name: 'Bank Jago',
+          type: 'LIQUID',
+          balance: 2000000,
+        ),
+      ];
+      final transactions = [
+        // Di luar siklus aktif (Oktober)
+        TransactionModel(
+          id: 'tx_old_expense',
+          type: 'EXPENSE',
+          amount: 700000,
+          accountId: 'acc_jago',
+          categoryId: 'cat_transport',
+          timestamp: DateTime(2026, 10, 20, 10, 0).millisecondsSinceEpoch,
+        ),
+        // Di dalam siklus aktif
+        TransactionModel(
+          id: 'tx_cycle_income',
+          type: 'INCOME',
+          amount: 1500000,
+          accountId: 'acc_jago',
+          categoryId: 'cat_gaji',
+          timestamp: DateTime(2026, 11, 12, 10, 0).millisecondsSinceEpoch,
+        ),
+        TransactionModel(
+          id: 'tx_cycle_expense',
+          type: 'EXPENSE',
+          amount: 300000,
+          accountId: 'acc_jago',
+          categoryId: 'cat_makan',
+          timestamp: DateTime(2026, 11, 15, 10, 0).millisecondsSinceEpoch,
+        ),
+      ];
+
+      final cycleSnap = engine.buildSnapshotForPeriod(
+        accounts: accounts,
+        categories: categories,
+        transactions: transactions,
+        nowTimestamp: now,
+        periodQuery: const AnalyticsPeriodQuery.currentCycle(),
+        activeCycleStartMs: cycleStart,
+        activeCycleEndMs: cycleEnd,
+      );
+
+      expect(cycleSnap.cashflowGranularity, CashflowGranularity.daily);
+      expect(cycleSnap.cashflowSeries.length, 14);
+      expect(cycleSnap.periodTotalIncome, 1500000);
+      expect(cycleSnap.periodTotalExpense, 300000);
+      expect(cycleSnap.periodNetCashflow, 1200000);
+      expect(cycleSnap.categoryBreakdowns.length, 1);
+      expect(cycleSnap.categoryBreakdowns.first.categoryId, 'cat_makan');
+
+      // Custom range Oktober saja
+      final octSnap = engine.buildSnapshotForPeriod(
+        accounts: accounts,
+        categories: categories,
+        transactions: transactions,
+        nowTimestamp: now,
+        periodQuery: AnalyticsPeriodQuery.custom(
+          startMs: DateTime(2026, 10, 1).millisecondsSinceEpoch,
+          endMs: DateTime(2026, 10, 31).millisecondsSinceEpoch,
+        ),
+      );
+      expect(octSnap.cashflowGranularity, CashflowGranularity.weekly);
+      expect(octSnap.periodTotalIncome, 0);
+      expect(octSnap.periodTotalExpense, 700000);
+      expect(octSnap.categoryBreakdowns.length, 1);
+      expect(octSnap.categoryBreakdowns.first.categoryId, 'cat_transport');
+    });
+
+    test('calculateGrowthProjection supports any dynamic horizon 1..60 months (pure int) and clamps out-of-range inputs', () {
+      final p1 = engine.calculateGrowthProjection(
+        currentNetWorth: 2000000,
+        averageMonthlyNet: 500000,
+        horizonMonths: 1,
+      );
+      expect(p1.months, 1);
+      expect(p1.projectedDelta, 500000);
+      expect(p1.projectedNetWorth, 2500000);
+      expect(p1.growthPermille, 250);
+
+      final p18 = engine.calculateGrowthProjection(
+        currentNetWorth: 2000000,
+        averageMonthlyNet: 500000,
+        horizonMonths: 18,
+      );
+      expect(p18.months, 18);
+      expect(p18.projectedDelta, 9000000);
+      expect(p18.projectedNetWorth, 11000000);
+      expect(p18.growthPermille, 4500);
+
+      final p60 = engine.calculateGrowthProjection(
+        currentNetWorth: -3000000,
+        averageMonthlyNet: 1000000,
+        horizonMonths: 60,
+      );
+      expect(p60.months, 60);
+      expect(p60.projectedNetWorth, 57000000);
+      expect(p60.growthPermille, isNull);
+      expect(p60.monthsToBreakEven, 3);
+
+      // Clamp bounds: 0 -> 1, 99 -> 60
+      expect(
+        engine
+            .calculateGrowthProjection(
+              currentNetWorth: 1000000,
+              averageMonthlyNet: 100000,
+              horizonMonths: 0,
+            )
+            .months,
+        1,
+      );
+      expect(
+        engine
+            .calculateGrowthProjection(
+              currentNetWorth: 1000000,
+              averageMonthlyNet: 100000,
+              horizonMonths: 99,
+            )
+            .months,
+        60,
+      );
+    });
+  });
 }

@@ -18,6 +18,7 @@ import '../models/cycle_settings_model.dart';
 import '../models/pocket_model.dart';
 import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
+import '../preferences/app_preferences_provider.dart';
 import '../repositories/finance_repository.dart';
 import '../services/app_icon_service.dart';
 import '../services/screen_brightness_service.dart';
@@ -353,6 +354,7 @@ final analyticsSnapshotProvider =
   final transactionsAsync = ref.watch(allTransactionsStreamProvider);
   final engine = ref.watch(analyticsEngineProvider);
   final clock = ref.watch(transactionClockProvider);
+  final isEn = ref.watch(appPreferencesProvider.select((s) => s.isEnglish));
 
   if (accountsAsync.hasError) {
     return AsyncValue.error(accountsAsync.error!, accountsAsync.stackTrace!);
@@ -380,12 +382,65 @@ final analyticsSnapshotProvider =
       transactions: transactionsAsync.value!,
       nowTimestamp: nowTimestamp,
       monthsWindow: monthsWindow,
+      isEn: isEn,
     );
     return AsyncValue.data(snapshot);
   }
 
   return const AsyncValue.loading();
 });
+
+final analyticsSnapshotForPeriodProvider =
+    Provider.family<AsyncValue<AnalyticsSnapshot>, AnalyticsPeriodQuery>(
+  (ref, periodQuery) {
+    final accountsAsync = ref.watch(accountsStreamProvider);
+    final categoriesAsync = ref.watch(categoriesStreamProvider);
+    final transactionsAsync = ref.watch(allTransactionsStreamProvider);
+    final cycleAsync = ref.watch(cycleSettingsStreamProvider);
+    final engine = ref.watch(analyticsEngineProvider);
+    final clock = ref.watch(transactionClockProvider);
+    final isEn = ref.watch(appPreferencesProvider.select((s) => s.isEnglish));
+
+    if (accountsAsync.hasError) {
+      return AsyncValue.error(accountsAsync.error!, accountsAsync.stackTrace!);
+    }
+    if (categoriesAsync.hasError) {
+      return AsyncValue.error(
+        categoriesAsync.error!,
+        categoriesAsync.stackTrace!,
+      );
+    }
+    if (transactionsAsync.hasError) {
+      return AsyncValue.error(
+        transactionsAsync.error!,
+        transactionsAsync.stackTrace!,
+      );
+    }
+    if (cycleAsync.hasError) {
+      return AsyncValue.error(cycleAsync.error!, cycleAsync.stackTrace!);
+    }
+
+    if (accountsAsync.hasValue &&
+        categoriesAsync.hasValue &&
+        transactionsAsync.hasValue) {
+      final nowTimestamp = clock();
+      final cycle = cycleAsync.valueOrNull;
+      final snapshot = engine.buildSnapshotForPeriod(
+        accounts: accountsAsync.value!,
+        categories: categoriesAsync.value!,
+        transactions: transactionsAsync.value!,
+        nowTimestamp: nowTimestamp,
+        periodQuery: periodQuery,
+        activeCycleStartMs: cycle?.activeCycleStart,
+        activeCycleEndMs: cycle?.activeCycleEnd,
+        isEn: isEn,
+      );
+      return AsyncValue.data(snapshot);
+    }
+
+    return const AsyncValue.loading();
+  },
+);
 
 final archivedPocketsProvider = Provider<AsyncValue<List<PocketModel>>>((ref) {
   final pocketsAsync = ref.watch(pocketsStreamProvider);
@@ -414,4 +469,5 @@ void invalidateFinanceProviders(WidgetRef ref) {
   ref.invalidate(activeCycleStatusProvider);
   ref.invalidate(dailySpendingLimitProvider);
   ref.invalidate(analyticsSnapshotProvider);
+  ref.invalidate(analyticsSnapshotForPeriodProvider);
 }

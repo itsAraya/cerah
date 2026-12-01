@@ -557,20 +557,33 @@ class AppStrings {
       isEn ? 'Income ($months Mo)' : 'Pemasukan ($months Bln)';
   String periodExpenseLabel(int months) =>
       isEn ? 'Expense ($months Mo)' : 'Pengeluaran ($months Bln)';
+  String periodIncomeForLabel(String periodLabel) =>
+      isEn ? 'Income ($periodLabel)' : 'Pemasukan ($periodLabel)';
+  String periodExpenseForLabel(String periodLabel) =>
+      isEn ? 'Expense ($periodLabel)' : 'Pengeluaran ($periodLabel)';
   String get periodSurplusLabel =>
       isEn ? 'Period Surplus' : 'Surplus Periode Ini';
   String get periodDeficitLabel =>
       isEn ? 'Period Deficit' : 'Defisit Periode Ini';
+  String get analyticsPeriodSectionLabel =>
+      isEn ? 'Historical Period' : 'Periode Analitik';
+  String get analyticsPeriodCurrentCycle =>
+      isEn ? 'This Cycle' : 'Siklus Ini';
+  String get analyticsPeriodOneMonth => isEn ? '1 Mo' : '1 Bln';
+  String get analyticsPeriodCustom => isEn ? 'Custom' : 'Kustom';
+  String get analyticsGranularityDaily => isEn ? 'Daily' : 'Harian';
+  String get analyticsGranularityWeekly => isEn ? 'Weekly' : 'Mingguan';
+  String get analyticsGranularityMonthly => isEn ? 'Monthly' : 'Bulanan';
   String get monthlyCashflowChartTitle =>
-      isEn ? 'Monthly Cashflow Chart' : 'Diagram Arus Kas Bulanan';
+      isEn ? 'Cashflow Chart' : 'Diagram Arus Kas';
   String get monthlyCashflowChartSubtitle => isEn
       ? 'Green surplus vs red deficit (excludes internal transfers)'
       : 'Surplus hijau vs defisit merah (tanpa transfer internal)';
   String get cashflowEmptyTitle =>
       isEn ? 'No Cashflow Data Yet' : 'Belum Ada Data Arus Kas';
   String get cashflowEmptySubtitle => isEn
-      ? 'Record income or expenses to view monthly surplus/deficit bars.'
-      : 'Catat pemasukan atau pengeluaran untuk melihat diagram surplus/defisit bulanan.';
+      ? 'Record income or expenses in this period to view surplus/deficit bars.'
+      : 'Catat pemasukan atau pengeluaran pada periode ini untuk melihat diagram arus kas.';
 
   String get growthProjectionTitle =>
       isEn ? 'Growth Projection' : 'Proyeksi Pertumbuhan';
@@ -596,6 +609,7 @@ class AppStrings {
       : 'Estimasi awal ($days hari data aktif < 30 hari): rata-rata bulanan dinormalisasi aman agar tidak bias di minggu pertama.';
   String get chartPastLabel => isEn ? 'Past' : 'Lalu';
   String get chartNowLabel => isEn ? 'Now' : 'Kini';
+  String get chartHalfMonthOffsetLabel => isEn ? '+2W' : '+2 Mgg';
   String chartHorizonOffsetLabel(int months) =>
       isEn ? '+${months}M' : '+${months}B';
   String analyticsLoadError(String err) => isEn
@@ -605,6 +619,9 @@ class AppStrings {
   String categoryBreakdownTitle(int months) => isEn
       ? 'Expense Breakdown by Category ($months Mo)'
       : 'Rincian Pengeluaran per Kategori ($months Bln)';
+  String categoryBreakdownTitleForPeriod(String periodLabel) => isEn
+      ? 'Expense Breakdown by Category ($periodLabel)'
+      : 'Rincian Pengeluaran per Kategori ($periodLabel)';
   String get categoryBreakdownSubtitle => isEn
       ? 'Sorted by largest expense share'
       : 'Diurutkan dari porsi pengeluaran terbesar';
@@ -614,30 +631,71 @@ class AppStrings {
       ? 'Category expense distribution will appear after recording outgoing transactions.'
       : 'Sebaran pengeluaran per kategori akan muncul setelah ada transaksi keluar.';
 
+  String get customHorizonSheetTitle =>
+      isEn ? 'Custom Projection Horizon' : 'Horizon Proyeksi Kustom';
+  String get customHorizonSheetSubtitle => isEn
+      ? 'Choose any horizon from 1 to 60 months (up to 5 years).'
+      : 'Pilih rentang estimasi bebas antara 1 hingga 60 bulan (maks. 5 tahun).';
+  String get customHorizonMonthsInputLabel =>
+      isEn ? 'Duration (months)' : 'Durasi (bulan)';
+  String get customHorizonRangeError =>
+      isEn ? 'Enter a whole number between 1 and 60' : 'Masukkan angka bulat 1 sampai 60';
+  String get customHorizonApplyButton => isEn ? 'Apply Horizon' : 'Terapkan Horizon';
+  String customHorizonDurationSummary(int months) {
+    final years = months ~/ 12;
+    final remMonths = months % 12;
+    if (isEn) {
+      if (years == 0) return '$months ${months == 1 ? 'month' : 'months'}';
+      if (remMonths == 0) {
+        return '$months months ($years ${years == 1 ? 'year' : 'years'})';
+      }
+      return '$months months ($years yr $remMonths mo)';
+    }
+    if (years == 0) return '$months bulan';
+    if (remMonths == 0) return '$months bulan ($years tahun)';
+    return '$months bulan ($years thn $remMonths bln)';
+  }
+
   String horizonShortLabel(int months) {
     if (isEn) {
       switch (months) {
+        case 1:
+          return '1 Mo';
         case 3:
           return '3 Mo';
         case 6:
           return '6 Mo';
         case 12:
           return '1 Yr';
+        case 24:
+          return '2 Yrs';
         case 36:
           return '3 Yrs';
+        case 48:
+          return '4 Yrs';
+        case 60:
+          return '5 Yrs';
         default:
           return '$months Mo';
       }
     }
     switch (months) {
+      case 1:
+        return '1 Bln';
       case 3:
         return '3 Bln';
       case 6:
         return '6 Bln';
       case 12:
         return '1 Thn';
+      case 24:
+        return '2 Thn';
       case 36:
         return '3 Thn';
+      case 48:
+        return '4 Thn';
+      case 60:
+        return '5 Thn';
       default:
         return '$months Bln';
     }

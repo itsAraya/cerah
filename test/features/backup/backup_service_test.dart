@@ -14,12 +14,17 @@ import 'package:cerah/core/models/transaction_model.dart';
 import 'package:cerah/features/backup/data/backup_file_handler.dart';
 import 'package:cerah/features/backup/domain/backup_models.dart';
 import 'package:cerah/features/backup/domain/backup_service.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  setUpAll(() {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+
   final fixedNow = DateTime.utc(2026, 11, 23, 8, 30, 15).millisecondsSinceEpoch;
   final cycleStart = DateTime.utc(2026, 11, 15).millisecondsSinceEpoch;
   final cycleEnd = DateTime.utc(2026, 12, 8).millisecondsSinceEpoch;

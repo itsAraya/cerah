@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,12 +34,27 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
   bool _initialized = false;
   bool _isSaving = false;
   bool _isCheckingUpdate = false;
+  String? _installedVersion;
   int _lastValidDurationDays = 14;
   String _draftTriggerMode = 'EVENT_DRIVEN';
   int _draftFixedDay = 25;
   int? _draftActiveCycleStart;
   bool _hasEditedActiveCycleStart = false;
   int? _selectedDaysAgoPreset;
+
+  @override
+  void initState() {
+    super.initState();
+    _installedVersion = ref.read(appUpdateServiceProvider).currentVersion;
+    unawaited(_loadInstalledVersion());
+  }
+
+  Future<void> _loadInstalledVersion() async {
+    final resolved =
+        await ref.read(appUpdateServiceProvider).resolveInstalledVersion();
+    if (!mounted || resolved == _installedVersion) return;
+    setState(() => _installedVersion = resolved);
+  }
 
   @override
   void dispose() {
@@ -842,6 +859,8 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
     required AppStrings strings,
   }) {
     final updateService = ref.watch(appUpdateServiceProvider);
+    final installedVersion = _installedVersion ?? updateService.currentVersion;
+    final displayVersion = 'v$installedVersion';
 
     return Container(
       key: const Key('card_app_updates'),
@@ -899,7 +918,7 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            updateService.displayVersion,
+                            displayVersion,
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
@@ -915,7 +934,7 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
                     const SizedBox(height: 2),
                     Text(
                       strings.appUpdatesInstalledVersionSubtitle(
-                        updateService.displayVersion,
+                        displayVersion,
                       ),
                       style: TextStyle(
                         fontSize: 12,
@@ -967,7 +986,7 @@ class _CycleSettingsScreenState extends ConsumerState<CycleSettingsScreen> {
               onPressed: () {
                 showUpdateAvailableSheet(
                   context,
-                  currentVersion: updateService.currentVersion,
+                  currentVersion: installedVersion,
                   release: AppUpdateService.samplePreviewRelease(
                     isEn: strings.isEn,
                   ),

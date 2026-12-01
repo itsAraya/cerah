@@ -53,13 +53,16 @@ class AppUpdateService {
 
   static const Duration requestTimeout = Duration(seconds: 5);
 
-  final String _currentVersion;
+  final String _fallbackVersion;
   final bool? debugIsAndroidOverride;
   final bool? debugIsLinuxOverride;
   final MethodChannel _channel;
   final ReleaseJsonFetcher? customFetcher;
   final ExternalUrlOpener? customUrlOpener;
   final int Function() _clock;
+
+  String? _cachedInstalledVersion;
+  Future<String>? _pendingVersionResolution;
 
   AppUpdateService({
     String? currentVersionOverride,
@@ -69,7 +72,7 @@ class AppUpdateService {
     this.customFetcher,
     this.customUrlOpener,
     int Function()? clock,
-  })  : _currentVersion = AppUpdateParser.normalizeVersionName(
+  })  : _fallbackVersion = AppUpdateParser.normalizeVersionName(
           (currentVersionOverride != null &&
                   currentVersionOverride.trim().isNotEmpty)
               ? currentVersionOverride
@@ -78,9 +81,9 @@ class AppUpdateService {
         _channel = customChannel ?? const MethodChannel(externalUrlChannelName),
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
 
-  String get currentVersion => _currentVersion;
+  String get currentVersion => _cachedInstalledVersion ?? _fallbackVersion;
 
-  String get displayVersion => 'v$_currentVersion';
+  String get displayVersion => 'v$currentVersion';
 
   bool get isAndroidPlatform =>
       debugIsAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
@@ -88,15 +91,66 @@ class AppUpdateService {
   bool get isLinuxPlatform =>
       debugIsLinuxOverride ?? (!kIsWeb && Platform.isLinux);
 
+  /// Membaca versi aplikasi terpasang aktual secara runtime (di-cache di memori).
+  ///
+  /// - Pada Android (`if (!kIsWeb && Platform.isAndroid)`), memanggil method
+  ///   `getAppVersion` pada `MethodChannel('com.cerah.app/external_url')`.
+  /// - Jika non-Android, `MissingPluginException`/`PlatformException`, atau nilai
+  ///   kosong/bukan SemVer valid, fallback aman ke `compiledAppVersion` (atau
+  ///   `currentVersionOverride` pada pengujian).
+  Future<String> resolveInstalledVersion() {
+    final cached = _cachedInstalledVersion;
+    if (cached != null) {
+      return Future<String>.value(cached);
+    }
+    final inFlight = _pendingVersionResolution;
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    final future = _resolveInstalledVersionInternal();
+    _pendingVersionResolution = future;
+    return future;
+  }
+
+  Future<String> _resolveInstalledVersionInternal() async {
+    try {
+      var resolved = _fallbackVersion;
+      if (isAndroidPlatform) {
+        try {
+          final rawVersion = await _channel
+              .invokeMethod<String>('getAppVersion')
+              .timeout(const Duration(seconds: 2));
+          if (rawVersion != null && AppUpdateParser.parseSemVer(rawVersion) != null) {
+            resolved = AppUpdateParser.normalizeVersionName(rawVersion);
+          }
+        } on MissingPluginException {
+          // Fallback aman ke _fallbackVersion tanpa logging
+        } on PlatformException {
+          // Fallback aman ke _fallbackVersion tanpa logging
+        } catch (_) {
+          // Fallback aman ke _fallbackVersion tanpa logging (termasuk TimeoutException)
+        }
+      }
+      _cachedInstalledVersion = resolved;
+      return resolved;
+    } finally {
+      _pendingVersionResolution = null;
+    }
+  }
+
   /// Memeriksa pembaruan terbaru dari GitHub Releases.
   ///
   /// - Pada mode auto-check (`isManual: false`):
-  ///   - Dibatasi maksimal 1x per 24 jam (`cerah_last_update_check_ms`).
+  ///   - Dibatasi maksimal 1x per 24 jam (`cerah_last_update_check_ms`), dan
+  ///     timestamp throttle hanya disimpan ketika respons valid diterima.
   ///   - Menghormati versi yang dilewati user (`cerah_skipped_release_tag`).
   /// - Pada mode manual (`isManual: true`):
   ///   - Selalu memeriksa ke GitHub dan tetap menampilkan update meski sebelumnya
   ///     pernah dilewati.
   Future<AppUpdateCheckResult> checkForUpdate({bool isManual = false}) async {
+    final installedVersion = await resolveInstalledVersion();
+
     SharedPreferences? prefs;
     try {
       prefs = await SharedPreferences.getInstance();
@@ -114,7 +168,7 @@ class AppUpdateService {
           (nowMs - lastCheckMs) < autoCheckThrottleMs) {
         return AppUpdateCheckResult(
           status: UpdateCheckStatus.throttled,
-          currentVersion: _currentVersion,
+          currentVersion: installedVersion,
         );
       }
     }
@@ -131,7 +185,7 @@ class AppUpdateService {
     if (response == null) {
       return AppUpdateCheckResult(
         status: UpdateCheckStatus.offlineOrError,
-        currentVersion: _currentVersion,
+        currentVersion: installedVersion,
       );
     }
 
@@ -141,34 +195,36 @@ class AppUpdateService {
       await _persistLastCheckMs(prefs, nowMs);
       return AppUpdateCheckResult(
         status: UpdateCheckStatus.upToDate,
-        currentVersion: _currentVersion,
+        currentVersion: installedVersion,
       );
     }
 
     if (response.statusCode != 200 || response.body == null) {
       return AppUpdateCheckResult(
         status: UpdateCheckStatus.offlineOrError,
-        currentVersion: _currentVersion,
+        currentVersion: installedVersion,
+      );
+    }
+
+    final release = AppUpdateParser.parseLatestReleaseJson(response.body!);
+    if (release == null) {
+      // Jangan kunci throttle jika body 200 bukan payload release GitHub yang valid
+      // (mis. JSON kosong atau HTML captive portal Wi-Fi).
+      return AppUpdateCheckResult(
+        status: UpdateCheckStatus.offlineOrError,
+        currentVersion: installedVersion,
       );
     }
 
     await _persistLastCheckMs(prefs, nowMs);
 
-    final release = AppUpdateParser.parseLatestReleaseJson(response.body!);
-    if (release == null) {
-      return AppUpdateCheckResult(
-        status: UpdateCheckStatus.upToDate,
-        currentVersion: _currentVersion,
-      );
-    }
-
     if (!AppUpdateParser.isUpdateAvailable(
-      _currentVersion,
+      installedVersion,
       release.versionName,
     )) {
       return AppUpdateCheckResult(
         status: UpdateCheckStatus.upToDate,
-        currentVersion: _currentVersion,
+        currentVersion: installedVersion,
         release: release,
       );
     }
@@ -180,7 +236,7 @@ class AppUpdateService {
           skippedTag == release.tagName) {
         return AppUpdateCheckResult(
           status: UpdateCheckStatus.skipped,
-          currentVersion: _currentVersion,
+          currentVersion: installedVersion,
           release: release,
         );
       }
@@ -188,7 +244,7 @@ class AppUpdateService {
 
     return AppUpdateCheckResult(
       status: UpdateCheckStatus.updateAvailable,
-      currentVersion: _currentVersion,
+      currentVersion: installedVersion,
       release: release,
     );
   }

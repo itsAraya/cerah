@@ -484,124 +484,99 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
         _behaviorType == PocketModel.behaviorDebtReceivable;
     final willBeDeficit = !isDebtReceivable && projectedSafeToSpend < 0;
 
-    final maxSheetHeight =
-        (MediaQuery.sizeOf(context).height -
-                MediaQuery.viewInsetsOf(context).bottom) *
-            0.92;
-
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: maxSheetHeight > 240 ? maxSheetHeight : 240,
-        ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          // Sticky Top Area: Drag Handle + Header (Edit Pocket, Reset, Tutup, Close X)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+            // Drag Handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: palette.surfaceBorder,
+                  borderRadius: BorderRadius.circular(100),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Header (Edit Pocket + Reset & Tutup sejajar dengan tombol X Close)
+            Row(
+              key: const Key('pocket_form_header_row'),
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: palette.surfaceBorder,
-                      borderRadius: BorderRadius.circular(100),
+                Expanded(
+                  child: Text(
+                    _isEditMode
+                        ? strings.editPocketTitle
+                        : strings.addNewPocketTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: palette.textPrimary,
+                      letterSpacing: -0.3,
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  key: const Key('pocket_form_header_row'),
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _isEditMode
-                            ? strings.editPocketTitle
-                            : strings.addNewPocketTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: palette.textPrimary,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
+                if (_isEditMode) ...[
+                  const SizedBox(width: 8),
+                  if (!isDebtReceivable && _isRecurring) ...[
+                    _PocketIconActionButton(
+                      buttonKey: const Key('btn_reset_pocket_period'),
+                      icon: Icons.restart_alt_rounded,
+                      tooltip: strings.resetPocketPeriodButton,
+                      backgroundColor: palette.softContainer,
+                      foregroundColor: palette.softContainerText,
+                      width: 38,
+                      height: 38,
+                      iconSize: 19,
+                      borderRadius: 12,
+                      onPressed: _isSubmitting ? null : _handleResetPeriod,
                     ),
-                    if (_isEditMode) ...[
-                      const SizedBox(width: 8),
-                      if (!isDebtReceivable && _isRecurring) ...[
-                        _PocketIconActionButton(
-                          buttonKey: const Key('btn_reset_pocket_period'),
-                          icon: Icons.restart_alt_rounded,
-                          tooltip: strings.resetPocketPeriodButton,
-                          backgroundColor: palette.softContainer,
-                          foregroundColor: palette.softContainerText,
-                          width: 38,
-                          height: 38,
-                          iconSize: 19,
-                          borderRadius: 12,
-                          onPressed: _isSubmitting ? null : _handleResetPeriod,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      _PocketIconActionButton(
-                        buttonKey: const Key('btn_mark_pocket_done'),
-                        icon: Icons.check_circle_outline_rounded,
-                        tooltip: strings.closePocketButton,
-                        backgroundColor: palette.positiveBackground,
-                        foregroundColor: palette.positiveIndicator,
-                        width: 38,
-                        height: 38,
-                        iconSize: 19,
-                        borderRadius: 12,
-                        onPressed: _isSubmitting ? null : _handleClosePocket,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    IconButton(
-                      key: const Key('btn_close_pocket_sheet'),
-                      onPressed: () => Navigator.of(context).pop(),
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 38,
-                        height: 38,
-                      ),
-                      icon: Icon(
-                        Icons.close_rounded,
-                        color: palette.textSecondary,
-                      ),
-                      tooltip: strings.closeTooltip,
-                    ),
+                    const SizedBox(width: 6),
                   ],
+                  _PocketIconActionButton(
+                    buttonKey: const Key('btn_mark_pocket_done'),
+                    icon: Icons.check_circle_outline_rounded,
+                    tooltip: strings.closePocketButton,
+                    backgroundColor: palette.positiveBackground,
+                    foregroundColor: palette.positiveIndicator,
+                    width: 38,
+                    height: 38,
+                    iconSize: 19,
+                    borderRadius: 12,
+                    onPressed: _isSubmitting ? null : _handleClosePocket,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                IconButton(
+                  key: const Key('btn_close_pocket_sheet'),
+                  onPressed: () => Navigator.of(context).pop(),
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 38,
+                    height: 38,
+                  ),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: palette.textSecondary,
+                  ),
+                  tooltip: strings.closeTooltip,
                 ),
               ],
             ),
-          ),
-          Divider(
-            height: 1,
-            thickness: 1,
-            color: palette.surfaceBorder.withValues(alpha: 0.65),
-          ),
+            const SizedBox(height: 12),
 
-          // Scrollable Form Content
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Nama Pocket
+            // Nama Pocket
             _SectionLabel(strings.pocketNameLabel, palette: palette),
             const SizedBox(height: 6),
             TextField(
@@ -1324,12 +1299,8 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   child: Text(strings.savePocketButton),
                 ),
               ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
