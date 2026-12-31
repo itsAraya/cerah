@@ -93,6 +93,7 @@ class FinanceRepository {
     TransactionModel transaction, {
     String? destinationAccountId,
     List<String> restockPocketItemIds = const [],
+    List<String> settleReceivableParticipantIds = const [],
   }) async {
     if (transaction.amount <= 0) {
       throw ArgumentError('Nominal transaksi harus lebih besar dari 0');
@@ -186,6 +187,37 @@ class FinanceRepository {
               ),
             );
           }
+        }
+      }
+
+      // 4. Jika user mencatat INCOME pelunasan piutang Split Bill dan memilih
+      // anggota yang membayar, distribusikan nominal pemasukan ke `paid_amount`
+      // peserta terpilih secara atomik (tanpa double-deduction pada pocket/akun).
+      if (effectiveTransaction.type == 'INCOME' &&
+          effectiveTransaction.pocketId != null &&
+          settleReceivableParticipantIds.isNotEmpty) {
+        final targetPocketId = effectiveTransaction.pocketId!;
+        var remainingPayment = effectiveTransaction.amount;
+        for (final participantId in settleReceivableParticipantIds.toSet()) {
+          if (remainingPayment <= 0) break;
+          final row = await (db.select(db.receivableParticipants)
+                ..where((rp) => rp.id.equals(participantId)))
+              .getSingleOrNull();
+          if (row == null || row.pocketId != targetPocketId || row.isMe) {
+            continue;
+          }
+          final participant = row.toModel();
+          final owed = participant.remainingAmount;
+          if (owed <= 0) continue;
+          final applied = min(remainingPayment, owed);
+          await (db.update(db.receivableParticipants)
+                ..where((rp) => rp.id.equals(participant.id)))
+              .write(
+            ReceivableParticipantsCompanion(
+              paidAmount: Value(participant.paidAmount + applied),
+            ),
+          );
+          remainingPayment -= applied;
         }
       }
     });

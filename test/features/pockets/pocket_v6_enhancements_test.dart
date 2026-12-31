@@ -13,6 +13,7 @@ import 'package:cerah/features/accounts/presentation/widgets/reconcile_account_s
 import 'package:cerah/features/analytics/domain/csv_export_service.dart';
 import 'package:cerah/features/backup/domain/backup_service.dart';
 import 'package:cerah/features/home/presentation/home_screen.dart';
+import 'package:cerah/features/pockets/domain/split_bill_calculator.dart';
 import 'package:cerah/features/pockets/presentation/widgets/pocket_detail_sheet.dart';
 import 'package:cerah/features/pockets/presentation/widgets/pocket_form_bottom_sheet.dart';
 import 'package:cerah/features/transactions/domain/transaction_history_filter.dart';
@@ -610,7 +611,7 @@ void main() {
         expect(find.byKey(const Key('chip_recent_location_0')), findsOneWidget);
         await tester.enterText(
           find.byKey(const Key('quick_add_amount_field')),
-          '90000',
+          '150000',
         );
         await tester.enterText(
           find.byKey(const Key('quick_add_note_field')),
@@ -628,9 +629,32 @@ void main() {
         await tester.tap(find.byKey(const Key('chip_toggle_split_bill')));
         await tester.pumpAndSettle();
 
-        // Setting pocket berubah mengikuti Split Bill
+        // Setting pocket berubah mengikuti Split Bill & tidak ada dummy "Teman 1"
         expect(find.byKey(const Key('inline_split_bill_panel')), findsOneWidget);
         expect(find.byKey(const Key('chip_pocket_main')), findsNothing);
+        expect(find.text('Teman 1'), findsNothing);
+        expect(
+          find.byKey(const Key('inline_split_no_friends_hint')),
+          findsOneWidget,
+        );
+
+        // Masukkan diskon 20% dari Rp 150.000 -> -Rp 30.000 -> Total Bayar Rp 120.000
+        await tester.ensureVisible(
+          find.byKey(const Key('input_inline_split_discount')),
+        );
+        await tester.enterText(
+          find.byKey(const Key('input_inline_split_discount')),
+          '20',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('inline_split_discount_preview')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Diskon 20% (-Rp 30.000) → Total Bayar: Rp 120.000'),
+          findsOneWidget,
+        );
 
         await tester.ensureVisible(
           find.byKey(const Key('input_inline_split_add_friend')),
@@ -642,6 +666,13 @@ void main() {
         await tester.tap(find.byKey(const Key('btn_inline_split_add_friend')));
         await tester.pumpAndSettle();
 
+        await tester.enterText(
+          find.byKey(const Key('input_inline_split_add_friend')),
+          'Raka',
+        );
+        await tester.tap(find.byKey(const Key('btn_inline_split_add_friend')));
+        await tester.pumpAndSettle();
+
         await tester.ensureVisible(
           find.byKey(const Key('btn_submit_transaction')),
         );
@@ -649,17 +680,93 @@ void main() {
         await tester.tap(find.byKey(const Key('btn_submit_transaction')));
         await tester.pumpAndSettle();
 
-        // Pocket Split Bill otomatis terbuat dengan 3 peserta (Aku 30rb, Teman 1 30rb, Budi 30rb -> Piutang 60rb)
+        // Pocket Split Bill otomatis terbuat dengan 3 peserta (120.000 / 3 = 40.000 each -> Piutang 80.000)
         final pocketsAfterSplit = await repo.getPockets();
         final splitPocket = pocketsAfterSplit.firstWhere(
           (p) => p.behaviorType == PocketModel.behaviorDebtReceivable,
         );
         expect(splitPocket.name, equals('Makan Bareng Wonosobo'));
-        expect(splitPocket.allocatedAmount, equals(60000));
+        expect(splitPocket.allocatedAmount, equals(80000));
 
         final participants =
             await repo.getReceivableParticipants(splitPocket.id);
         expect(participants.length, equals(3));
+        final budi = participants.firstWhere((p) => p.name == 'Budi');
+        final raka = participants.firstWhere((p) => p.name == 'Raka');
+        expect(budi.shareAmount, equals(40000));
+        expect(raka.shareAmount, equals(40000));
+
+        // 2B. Pemasukan (INCOME) pelunasan Split Bill -> pilih anggota Budi dari QuickAdd
+        await tester.pumpWidget(
+          await buildApp(
+            db: db,
+            repo: repo,
+            home: const Scaffold(
+              body: QuickAddTransactionSheet(
+                initialAmount: 40000,
+                initialType: 'INCOME',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final incomePocketChip =
+            find.byKey(Key('chip_income_pocket_${splitPocket.id}'));
+        await tester.ensureVisible(incomePocketChip);
+        await tester.tap(incomePocketChip);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('quick_add_receivable_participants_section')),
+          findsOneWidget,
+        );
+        final budiChip = find.byKey(Key('chip_quick_add_participant_${budi.id}'));
+        await tester.ensureVisible(budiChip);
+        await tester.tap(budiChip);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_submit_transaction')),
+        );
+        await tester.tap(find.byKey(const Key('btn_submit_transaction')));
+        await tester.pumpAndSettle();
+
+        final participantsAfterSettle =
+            await repo.getReceivableParticipants(splitPocket.id);
+        final budiAfter =
+            participantsAfterSettle.firstWhere((p) => p.id == budi.id);
+        final rakaAfter =
+            participantsAfterSettle.firstWhere((p) => p.id == raka.id);
+        expect(budiAfter.isSettled, isTrue);
+        expect(rakaAfter.isSettled, isFalse);
+
+        final splitPocketAfter = (await repo.getPockets())
+            .firstWhere((p) => p.id == splitPocket.id);
+        expect(splitPocketAfter.allocatedAmount, equals(40000));
+
+        // Unit check kalkulasi diskon custom split (100% int murni)
+        const calc = SplitBillCalculator();
+        final customDiscRes = calc.calculateCustomSplitWithDiscount(
+          participants: const [
+            SplitParticipantInput(id: 'a', name: 'Aku', isMe: true),
+            SplitParticipantInput(id: 'b', name: 'Budi'),
+            SplitParticipantInput(id: 'c', name: 'Raka'),
+          ],
+          rawSharesByParticipantId: const {
+            'a': 60000,
+            'b': 50000,
+            'c': 40000,
+          },
+          discountAmount: calc.calculateDiscountAmount(
+            baseAmount: 150000,
+            rawValue: 20,
+            isPercentage: true,
+          ),
+        );
+        expect(customDiscRes.grandTotal, equals(120000));
+        expect(customDiscRes.myShareAmount, equals(48000));
+        expect(customDiscRes.totalReceivableAmount, equals(72000));
 
         // 3. Verifikasi TransactionDetailSheet menampilkan Note & Location terpisah
         await tester.pumpWidget(

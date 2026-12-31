@@ -78,6 +78,7 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
   bool _isProcessingOcr = false;
   bool _isSubmitting = false;
   bool _loadedExistingParticipants = false;
+  bool _discountIsPercentage = false;
   String? _selectedAccountId;
   String? _selectedCategoryId;
   String? _errorMessage;
@@ -464,6 +465,7 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
       _taxFeeController.text = parsed.taxAmount > 0
           ? CurrencyFormatter.formatPlainNumber(parsed.taxAmount)
           : '';
+      _discountIsPercentage = false;
       _discountController.text = parsed.discountAmount > 0
           ? CurrencyFormatter.formatPlainNumber(parsed.discountAmount)
           : '';
@@ -538,16 +540,37 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
     });
   }
 
+  int _parseDiscountRaw() {
+    if (_discountIsPercentage) {
+      final digits = _discountController.text.replaceAll(RegExp(r'[^0-9]'), '');
+      return (int.tryParse(digits) ?? 0).clamp(0, 100);
+    }
+    return CurrencyFormatter.parseRupiah(_discountController.text);
+  }
+
   SplitBillResult _computeCurrentResult(SplitBillCalculator calculator) {
     final activeParticipants = _activeParticipants;
+    final rawDiscount = _parseDiscountRaw();
     if (_activeTab == 0) {
       final totalAmount =
           CurrencyFormatter.parseRupiah(_equalTotalController.text);
+      final netTotal = calculator.calculateNetAmountAfterDiscount(
+        baseAmount: totalAmount,
+        rawValue: rawDiscount,
+        isPercentage: _discountIsPercentage,
+      );
       return calculator.calculateEqualSplit(
-        totalAmount: totalAmount,
+        totalAmount: netTotal,
         participants: activeParticipants,
       );
     }
+
+    final itemsSubtotal = _items.fold<int>(0, (sum, item) => sum + item.price);
+    final resolvedDiscount = calculator.calculateDiscountAmount(
+      baseAmount: itemsSubtotal,
+      rawValue: rawDiscount,
+      isPercentage: _discountIsPercentage,
+    );
 
     return calculator.calculateItemizedSplit(
       participants: activeParticipants,
@@ -556,7 +579,7 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
       serviceFee: CurrencyFormatter.parseRupiah(_serviceFeeController.text),
       packagingFee: CurrencyFormatter.parseRupiah(_packagingFeeController.text),
       tax: CurrencyFormatter.parseRupiah(_taxFeeController.text),
-      discountAmount: CurrencyFormatter.parseRupiah(_discountController.text),
+      discountAmount: resolvedDiscount,
       rule: _adjustmentRule,
     );
   }
@@ -931,6 +954,13 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
                   prefixText: 'Rp ',
                   hintText: '105.000',
                 ),
+              ),
+              const SizedBox(height: 12),
+              _buildDiscountInputRow(
+                palette: palette,
+                strings: strings,
+                baseAmount:
+                    CurrencyFormatter.parseRupiah(_equalTotalController.text),
               ),
               const SizedBox(height: 12),
               SwitchListTile(
@@ -1536,12 +1566,10 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
                 ],
               ),
               const SizedBox(height: 10),
-              _CompactRupiahField(
-                fieldKey: const Key('field_discount_amount'),
-                controller: _discountController,
-                label: strings.splitDiscountLabel,
+              _buildDiscountInputRow(
                 palette: palette,
-                accentColor: palette.positiveIndicator,
+                strings: strings,
+                baseAmount: _items.fold<int>(0, (sum, item) => sum + item.price),
               ),
               const SizedBox(height: 14),
               _SectionLabel(
@@ -2006,6 +2034,149 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
     );
   }
 
+  Widget _buildDiscountInputRow({
+    required AppPalette palette,
+    required AppStrings strings,
+    required int baseAmount,
+  }) {
+    final calculator = ref.read(splitBillCalculatorProvider);
+    final rawDiscount = _parseDiscountRaw();
+    final discountRp = calculator.calculateDiscountAmount(
+      baseAmount: baseAmount,
+      rawValue: rawDiscount,
+      isPercentage: _discountIsPercentage,
+    );
+    final netTotal = max(0, baseAmount - discountRp);
+    final onPrimary = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    strings.splitDiscountLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: palette.positiveIndicator,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    key: const Key('field_discount_amount'),
+                    controller: _discountController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: _discountIsPercentage
+                        ? [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(3),
+                          ]
+                        : const [RupiahInputFormatter()],
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: palette.positiveIndicator,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    decoration: InputDecoration(
+                      prefixText: _discountIsPercentage ? null : 'Rp ',
+                      suffixText: _discountIsPercentage ? '%' : null,
+                      hintText: _discountIsPercentage ? '20' : '0',
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 11,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              key: const Key('chip_split_discount_rp'),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide.none,
+              showCheckmark: false,
+              selected: !_discountIsPercentage,
+              selectedColor: palette.primaryAction,
+              backgroundColor: palette.softContainer,
+              label: const Text('Rp'),
+              labelStyle: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: !_discountIsPercentage
+                    ? onPrimary
+                    : palette.softContainerText,
+              ),
+              onSelected: (_) {
+                if (_discountIsPercentage) {
+                  setState(() {
+                    _discountIsPercentage = false;
+                    _discountController.clear();
+                  });
+                }
+              },
+            ),
+            const SizedBox(width: 4),
+            ChoiceChip(
+              key: const Key('chip_split_discount_percent'),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide.none,
+              showCheckmark: false,
+              selected: _discountIsPercentage,
+              selectedColor: palette.primaryAction,
+              backgroundColor: palette.softContainer,
+              label: const Text('%'),
+              labelStyle: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: _discountIsPercentage
+                    ? onPrimary
+                    : palette.softContainerText,
+              ),
+              onSelected: (_) {
+                if (!_discountIsPercentage) {
+                  setState(() {
+                    _discountIsPercentage = true;
+                    _discountController.clear();
+                  });
+                }
+              },
+            ),
+          ],
+        ),
+        if (discountRp > 0 && baseAmount > 0) ...[
+          const SizedBox(height: 6),
+          Text(
+            strings.splitDiscountSummaryLine(
+              formattedDiscount: CurrencyFormatter.formatRupiah(discountRp),
+              formattedNetTotal: CurrencyFormatter.formatRupiah(netTotal),
+              percent: _discountIsPercentage ? rawDiscount : null,
+            ),
+            key: const Key('split_screen_discount_preview'),
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: palette.positiveIndicator,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildCard({
     Key? key,
     required AppPalette palette,
@@ -2094,14 +2265,12 @@ class _CompactRupiahField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
   final AppPalette palette;
-  final Color? accentColor;
 
   const _CompactRupiahField({
     required this.fieldKey,
     required this.controller,
     required this.label,
     required this.palette,
-    this.accentColor,
   });
 
   @override
@@ -2128,7 +2297,7 @@ class _CompactRupiahField extends StatelessWidget {
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            color: accentColor ?? palette.textPrimary,
+            color: palette.textPrimary,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
           decoration: const InputDecoration(

@@ -1942,6 +1942,42 @@ class AppStrings {
       isEn
           ? 'Amount ($formattedAmount) is less than $name bill ($formattedRequired).'
           : 'Nominal record ($formattedAmount) kurang dari tagihan $name ($formattedRequired).';
+
+  // QuickAdd: Income Split Bill Participant Picker & Split Bill Discount
+  String get quickAddReceivableParticipantsLabel => isEn
+      ? 'Members Who Paid (Auto-mark Settled)'
+      : 'Anggota yang Membayar (Otomatis tandai Lunas)';
+  String get quickAddReceivableParticipantsHint => isEn
+      ? 'Select friend(s) who paid you so their Split Bill status updates automatically.'
+      : 'Pilih teman yang membayar agar status lunas pada Split Bill langsung terbarui.';
+  String get inlineSplitNoFriendsHint => isEn
+      ? 'No friends added yet. Type a friend name below to add.'
+      : 'Belum ada teman ditambahkan. Ketik nama teman di bawah lalu tekan +.';
+  String get renameParticipantDialogTitle =>
+      isEn ? 'Edit Participant Name' : 'Ubah Nama Anggota';
+  String get splitDiscountPercentHint => '20';
+  String get splitDiscountRupiahHint => '30.000';
+  String splitDiscountSummaryLine({
+    required String formattedDiscount,
+    required String formattedNetTotal,
+    int? percent,
+  }) {
+    if (percent != null && percent > 0) {
+      return isEn
+          ? 'Discount $percent% (-$formattedDiscount) → Net: $formattedNetTotal'
+          : 'Diskon $percent% (-$formattedDiscount) → Total Bayar: $formattedNetTotal';
+    }
+    return isEn
+        ? 'Discount -$formattedDiscount → Net: $formattedNetTotal'
+        : 'Diskon -$formattedDiscount → Total Bayar: $formattedNetTotal';
+  }
+
+  String splitCustomSubtotalMismatchWithDiscountError(
+    String formattedSubtotal,
+  ) =>
+      isEn
+          ? 'Total member prices before discount must equal $formattedSubtotal.'
+          : 'Total nominal peserta sebelum diskon harus sama dengan $formattedSubtotal.';
   String pocketItemLifespanBadge(int value, String unit) {
     final unitText = switch (unit.toUpperCase()) {
       'DAY' => isEn ? (value == 1 ? 'day' : 'days') : 'hari',

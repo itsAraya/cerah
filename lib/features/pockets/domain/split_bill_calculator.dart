@@ -131,6 +131,113 @@ class SplitBillResult {
 class SplitBillCalculator {
   const SplitBillCalculator();
 
+  /// Menghitung nominal diskon (Rupiah murni `int`, nol `double`) dari [baseAmount].
+  /// - Jika [isPercentage] true: `floor(baseAmount * clamp(rawValue, 0, 100) / 100)` via `BigInt`.
+  /// - Jika [isPercentage] false: `clamp(rawValue, 0, baseAmount)`.
+  int calculateDiscountAmount({
+    required int baseAmount,
+    required int rawValue,
+    required bool isPercentage,
+  }) {
+    if (baseAmount <= 0 || rawValue <= 0) return 0;
+    if (isPercentage) {
+      final pct = rawValue.clamp(0, 100);
+      return (BigInt.from(baseAmount) * BigInt.from(pct) ~/ BigInt.from(100))
+          .toInt();
+    }
+    return min(baseAmount, rawValue);
+  }
+
+  /// Menghitung nominal bersih setelah diskon (`max(0, baseAmount - discountAmount)`).
+  int calculateNetAmountAfterDiscount({
+    required int baseAmount,
+    required int rawValue,
+    required bool isPercentage,
+  }) {
+    final discount = calculateDiscountAmount(
+      baseAmount: baseAmount,
+      rawValue: rawValue,
+      isPercentage: isPercentage,
+    );
+    return max(0, baseAmount - discount);
+  }
+
+  /// Membagi diskon [discountAmount] secara proporsional terhadap porsi awal
+  /// masing-masing peserta (mode Nominal Custom + Diskon) menggunakan metode
+  /// Largest Remainder murni `int`/`BigInt` sehingga total akhir persis sama
+  /// dengan `sum(rawShares) - min(sum(rawShares), discountAmount)`.
+  SplitBillResult calculateCustomSplitWithDiscount({
+    required List<SplitParticipantInput> participants,
+    required Map<String, int> rawSharesByParticipantId,
+    required int discountAmount,
+  }) {
+    if (participants.isEmpty) {
+      return const SplitBillResult(
+        grandTotal: 0,
+        itemsSubtotal: 0,
+        totalFees: 0,
+        totalDiscount: 0,
+        myShareAmount: 0,
+        totalReceivableAmount: 0,
+        shares: [],
+      );
+    }
+
+    final weights = <int>[
+      for (final p in participants)
+        max(0, rawSharesByParticipantId[p.id] ?? 0),
+    ];
+    final subtotal = weights.fold<int>(0, (sum, w) => sum + w);
+    final effectiveDiscount =
+        subtotal <= 0 ? 0 : discountAmount.clamp(0, subtotal);
+
+    final discountShares = effectiveDiscount > 0
+        ? _distributeProportionally(
+            totalToDistribute: effectiveDiscount,
+            weights: weights,
+          )
+        : List<int>.filled(participants.length, 0);
+
+    final shares = <ParticipantSplitShare>[];
+    var myShare = 0;
+    var totalReceivable = 0;
+    var grandTotal = 0;
+
+    for (var i = 0; i < participants.length; i++) {
+      final p = participants[i];
+      final raw = weights[i];
+      final disc = min(raw, discountShares[i]);
+      final finalAmt = max(0, raw - disc);
+      grandTotal += finalAmt;
+      if (p.isMe) {
+        myShare += finalAmt;
+      } else {
+        totalReceivable += finalAmt;
+      }
+      shares.add(
+        ParticipantSplitShare(
+          participantId: p.id,
+          name: p.name,
+          isMe: p.isMe,
+          itemsSubtotal: raw,
+          feeShare: 0,
+          discountShare: disc,
+          finalAmount: finalAmt,
+        ),
+      );
+    }
+
+    return SplitBillResult(
+      grandTotal: grandTotal,
+      itemsSubtotal: subtotal,
+      totalFees: 0,
+      totalDiscount: effectiveDiscount,
+      myShareAmount: myShare,
+      totalReceivableAmount: totalReceivable,
+      shares: shares,
+    );
+  }
+
   /// Mode A — Bagi Rata (`calculateEqualSplit`).
   ///
   /// Menggunakan pembagian integer `total ~/ count` dan mendistribusikan sisa

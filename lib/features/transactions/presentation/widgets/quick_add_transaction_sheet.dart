@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
@@ -96,6 +98,8 @@ class _QuickAddTransactionSheetState
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _locationController = TextEditingController();
   final TextEditingController _splitTitleController = TextEditingController();
+  final TextEditingController _splitDiscountController =
+      TextEditingController();
   final TextEditingController _splitAddFriendController =
       TextEditingController();
   final FocusNode _amountFocusNode = FocusNode();
@@ -108,12 +112,14 @@ class _QuickAddTransactionSheetState
   String? _selectedDestinationAccountId;
   String? _selectedPocketId; // null = Main Pocket
   final Set<String> _selectedRestockItemIds = <String>{};
+  final Set<String> _selectedSettleParticipantIds = <String>{};
   int? _customTimestamp; // null = pakai waktu aktual saat simpan (Create mode)
 
   // State Inline Split Bill (khusus EXPENSE create mode)
   bool _isSplitBillMode = false;
   bool _splitIncludeMe = true;
   bool _splitCustomMode = false;
+  bool _splitDiscountIsPercent = true;
   late List<SplitParticipantInput> _splitParticipants;
   final Map<String, TextEditingController> _splitCustomControllers = {};
 
@@ -139,11 +145,12 @@ class _QuickAddTransactionSheetState
   @override
   void initState() {
     super.initState();
+    // Mulai hanya dengan "Aku" tanpa dummy "Teman 1" agar user bebas tambah/rename/hapus
     _splitParticipants = [
       const SplitParticipantInput(id: 'sp_me', name: 'Aku', isMe: true),
-      const SplitParticipantInput(id: 'sp_friend_1', name: 'Teman 1'),
     ];
     _amountController.addListener(_onLiveInputChanged);
+    _splitDiscountController.addListener(_onLiveInputChanged);
 
     final editing = widget.editingTransaction;
     if (editing != null) {
@@ -328,8 +335,6 @@ class _QuickAddTransactionSheetState
   }
 
   void _removeInlineSplitFriend(String id) {
-    final friends = _splitParticipants.where((p) => !p.isMe).toList();
-    if (friends.length <= 1) return;
     setState(() {
       _splitParticipants =
           _splitParticipants.where((p) => p.id != id).toList();
@@ -340,15 +345,91 @@ class _QuickAddTransactionSheetState
     });
   }
 
+  Future<void> _renameInlineSplitParticipant(
+    SplitParticipantInput participant,
+  ) async {
+    final strings = AppStrings.of(context);
+    final palette = AppPalette.of(context);
+    var draftName = participant.name;
+
+    final updatedName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: palette.surfaceCard,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          title: Text(
+            strings.renameParticipantDialogTitle,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: palette.textPrimary,
+            ),
+          ),
+          content: TextFormField(
+            key: const Key('input_rename_split_participant'),
+            initialValue: participant.name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            style: TextStyle(color: palette.textPrimary),
+            onChanged: (v) => draftName = v,
+            onFieldSubmitted: (_) {
+              final trimmed = draftName.trim();
+              if (trimmed.isNotEmpty) {
+                Navigator.of(dialogContext).pop(trimmed);
+              }
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(strings.cancelButton),
+            ),
+            FilledButton(
+              key: const Key('btn_confirm_rename_split_participant'),
+              onPressed: () {
+                final trimmed = draftName.trim();
+                if (trimmed.isNotEmpty) {
+                  Navigator.of(dialogContext).pop(trimmed);
+                }
+              },
+              child: Text(strings.savePocketButton),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (updatedName == null || !mounted) return;
+    setState(() {
+      _splitParticipants = _splitParticipants
+          .map((p) => p.id == participant.id ? p.copyWith(name: updatedName) : p)
+          .toList();
+    });
+  }
+
+  int _parseSplitDiscountRaw() {
+    if (_splitDiscountIsPercent) {
+      final digits =
+          _splitDiscountController.text.replaceAll(RegExp(r'[^0-9]'), '');
+      return (int.tryParse(digits) ?? 0).clamp(0, 100);
+    }
+    return CurrencyFormatter.parseRupiah(_splitDiscountController.text);
+  }
+
   @override
   void dispose() {
     _amountController.removeListener(_onLiveInputChanged);
+    _splitDiscountController.removeListener(_onLiveInputChanged);
     _amountFocusNode.dispose();
     _amountController.dispose();
     _noteController.dispose();
     _descriptionController.dispose();
     _locationController.dispose();
     _splitTitleController.dispose();
+    _splitDiscountController.dispose();
     _splitAddFriendController.dispose();
     for (final ctrl in _splitCustomControllers.values) {
       ctrl.removeListener(_onLiveInputChanged);
@@ -503,6 +584,7 @@ class _QuickAddTransactionSheetState
       _errorMessage = null;
       _selectedPocketId = null;
       _selectedRestockItemIds.clear();
+      _selectedSettleParticipantIds.clear();
       if (newType != 'EXPENSE') {
         _isSplitBillMode = false;
       }
@@ -906,39 +988,60 @@ class _QuickAddTransactionSheetState
         return;
       }
 
+      final calculator = ref.read(splitBillCalculatorProvider);
+      final rawDiscount = _parseSplitDiscountRaw();
+      final discountAmount = calculator.calculateDiscountAmount(
+        baseAmount: amount,
+        rawValue: rawDiscount,
+        isPercentage: _splitDiscountIsPercent,
+      );
+      final netTotalAmount = max(0, amount - discountAmount);
+      if (netTotalAmount <= 0) {
+        setState(() => _errorMessage = strings.amountRequiredError);
+        return;
+      }
+
       final List<ReceivableParticipantModel> participantModels;
       if (_splitCustomMode) {
         var customSum = 0;
-        final built = <ReceivableParticipantModel>[];
-        for (var i = 0; i < activeParticipants.length; i++) {
-          final p = activeParticipants[i];
+        final rawSharesById = <String, int>{};
+        for (final p in activeParticipants) {
           final share = CurrencyFormatter.parseRupiah(
             _controllerForSplitParticipant(p.id).text,
           );
+          rawSharesById[p.id] = share;
           customSum += share;
-          built.add(
-            ReceivableParticipantModel(
-              id: 'rp_${_uuid.v4()}',
-              pocketId: '',
-              name: p.name,
-              shareAmount: share,
-              paidAmount: 0,
-              isMe: p.isMe,
-              createdAt: txTimestamp + i,
-            ),
-          );
         }
         if (customSum != amount) {
           setState(
-            () => _errorMessage = strings.inlineSplitCustomTotalMismatchError,
+            () => _errorMessage = discountAmount > 0
+                ? strings.splitCustomSubtotalMismatchWithDiscountError(
+                    CurrencyFormatter.formatRupiah(amount),
+                  )
+                : strings.inlineSplitCustomTotalMismatchError,
           );
           return;
         }
-        participantModels = built;
+        final customResult = calculator.calculateCustomSplitWithDiscount(
+          participants: activeParticipants,
+          rawSharesByParticipantId: rawSharesById,
+          discountAmount: discountAmount,
+        );
+        participantModels = [
+          for (var i = 0; i < customResult.shares.length; i++)
+            ReceivableParticipantModel(
+              id: 'rp_${_uuid.v4()}',
+              pocketId: '',
+              name: customResult.shares[i].name,
+              shareAmount: customResult.shares[i].finalAmount,
+              paidAmount: 0,
+              isMe: customResult.shares[i].isMe,
+              createdAt: txTimestamp + i,
+            ),
+        ];
       } else {
-        final calculator = ref.read(splitBillCalculatorProvider);
         final splitResult = calculator.calculateEqualSplit(
-          totalAmount: amount,
+          totalAmount: netTotalAmount,
           participants: activeParticipants,
         );
         participantModels = [
@@ -976,7 +1079,7 @@ class _QuickAddTransactionSheetState
               recordExpenseNow: true,
               paymentAccountId: liquidAccount.id,
               expenseCategoryId: categoryId,
-              totalBillAmount: amount,
+              totalBillAmount: netTotalAmount,
               timestamp: txTimestamp,
               note: noteText,
               location: locationText,
@@ -1117,6 +1220,9 @@ class _QuickAddTransactionSheetState
           destinationAccountId: resolvedDestId,
           restockPocketItemIds: _selectedType == 'EXPENSE'
               ? _selectedRestockItemIds.toList()
+              : const [],
+          settleReceivableParticipantIds: _selectedType == 'INCOME'
+              ? _selectedSettleParticipantIds.toList()
               : const [],
         );
       }
@@ -2052,11 +2158,13 @@ class _QuickAddTransactionSheetState
               _QuickAddLabel(strings.incomePurposeLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   ChoiceChip(
                     key: const Key('chip_income_pocket_main'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide.none,
                     label: Text(strings.mainPocketRegularChip),
                     selected: _selectedPocketId == null,
@@ -2074,6 +2182,7 @@ class _QuickAddTransactionSheetState
                     showCheckmark: false,
                     onSelected: (_) => setState(() {
                       _selectedPocketId = null;
+                      _selectedSettleParticipantIds.clear();
                       _isPrimaryIncome = _isEditing
                           ? widget.editingTransaction!.isPrimaryIncome
                           : true;
@@ -2083,6 +2192,8 @@ class _QuickAddTransactionSheetState
                     final isSelected = _selectedPocketId == pocket.id;
                     return ChoiceChip(
                       key: Key('chip_income_pocket_${pocket.id}'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: BorderSide.none,
                       label: Text(
                         strings.repaymentChipLabel(
@@ -2107,13 +2218,141 @@ class _QuickAddTransactionSheetState
                       ),
                       showCheckmark: false,
                       onSelected: (_) => setState(() {
-                        _selectedPocketId = pocket.id;
+                        if (_selectedPocketId != pocket.id) {
+                          _selectedPocketId = pocket.id;
+                          _selectedSettleParticipantIds.clear();
+                        }
                         _isPrimaryIncome = false;
                       }),
                     );
                   }),
                 ],
               ),
+
+              // Daftar Anggota Split Bill yang Membayar (khusus INCOME ke pocket DEBT_RECEIVABLE)
+              if (!_isEditing && _selectedPocketId != null)
+                Builder(
+                  builder: (context) {
+                    final participants = ref
+                            .watch(
+                              receivableParticipantsByPocketProvider(
+                                _selectedPocketId!,
+                              ),
+                            )
+                            .value ??
+                        const <ReceivableParticipantModel>[];
+                    final unpaidFriends = participants
+                        .where((p) => !p.isMe && !p.isSettled)
+                        .toList();
+                    if (unpaidFriends.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Container(
+                        key: const Key(
+                          'quick_add_receivable_participants_section',
+                        ),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: palette.backgroundCanvas,
+                          borderRadius: BorderRadius.circular(AppRadii.control),
+                          border: Border.all(color: palette.surfaceBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _QuickAddLabel(
+                              strings.quickAddReceivableParticipantsLabel,
+                              palette: palette,
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: unpaidFriends.map((p) {
+                                final isSelected = _selectedSettleParticipantIds
+                                    .contains(p.id);
+                                return FilterChip(
+                                  key: Key(
+                                    'chip_quick_add_participant_${p.id}',
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  side: BorderSide.none,
+                                  showCheckmark: false,
+                                  avatar: Icon(
+                                    isSelected
+                                        ? Icons.check_circle_rounded
+                                        : Icons.person_outline_rounded,
+                                    size: 15,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : palette.positiveIndicator,
+                                  ),
+                                  label: Text(
+                                    '${p.name} • ${CurrencyFormatter.formatRupiah(p.remainingAmount)}',
+                                    style: const TextStyle(
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  selected: isSelected,
+                                  selectedColor: palette.positiveIndicator,
+                                  backgroundColor: palette.positiveBackground,
+                                  labelStyle: TextStyle(
+                                    color: isSelected
+                                        ? Colors.white
+                                        : palette.positiveIndicator,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  onSelected: (selected) {
+                                    setState(() {
+                                      _errorMessage = null;
+                                      if (selected) {
+                                        _selectedSettleParticipantIds.add(p.id);
+                                        if (_amountController.text
+                                            .trim()
+                                            .isEmpty) {
+                                          _amountController.text =
+                                              CurrencyFormatter
+                                                  .formatPlainNumber(
+                                            p.remainingAmount,
+                                          );
+                                        }
+                                        if (_noteController.text
+                                            .trim()
+                                            .isEmpty) {
+                                          _noteController.text =
+                                              'Pelunasan ${p.name}';
+                                        }
+                                      } else {
+                                        _selectedSettleParticipantIds
+                                            .remove(p.id);
+                                      }
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              strings.quickAddReceivableParticipantsHint,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
             ],
 
             // STEP 3C: Pengaturan Split Bill Inline ATAU Sumber Pocket
@@ -2455,33 +2694,48 @@ class _QuickAddTransactionSheetState
   }) {
     final onPrimary = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
     final parsedAmount = CurrencyFormatter.parseRupiah(_amountController.text);
+    final calculator = ref.read(splitBillCalculatorProvider);
+    final rawDiscount = _parseSplitDiscountRaw();
+    final discountAmount = calculator.calculateDiscountAmount(
+      baseAmount: parsedAmount,
+      rawValue: rawDiscount,
+      isPercentage: _splitDiscountIsPercent,
+    );
+    final netTotal = max(0, parsedAmount - discountAmount);
     final activeParticipants = _activeSplitParticipants;
+    final friendsList = _splitParticipants.where((p) => !p.isMe).toList();
 
     int myShare = 0;
     int totalReceivable = 0;
-    Map<String, int> equalShareById = const {};
+    Map<String, int> sharePreviewById = const {};
 
-    if (!_splitCustomMode && parsedAmount > 0 && activeParticipants.isNotEmpty) {
-      final res = ref.read(splitBillCalculatorProvider).calculateEqualSplit(
-            totalAmount: parsedAmount,
-            participants: activeParticipants,
-          );
+    if (!_splitCustomMode && netTotal > 0 && activeParticipants.isNotEmpty) {
+      final res = calculator.calculateEqualSplit(
+        totalAmount: netTotal,
+        participants: activeParticipants,
+      );
       myShare = res.myShareAmount;
       totalReceivable = res.totalReceivableAmount;
-      equalShareById = {
+      sharePreviewById = {
         for (final s in res.shares) s.participantId: s.finalAmount,
       };
-    } else if (_splitCustomMode) {
-      for (final p in activeParticipants) {
-        final v = CurrencyFormatter.parseRupiah(
-          _controllerForSplitParticipant(p.id).text,
-        );
-        if (p.isMe) {
-          myShare += v;
-        } else {
-          totalReceivable += v;
-        }
-      }
+    } else if (_splitCustomMode && activeParticipants.isNotEmpty) {
+      final rawSharesById = <String, int>{
+        for (final p in activeParticipants)
+          p.id: CurrencyFormatter.parseRupiah(
+            _controllerForSplitParticipant(p.id).text,
+          ),
+      };
+      final customRes = calculator.calculateCustomSplitWithDiscount(
+        participants: activeParticipants,
+        rawSharesByParticipantId: rawSharesById,
+        discountAmount: discountAmount,
+      );
+      myShare = customRes.myShareAmount;
+      totalReceivable = customRes.totalReceivableAmount;
+      sharePreviewById = {
+        for (final s in customRes.shares) s.participantId: s.finalAmount,
+      };
     }
 
     return Container(
@@ -2647,11 +2901,123 @@ class _QuickAddTransactionSheetState
             ],
           ),
           const SizedBox(height: 10),
-          // Daftar peserta
+          // Diskon Opsional (% atau Rp) — otomatis hitung total bersih 100% int
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('input_inline_split_discount'),
+                  controller: _splitDiscountController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: _splitDiscountIsPercent
+                      ? [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(3),
+                        ]
+                      : const [RupiahInputFormatter()],
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: strings.splitDiscountLabel,
+                    prefixText: _splitDiscountIsPercent ? null : 'Rp ',
+                    suffixText: _splitDiscountIsPercent ? '%' : null,
+                    hintText: _splitDiscountIsPercent
+                        ? strings.splitDiscountPercentHint
+                        : strings.splitDiscountRupiahHint,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                key: const Key('chip_inline_discount_percent'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
+                showCheckmark: false,
+                selected: _splitDiscountIsPercent,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                label: const Text('%'),
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: _splitDiscountIsPercent
+                      ? onPrimary
+                      : palette.softContainerText,
+                ),
+                onSelected: (_) {
+                  if (!_splitDiscountIsPercent) {
+                    setState(() {
+                      _splitDiscountIsPercent = true;
+                      _splitDiscountController.clear();
+                    });
+                  }
+                },
+              ),
+              const SizedBox(width: 4),
+              ChoiceChip(
+                key: const Key('chip_inline_discount_rupiah'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
+                showCheckmark: false,
+                selected: !_splitDiscountIsPercent,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                label: const Text('Rp'),
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: !_splitDiscountIsPercent
+                      ? onPrimary
+                      : palette.softContainerText,
+                ),
+                onSelected: (_) {
+                  if (_splitDiscountIsPercent) {
+                    setState(() {
+                      _splitDiscountIsPercent = false;
+                      _splitDiscountController.clear();
+                    });
+                  }
+                },
+              ),
+            ],
+          ),
+          if (discountAmount > 0 && parsedAmount > 0) ...[
+            const SizedBox(height: 6),
+            Container(
+              key: const Key('inline_split_discount_preview'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: palette.softContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                strings.splitDiscountSummaryLine(
+                  formattedDiscount:
+                      CurrencyFormatter.formatRupiah(discountAmount),
+                  formattedNetTotal: CurrencyFormatter.formatRupiah(netTotal),
+                  percent: _splitDiscountIsPercent ? rawDiscount : null,
+                ),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: palette.softContainerText,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          // Daftar peserta (mulai tanpa dummy Teman 1; bisa rename & hapus bebas)
           ...activeParticipants.map((p) {
-            final sharePreview = equalShareById[p.id] ?? 0;
-            final friendsCount =
-                _splitParticipants.where((item) => !item.isMe).length;
+            final sharePreview = sharePreviewById[p.id] ?? 0;
             return Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(
@@ -2665,41 +3031,80 @@ class _QuickAddTransactionSheetState
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      p.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textPrimary,
+                    child: InkWell(
+                      key: Key('btn_rename_inline_friend_${p.id}'),
+                      onTap: () => _renameInlineSplitParticipant(p),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              p.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 13,
+                            color: palette.textMuted,
+                          ),
+                        ],
                       ),
                     ),
                   ),
                   if (_splitCustomMode)
-                    SizedBox(
-                      width: 115,
-                      child: TextField(
-                        key: Key('input_inline_split_share_${p.id}'),
-                        controller: _controllerForSplitParticipant(p.id),
-                        keyboardType: TextInputType.number,
-                        inputFormatters: const [RupiahInputFormatter()],
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: palette.textPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          prefixText: 'Rp ',
-                          hintText: '0',
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 8,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        SizedBox(
+                          width: 115,
+                          child: TextField(
+                            key: Key('input_inline_split_share_${p.id}'),
+                            controller: _controllerForSplitParticipant(p.id),
+                            keyboardType: TextInputType.number,
+                            inputFormatters: const [RupiahInputFormatter()],
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              prefixText: 'Rp ',
+                              hintText: '0',
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 8,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        if (discountAmount > 0 && sharePreview > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              '→ ${CurrencyFormatter.formatRupiah(sharePreview)}',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: palette.positiveIndicator,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     )
                   else
                     Text(
@@ -2713,7 +3118,7 @@ class _QuickAddTransactionSheetState
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                  if (!p.isMe && friendsCount > 1)
+                  if (!p.isMe)
                     IconButton(
                       key: Key('btn_remove_inline_friend_${p.id}'),
                       visualDensity: VisualDensity.compact,
@@ -2732,6 +3137,19 @@ class _QuickAddTransactionSheetState
               ),
             );
           }),
+          if (friendsList.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                strings.inlineSplitNoFriendsHint,
+                key: const Key('inline_split_no_friends_hint'),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: palette.textSecondary,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
           const SizedBox(height: 6),
           Row(
             children: [
