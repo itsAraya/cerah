@@ -371,6 +371,8 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${laptopPocket.id}')),
     );
+    await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+    await tester.pumpAndSettle();
     expect(find.text('Edit Pocket'), findsOneWidget);
 
     // Turunkan dana terkunci menjadi Rp 40.000 -> proyeksi SafeToSpend = -50.000 + 140.000 - 40.000 = +50.000 (tidak defisit!)
@@ -400,6 +402,8 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${laptopPocket.id}')),
     );
+    await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+    await tester.pumpAndSettle();
     await scrollAndTap(tester, find.byKey(const Key('btn_delete_pocket')));
     await tester.tap(find.byKey(const Key('btn_confirm_delete_pocket')));
     await tester.pumpAndSettle();
@@ -432,6 +436,8 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${liburanPocket.id}')),
     );
+    await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+    await tester.pumpAndSettle();
     await scrollAndTap(tester, find.byKey(const Key('btn_deactivate_pocket')));
 
     // Pocket dinonaktifkan -> hilang dari grid aktif & saldo pulih ke Rp 90.000
@@ -817,6 +823,8 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${sabunPocket.id}')),
     );
+    await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('btn_reset_pocket_period')), findsOneWidget);
     await scrollAndTap(
       tester,
@@ -839,6 +847,8 @@ void main() {
       tester,
       find.byKey(Key('pocket_card_${kipasPocket.id}')),
     );
+    await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('btn_mark_pocket_done')), findsOneWidget);
     await scrollAndTap(
       tester,

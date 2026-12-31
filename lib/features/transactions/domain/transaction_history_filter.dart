@@ -170,7 +170,9 @@ class TransactionHistoryHelper {
       }
 
       if (query.isNotEmpty) {
-        final note = (tx.merchantOrNote ?? '').toLowerCase();
+        final merchant = (tx.merchantOrNote ?? '').toLowerCase();
+        final desc = (tx.note ?? '').toLowerCase();
+        final loc = (tx.location ?? '').toLowerCase();
         final srcAcc = (accountsById[tx.accountId]?.name ?? '').toLowerCase();
         final dstAcc = tx.destinationAccountId != null
             ? (accountsById[tx.destinationAccountId!]?.name ?? '').toLowerCase()
@@ -185,7 +187,9 @@ class TransactionHistoryHelper {
             : '';
         final typeLabel = tx.type.toLowerCase();
 
-        final matched = note.contains(query) ||
+        final matched = merchant.contains(query) ||
+            desc.contains(query) ||
+            loc.contains(query) ||
             srcAcc.contains(query) ||
             dstAcc.contains(query) ||
             rawCatName.contains(query) ||

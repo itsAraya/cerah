@@ -9,6 +9,8 @@ class TransactionModel {
   final String? pocketId;
   final String categoryId;
   final String? merchantOrNote;
+  final String? note;
+  final String? location;
   final bool isPrimaryIncome;
   final int timestamp; // Unix timestamp ms
 
@@ -21,6 +23,8 @@ class TransactionModel {
     this.pocketId,
     required this.categoryId,
     this.merchantOrNote,
+    this.note,
+    this.location,
     this.isPrimaryIncome = false,
     required this.timestamp,
   });
@@ -40,6 +44,10 @@ class TransactionModel {
     String? categoryId,
     String? merchantOrNote,
     bool clearMerchantOrNote = false,
+    String? note,
+    bool clearNote = false,
+    String? location,
+    bool clearLocation = false,
     bool? isPrimaryIncome,
     int? timestamp,
   }) {
@@ -56,6 +64,8 @@ class TransactionModel {
       merchantOrNote: clearMerchantOrNote
           ? null
           : (merchantOrNote ?? this.merchantOrNote),
+      note: clearNote ? null : (note ?? this.note),
+      location: clearLocation ? null : (location ?? this.location),
       isPrimaryIncome: isPrimaryIncome ?? this.isPrimaryIncome,
       timestamp: timestamp ?? this.timestamp,
     );
@@ -74,6 +84,8 @@ class TransactionModel {
           pocketId == other.pocketId &&
           categoryId == other.categoryId &&
           merchantOrNote == other.merchantOrNote &&
+          note == other.note &&
+          location == other.location &&
           isPrimaryIncome == other.isPrimaryIncome &&
           timestamp == other.timestamp;
 
@@ -87,6 +99,8 @@ class TransactionModel {
       pocketId.hashCode ^
       categoryId.hashCode ^
       merchantOrNote.hashCode ^
+      note.hashCode ^
+      location.hashCode ^
       isPrimaryIncome.hashCode ^
       timestamp.hashCode;
 }

@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../models/account_model.dart';
 import '../models/category_model.dart';
 import '../models/cycle_settings_model.dart';
+import '../models/pocket_item_model.dart';
 import '../models/pocket_model.dart';
 import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
@@ -107,6 +108,8 @@ extension TransactionMapper on Transaction {
       pocketId: pocketId,
       categoryId: categoryId,
       merchantOrNote: merchantOrNote,
+      note: note,
+      location: location,
       isPrimaryIncome: isPrimaryIncome,
       timestamp: timestamp,
     );
@@ -124,6 +127,8 @@ extension TransactionModelMapper on TransactionModel {
       pocketId: Value(pocketId),
       categoryId: Value(categoryId),
       merchantOrNote: Value(merchantOrNote),
+      note: Value(note),
+      location: Value(location),
       isPrimaryIncome: Value(isPrimaryIncome),
       timestamp: Value(timestamp),
     );
@@ -181,6 +186,40 @@ extension ReceivableParticipantModelMapper on ReceivableParticipantModel {
       paidAmount: Value(paidAmount),
       isMe: Value(isMe),
       itemSummary: Value(itemSummary),
+      createdAt: Value(createdAt),
+    );
+  }
+}
+
+extension PocketItemMapper on PocketItem {
+  PocketItemModel toModel() {
+    return PocketItemModel(
+      id: id,
+      pocketId: pocketId,
+      name: name,
+      amount: amount,
+      lifespanValue: lifespanValue,
+      lifespanUnit: lifespanUnit,
+      lastRestockedAt: lastRestockedAt,
+      nextDueAt: nextDueAt,
+      isDueBilled: isDueBilled,
+      createdAt: createdAt,
+    );
+  }
+}
+
+extension PocketItemModelMapper on PocketItemModel {
+  PocketItemsCompanion toCompanion() {
+    return PocketItemsCompanion(
+      id: Value(id),
+      pocketId: Value(pocketId),
+      name: Value(name),
+      amount: Value(amount),
+      lifespanValue: Value(lifespanValue),
+      lifespanUnit: Value(lifespanUnit),
+      lastRestockedAt: Value(lastRestockedAt),
+      nextDueAt: Value(nextDueAt),
+      isDueBilled: Value(isDueBilled),
       createdAt: Value(createdAt),
     );
   }

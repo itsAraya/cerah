@@ -15,12 +15,14 @@ import '../engine/recalculation_engine.dart';
 import '../models/account_model.dart';
 import '../models/category_model.dart';
 import '../models/cycle_settings_model.dart';
+import '../models/pocket_item_model.dart';
 import '../models/pocket_model.dart';
 import '../models/receivable_participant_model.dart';
 import '../models/transaction_model.dart';
 import '../preferences/app_preferences_provider.dart';
 import '../repositories/finance_repository.dart';
 import '../services/app_icon_service.dart';
+import '../services/device_location_service.dart';
 import '../services/screen_brightness_service.dart';
 
 class CycleStatus {
@@ -133,6 +135,10 @@ final screenBrightnessServiceProvider =
   return const ScreenBrightnessService();
 });
 
+final deviceLocationServiceProvider = Provider<DeviceLocationService>((ref) {
+  return const DeviceLocationService();
+});
+
 final analyticsEngineProvider = Provider<AnalyticsEngine>((ref) {
   return const AnalyticsEngine();
 });
@@ -217,6 +223,36 @@ final receivableParticipantsByPocketProvider = StreamProvider.family<
     List<ReceivableParticipantModel>, String>((ref, pocketId) {
   final repo = ref.watch(financeRepositoryProvider);
   return repo.watchReceivableParticipants(pocketId);
+});
+
+final allPocketItemsStreamProvider = StreamProvider<List<PocketItemModel>>((ref) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchAllPocketItems();
+});
+
+final pocketItemsByPocketProvider =
+    StreamProvider.family<List<PocketItemModel>, String>((ref, pocketId) {
+  final repo = ref.watch(financeRepositoryProvider);
+  return repo.watchPocketItems(pocketId);
+});
+
+/// Daftar unik lokasi terakhir yang pernah dicatat user (terurut terbaru dulu)
+/// untuk saran 1-tap offline di form transaksi.
+final recentLocationsProvider = Provider<List<String>>((ref) {
+  final txs = ref.watch(allTransactionsStreamProvider).value ?? const [];
+  final seenLower = <String>{};
+  final locations = <String>[];
+  for (final tx in txs) {
+    final loc = tx.location?.trim();
+    if (loc != null && loc.isNotEmpty) {
+      final key = loc.toLowerCase();
+      if (seenLower.add(key)) {
+        locations.add(loc);
+        if (locations.length >= 12) break;
+      }
+    }
+  }
+  return locations;
 });
 
 // ==========================================
@@ -463,6 +499,8 @@ void invalidateFinanceProviders(WidgetRef ref) {
   ref.invalidate(allTransactionsStreamProvider);
   ref.invalidate(allReceivableParticipantsStreamProvider);
   ref.invalidate(receivableParticipantsByPocketProvider);
+  ref.invalidate(allPocketItemsStreamProvider);
+  ref.invalidate(pocketItemsByPocketProvider);
   ref.invalidate(mainSafeToSpendProvider);
   ref.invalidate(totalReceivablesProvider);
   ref.invalidate(effectiveMainWithReceivablesProvider);

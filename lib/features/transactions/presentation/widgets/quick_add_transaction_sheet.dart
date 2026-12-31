@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
@@ -6,21 +8,28 @@ import '../../../../core/localization/app_strings.dart';
 import '../../../../core/models/account_model.dart';
 import '../../../../core/models/category_model.dart';
 import '../../../../core/models/pocket_model.dart';
+import '../../../../core/models/receivable_participant_model.dart';
 import '../../../../core/models/transaction_model.dart';
 import '../../../../core/preferences/app_preferences_provider.dart';
 import '../../../../core/providers/finance_providers.dart';
+import '../../../../core/services/device_location_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/transaction_time_formatter.dart';
 import '../../../../core/widgets/cerah_snackbar.dart';
+import '../../../pockets/domain/split_bill_calculator.dart';
+import '../../../pockets/presentation/split_bill_screen.dart';
 import '../../../pockets/presentation/widgets/close_pocket_dialog.dart';
 
 Future<void> showQuickAddTransactionSheet(
   BuildContext context, {
   int? initialAmount,
   String? initialMerchantOrNote,
+  String? initialNote,
+  String? initialLocation,
   String? initialAccountId,
+  String? initialPocketId,
   String? initialType,
   int? initialTimestamp,
   TransactionModel? editingTransaction,
@@ -37,7 +46,10 @@ Future<void> showQuickAddTransactionSheet(
     builder: (context) => QuickAddTransactionSheet(
       initialAmount: initialAmount,
       initialMerchantOrNote: initialMerchantOrNote,
+      initialNote: initialNote,
+      initialLocation: initialLocation,
       initialAccountId: initialAccountId,
+      initialPocketId: initialPocketId,
       initialType: initialType,
       initialTimestamp: initialTimestamp,
       editingTransaction: editingTransaction,
@@ -48,7 +60,10 @@ Future<void> showQuickAddTransactionSheet(
 class QuickAddTransactionSheet extends ConsumerStatefulWidget {
   final int? initialAmount;
   final String? initialMerchantOrNote;
+  final String? initialNote;
+  final String? initialLocation;
   final String? initialAccountId;
+  final String? initialPocketId;
   final String? initialType;
   final int? initialTimestamp;
   final TransactionModel? editingTransaction;
@@ -57,7 +72,10 @@ class QuickAddTransactionSheet extends ConsumerStatefulWidget {
     super.key,
     this.initialAmount,
     this.initialMerchantOrNote,
+    this.initialNote,
+    this.initialLocation,
     this.initialAccountId,
+    this.initialPocketId,
     this.initialType,
     this.initialTimestamp,
     this.editingTransaction,
@@ -74,6 +92,11 @@ class _QuickAddTransactionSheetState
 
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _noteController = TextEditingController();
+  final TextEditingController _descriptionController = TextEditingController();
+  final TextEditingController _locationController = TextEditingController();
+  final TextEditingController _splitTitleController = TextEditingController();
+  final TextEditingController _splitAddFriendController =
+      TextEditingController();
   final FocusNode _amountFocusNode = FocusNode();
 
   String _selectedType = 'EXPENSE'; // 'EXPENSE' | 'INCOME' | 'TRANSFER'
@@ -84,6 +107,16 @@ class _QuickAddTransactionSheetState
   String? _selectedDestinationAccountId;
   String? _selectedPocketId; // null = Main Pocket
   int? _customTimestamp; // null = pakai waktu aktual saat simpan (Create mode)
+
+  // State Inline Split Bill (khusus EXPENSE create mode)
+  bool _isSplitBillMode = false;
+  bool _splitIncludeMe = true;
+  bool _splitCustomMode = false;
+  late List<SplitParticipantInput> _splitParticipants;
+  final Map<String, TextEditingController> _splitCustomControllers = {};
+
+  // State Lokasi GPS
+  bool _isFetchingLocation = false;
 
   String? _errorMessage;
   bool _isSubmitting = false;
@@ -104,14 +137,28 @@ class _QuickAddTransactionSheetState
   @override
   void initState() {
     super.initState();
+    _splitParticipants = [
+      const SplitParticipantInput(id: 'sp_me', name: 'Aku', isMe: true),
+      const SplitParticipantInput(id: 'sp_friend_1', name: 'Teman 1'),
+    ];
+    _amountController.addListener(_onLiveInputChanged);
+
     final editing = widget.editingTransaction;
     if (editing != null) {
       _selectedType = editing.type;
       _amountController.text =
           CurrencyFormatter.formatPlainNumber(editing.amount);
-      final existingNote = editing.merchantOrNote?.trim();
-      if (existingNote != null && existingNote.isNotEmpty) {
-        _noteController.text = existingNote;
+      final existingMerchant = editing.merchantOrNote?.trim();
+      if (existingMerchant != null && existingMerchant.isNotEmpty) {
+        _noteController.text = existingMerchant;
+      }
+      final existingDesc = editing.note?.trim();
+      if (existingDesc != null && existingDesc.isNotEmpty) {
+        _descriptionController.text = existingDesc;
+      }
+      final existingLoc = editing.location?.trim();
+      if (existingLoc != null && existingLoc.isNotEmpty) {
+        _locationController.text = existingLoc;
       }
       _selectedCategoryId = editing.categoryId;
       _selectedAccountId = editing.accountId;
@@ -135,14 +182,29 @@ class _QuickAddTransactionSheetState
           CurrencyFormatter.formatPlainNumber(widget.initialAmount!);
     }
 
-    final initNote = widget.initialMerchantOrNote?.trim();
+    final initMerchant = widget.initialMerchantOrNote?.trim();
+    if (initMerchant != null && initMerchant.isNotEmpty) {
+      _noteController.text = initMerchant;
+    }
+
+    final initNote = widget.initialNote?.trim();
     if (initNote != null && initNote.isNotEmpty) {
-      _noteController.text = initNote;
+      _descriptionController.text = initNote;
+    }
+
+    final initLoc = widget.initialLocation?.trim();
+    if (initLoc != null && initLoc.isNotEmpty) {
+      _locationController.text = initLoc;
     }
 
     final initAccount = widget.initialAccountId?.trim();
     if (initAccount != null && initAccount.isNotEmpty) {
       _selectedAccountId = initAccount;
+    }
+
+    final initPocket = widget.initialPocketId?.trim();
+    if (initPocket != null && initPocket.isNotEmpty) {
+      _selectedPocketId = initPocket;
     }
 
     if (widget.initialTimestamp != null && widget.initialTimestamp! > 0) {
@@ -152,20 +214,145 @@ class _QuickAddTransactionSheetState
           : widget.initialTimestamp;
     }
 
-    if (!_hasPrefilledValidAmount) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _amountFocusNode.requestFocus();
-        }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_hasPrefilledValidAmount) {
+        _amountFocusNode.requestFocus();
+      }
+      if (_locationController.text.trim().isEmpty) {
+        unawaited(_trySilentAutoFillLocation());
+      }
+    });
+  }
+
+  void _onLiveInputChanged() {
+    if (mounted && _isSplitBillMode) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _trySilentAutoFillLocation() async {
+    if (!mounted || _isEditing) return;
+    final locService = ref.read(deviceLocationServiceProvider);
+    if (!locService.isAndroidSupported) return;
+    final hasPerm = await locService.hasLocationPermission();
+    if (!hasPerm || !mounted || _locationController.text.trim().isNotEmpty) {
+      return;
+    }
+    final res =
+        await locService.fetchCurrentLocationName(requestPermission: false);
+    if (!mounted || _locationController.text.trim().isNotEmpty) return;
+    if (res.hasLocation) {
+      setState(() {
+        _locationController.text = res.locationName!;
       });
     }
   }
 
+  Future<void> _handleDetectGpsLocation() async {
+    if (_isFetchingLocation) return;
+    final strings = AppStrings.of(context);
+    final locService = ref.read(deviceLocationServiceProvider);
+
+    setState(() => _isFetchingLocation = true);
+    try {
+      final res =
+          await locService.fetchCurrentLocationName(requestPermission: true);
+      if (!mounted) return;
+      if (res.hasLocation) {
+        setState(() {
+          _locationController.text = res.locationName!;
+        });
+      } else if (res.status == DeviceLocationStatus.unsupportedPlatform) {
+        showCerahSnackBar(
+          context,
+          message: strings.locationGpsDesktopSnackbar,
+          tone: CerahSnackBarTone.info,
+          icon: Icons.location_on_outlined,
+        );
+      } else if (res.status == DeviceLocationStatus.permissionDenied) {
+        showCerahSnackBar(
+          context,
+          message: strings.locationGpsPermissionDeniedSnackbar,
+          tone: CerahSnackBarTone.error,
+        );
+      } else {
+        showCerahSnackBar(
+          context,
+          message: strings.locationGpsUnavailableSnackbar,
+          tone: CerahSnackBarTone.info,
+          icon: Icons.location_off_outlined,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isFetchingLocation = false);
+      }
+    }
+  }
+
+  TextEditingController _controllerForSplitParticipant(String id) {
+    return _splitCustomControllers.putIfAbsent(id, () {
+      final c = TextEditingController();
+      c.addListener(_onLiveInputChanged);
+      return c;
+    });
+  }
+
+  List<SplitParticipantInput> get _activeSplitParticipants {
+    if (_splitIncludeMe) {
+      return _splitParticipants;
+    }
+    return _splitParticipants.where((p) => !p.isMe).toList();
+  }
+
+  void _addInlineSplitFriend() {
+    final name = _splitAddFriendController.text.trim();
+    final friendsCount = _splitParticipants.where((p) => !p.isMe).length;
+    final strings = AppStrings.of(context);
+    final resolvedName =
+        name.isNotEmpty ? name : strings.splitFriendDefaultName(friendsCount + 1);
+    setState(() {
+      _splitParticipants = [
+        ..._splitParticipants,
+        SplitParticipantInput(
+          id: 'sp_${_uuid.v4()}',
+          name: resolvedName,
+        ),
+      ];
+      _splitAddFriendController.clear();
+      _errorMessage = null;
+    });
+  }
+
+  void _removeInlineSplitFriend(String id) {
+    final friends = _splitParticipants.where((p) => !p.isMe).toList();
+    if (friends.length <= 1) return;
+    setState(() {
+      _splitParticipants =
+          _splitParticipants.where((p) => p.id != id).toList();
+      final ctrl = _splitCustomControllers.remove(id);
+      ctrl?.removeListener(_onLiveInputChanged);
+      ctrl?.dispose();
+      _errorMessage = null;
+    });
+  }
+
   @override
   void dispose() {
+    _amountController.removeListener(_onLiveInputChanged);
     _amountFocusNode.dispose();
     _amountController.dispose();
     _noteController.dispose();
+    _descriptionController.dispose();
+    _locationController.dispose();
+    _splitTitleController.dispose();
+    _splitAddFriendController.dispose();
+    for (final ctrl in _splitCustomControllers.values) {
+      ctrl.removeListener(_onLiveInputChanged);
+      ctrl.dispose();
+    }
+    _splitCustomControllers.clear();
     super.dispose();
   }
 
@@ -313,6 +500,9 @@ class _QuickAddTransactionSheetState
       _selectedType = newType;
       _errorMessage = null;
       _selectedPocketId = null;
+      if (newType != 'EXPENSE') {
+        _isSplitBillMode = false;
+      }
 
       if (newType == 'INCOME') {
         final liquidAccounts =
@@ -377,14 +567,14 @@ class _QuickAddTransactionSheetState
     return categories.isNotEmpty ? categories.first.id : 'cat_cicilan';
   }
 
-  String _noteHint(AppStrings strings) {
+  String _merchantHint(AppStrings strings) {
     switch (_selectedType) {
       case 'INCOME':
-        return strings.noteHintIncome;
+        return strings.merchantHintIncome;
       case 'TRANSFER':
-        return strings.noteHintTransfer;
+        return strings.merchantHintTransfer;
       default:
-        return strings.noteHintExpense;
+        return strings.merchantHintExpense;
     }
   }
 
@@ -687,10 +877,129 @@ class _QuickAddTransactionSheetState
       effectivePocketId = null;
     }
 
-    final rawNote = _noteController.text.trim();
-    final merchantOrNote = rawNote.isNotEmpty ? rawNote : null;
+    final rawMerchant = _noteController.text.trim();
+    final merchantOrNote = rawMerchant.isNotEmpty ? rawMerchant : null;
+    final rawDesc = _descriptionController.text.trim();
+    final noteText = rawDesc.isNotEmpty ? rawDesc : null;
+    final rawLoc = _locationController.text.trim();
+    final locationText = rawLoc.isNotEmpty ? rawLoc : null;
 
     final txTimestamp = _customTimestamp ?? ref.read(transactionClockProvider)();
+
+    // Mode Split Bill inline (EXPENSE create mode): simpan atomik via saveSplitBillReceivable
+    if (!_isEditing && _selectedType == 'EXPENSE' && _isSplitBillMode) {
+      final activeParticipants = _activeSplitParticipants;
+      final friends = activeParticipants.where((p) => !p.isMe).toList();
+      if (friends.isEmpty) {
+        setState(() => _errorMessage = strings.inlineSplitNeedFriendsError);
+        return;
+      }
+
+      final liquidAccount = sourceAccount.type == 'LIQUID'
+          ? sourceAccount
+          : _findDefaultLiquidAccount(accounts);
+      if (liquidAccount == null) {
+        setState(() => _errorMessage = strings.selectAccountError);
+        return;
+      }
+
+      final List<ReceivableParticipantModel> participantModels;
+      if (_splitCustomMode) {
+        var customSum = 0;
+        final built = <ReceivableParticipantModel>[];
+        for (var i = 0; i < activeParticipants.length; i++) {
+          final p = activeParticipants[i];
+          final share = CurrencyFormatter.parseRupiah(
+            _controllerForSplitParticipant(p.id).text,
+          );
+          customSum += share;
+          built.add(
+            ReceivableParticipantModel(
+              id: 'rp_${_uuid.v4()}',
+              pocketId: '',
+              name: p.name,
+              shareAmount: share,
+              paidAmount: 0,
+              isMe: p.isMe,
+              createdAt: txTimestamp + i,
+            ),
+          );
+        }
+        if (customSum != amount) {
+          setState(
+            () => _errorMessage = strings.inlineSplitCustomTotalMismatchError,
+          );
+          return;
+        }
+        participantModels = built;
+      } else {
+        final calculator = ref.read(splitBillCalculatorProvider);
+        final splitResult = calculator.calculateEqualSplit(
+          totalAmount: amount,
+          participants: activeParticipants,
+        );
+        participantModels = [
+          for (var i = 0; i < splitResult.shares.length; i++)
+            ReceivableParticipantModel(
+              id: 'rp_${_uuid.v4()}',
+              pocketId: '',
+              name: splitResult.shares[i].name,
+              shareAmount: splitResult.shares[i].finalAmount,
+              paidAmount: 0,
+              isMe: splitResult.shares[i].isMe,
+              createdAt: txTimestamp + i,
+            ),
+        ];
+      }
+
+      final customSplitTitle = _splitTitleController.text.trim();
+      final splitTitle = customSplitTitle.isNotEmpty
+          ? customSplitTitle
+          : (merchantOrNote ?? strings.splitBillChipLabel);
+      final totalReceivable = participantModels
+          .where((p) => !p.isMe)
+          .fold<int>(0, (sum, p) => sum + p.remainingAmount);
+
+      setState(() {
+        _errorMessage = null;
+        _isSubmitting = true;
+      });
+
+      try {
+        await ref.read(financeRepositoryProvider).saveSplitBillReceivable(
+              title: splitTitle,
+              icon: 'handshake',
+              participants: participantModels,
+              recordExpenseNow: true,
+              paymentAccountId: liquidAccount.id,
+              expenseCategoryId: categoryId,
+              totalBillAmount: amount,
+              timestamp: txTimestamp,
+              note: noteText,
+              location: locationText,
+            );
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        Navigator.of(context).pop();
+        showCerahSnackBar(
+          context,
+          messenger: messenger,
+          message: strings.splitBillRecordSavedSnackbar(
+            splitTitle,
+            CurrencyFormatter.formatRupiah(totalReceivable),
+          ),
+        );
+        return;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _errorMessage = strings.transactionSaveFailed(e);
+          _isSubmitting = false;
+        });
+        return;
+      }
+    }
+
     final resolvedDestId =
         (_selectedType == 'TRANSFER' && !_isEditingLegacyNullTransfer)
             ? destAccount?.id
@@ -705,6 +1014,8 @@ class _QuickAddTransactionSheetState
       pocketId: effectivePocketId,
       categoryId: categoryId,
       merchantOrNote: merchantOrNote,
+      note: noteText,
+      location: locationText,
       isPrimaryIncome: effectiveIsPrimaryIncome,
       timestamp: txTimestamp,
     );
@@ -811,6 +1122,7 @@ class _QuickAddTransactionSheetState
     final accountsAsync = ref.watch(accountsStreamProvider);
     final categoriesAsync = ref.watch(categoriesStreamProvider);
     final pocketsAsync = ref.watch(pocketsStreamProvider);
+    final recentLocations = ref.watch(recentLocationsProvider);
 
     final accounts = accountsAsync.value ?? const <AccountModel>[];
     final categories = categoriesAsync.value ?? const <CategoryModel>[];
@@ -824,7 +1136,7 @@ class _QuickAddTransactionSheetState
     );
 
     final liquidAccounts = accounts.where((a) => a.type == 'LIQUID').toList();
-    final visibleSourceAccounts = _selectedType == 'EXPENSE'
+    final visibleSourceAccounts = (_selectedType == 'EXPENSE' && !_isSplitBillMode)
         ? accounts
         : (_isEditingLegacyNullTransfer &&
                 !liquidAccounts.any((a) => a.id == _selectedAccountId)
@@ -1046,22 +1358,111 @@ class _QuickAddTransactionSheetState
             ),
             const SizedBox(height: 12),
 
-            // STEP 2: Input Singkat Tujuan / Catatan
+            // STEP 2A: Merchant / Nama Transaksi
             TextField(
               key: const Key('quick_add_note_field'),
               controller: _noteController,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.done,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
               style: TextStyle(color: palette.textPrimary),
               decoration: InputDecoration(
-                labelText: strings.noteLabel,
-                hintText: _noteHint(strings),
+                labelText: strings.merchantFieldLabel,
+                hintText: _merchantHint(strings),
+                prefixIcon: Icon(
+                  Icons.storefront_outlined,
+                  color: palette.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            // STEP 2B: Catatan / Deskripsi terpisah (Opsional)
+            TextField(
+              key: const Key('quick_add_description_field'),
+              controller: _descriptionController,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.next,
+              style: TextStyle(color: palette.textPrimary),
+              decoration: InputDecoration(
+                labelText: strings.descriptionFieldLabel,
+                hintText: strings.descriptionFieldHint,
                 prefixIcon: Icon(
                   Icons.edit_note_rounded,
                   color: palette.textSecondary,
                 ),
               ),
             ),
+            const SizedBox(height: 10),
+
+            // STEP 2C: Lokasi (Opsional + GPS Auto-Fill + Chip Lokasi Terakhir)
+            TextField(
+              key: const Key('quick_add_location_field'),
+              controller: _locationController,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.done,
+              style: TextStyle(color: palette.textPrimary),
+              decoration: InputDecoration(
+                labelText: strings.locationFieldLabel,
+                hintText: strings.locationFieldHint,
+                prefixIcon: Icon(
+                  Icons.location_on_outlined,
+                  color: palette.textSecondary,
+                ),
+                suffixIcon: IconButton(
+                  key: const Key('btn_detect_gps_location'),
+                  tooltip: strings.detectGpsLocationTooltip,
+                  onPressed:
+                      _isFetchingLocation ? null : _handleDetectGpsLocation,
+                  icon: _isFetchingLocation
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: palette.primaryAction,
+                          ),
+                        )
+                      : Icon(
+                          Icons.my_location_rounded,
+                          size: 19,
+                          color: palette.primaryAction,
+                        ),
+                ),
+              ),
+            ),
+            if (recentLocations.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var i = 0; i < recentLocations.take(6).length; i++)
+                    ActionChip(
+                      key: Key('chip_recent_location_$i'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide.none,
+                      backgroundColor: palette.backgroundCanvas,
+                      avatar: Icon(
+                        Icons.place_outlined,
+                        size: 14,
+                        color: palette.textSecondary,
+                      ),
+                      label: Text(
+                        recentLocations[i],
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      onPressed: () => setState(() {
+                        _locationController.text = recentLocations[i];
+                      }),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 10),
 
             // Pemilih Tanggal & Jam Opsional (1 baris ringkas, tidak mengganggu alur 3 langkah)
@@ -1272,6 +1673,45 @@ class _QuickAddTransactionSheetState
                           setState(() => _selectedCategoryId = cat.id),
                     );
                   }),
+                  if (_selectedType == 'EXPENSE' && !_isEditing)
+                    ChoiceChip(
+                      key: const Key('chip_toggle_split_bill'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide.none,
+                      showCheckmark: false,
+                      avatar: Icon(
+                        Icons.call_split_rounded,
+                        size: 15,
+                        color: _isSplitBillMode
+                            ? Colors.white
+                            : palette.positiveIndicator,
+                      ),
+                      label: Text(strings.splitBillChipLabel),
+                      selected: _isSplitBillMode,
+                      selectedColor: palette.positiveIndicator,
+                      backgroundColor: palette.positiveBackground,
+                      labelStyle: TextStyle(
+                        color: _isSplitBillMode
+                            ? Colors.white
+                            : palette.positiveIndicator,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      onSelected: (selected) {
+                        setState(() {
+                          _isSplitBillMode = selected;
+                          _errorMessage = null;
+                          if (selected) {
+                            _selectedPocketId = null;
+                            if (selectedSourceAccount?.type == 'LIABILITY') {
+                              _selectedAccountId =
+                                  _findDefaultLiquidAccount(accounts)?.id;
+                            }
+                          }
+                        });
+                      },
+                    ),
                   ActionChip(
                     key: const Key('chip_add_custom_category'),
                     visualDensity: VisualDensity.compact,
@@ -1581,17 +2021,28 @@ class _QuickAddTransactionSheetState
               ),
             ],
 
-            // STEP 3C: Sumber Pocket
-            if (showPocketSelector) ...[
+            // STEP 3C: Pengaturan Split Bill Inline ATAU Sumber Pocket
+            if (_selectedType == 'EXPENSE' && !_isEditing && _isSplitBillMode) ...[
+              const SizedBox(height: 14),
+              _buildInlineSplitBillPanel(
+                context: context,
+                palette: palette,
+                strings: strings,
+                accounts: accounts,
+                categories: categories,
+              ),
+            ] else if (showPocketSelector) ...[
               const SizedBox(height: 14),
               _QuickAddLabel(strings.sourcePocketLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   ChoiceChip(
                     key: const Key('chip_pocket_main'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide.none,
                     label: const Text('Main Pocket'),
                     selected: _selectedPocketId == null,
@@ -1614,6 +2065,8 @@ class _QuickAddTransactionSheetState
                     final isSelected = _selectedPocketId == pocket.id;
                     return ChoiceChip(
                       key: Key('chip_pocket_${pocket.id}'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: BorderSide.none,
                       label: Text(
                         _buildPocketChipLabel(pocket, strings),
@@ -1678,6 +2131,367 @@ class _QuickAddTransactionSheetState
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildInlineSplitBillPanel({
+    required BuildContext context,
+    required AppPalette palette,
+    required AppStrings strings,
+    required List<AccountModel> accounts,
+    required List<CategoryModel> categories,
+  }) {
+    final onPrimary = palette.isDark ? const Color(0xFF081E2E) : Colors.white;
+    final parsedAmount = CurrencyFormatter.parseRupiah(_amountController.text);
+    final activeParticipants = _activeSplitParticipants;
+
+    int myShare = 0;
+    int totalReceivable = 0;
+    Map<String, int> equalShareById = const {};
+
+    if (!_splitCustomMode && parsedAmount > 0 && activeParticipants.isNotEmpty) {
+      final res = ref.read(splitBillCalculatorProvider).calculateEqualSplit(
+            totalAmount: parsedAmount,
+            participants: activeParticipants,
+          );
+      myShare = res.myShareAmount;
+      totalReceivable = res.totalReceivableAmount;
+      equalShareById = {
+        for (final s in res.shares) s.participantId: s.finalAmount,
+      };
+    } else if (_splitCustomMode) {
+      for (final p in activeParticipants) {
+        final v = CurrencyFormatter.parseRupiah(
+          _controllerForSplitParticipant(p.id).text,
+        );
+        if (p.isMe) {
+          myShare += v;
+        } else {
+          totalReceivable += v;
+        }
+      }
+    }
+
+    return Container(
+      key: const Key('inline_split_bill_panel'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.backgroundCanvas,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: Border.all(
+          color: palette.positiveIndicator.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.call_split_rounded,
+                    size: 18,
+                    color: palette.positiveIndicator,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      strings.inlineSplitBillSectionTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              TextButton.icon(
+                key: const Key('btn_open_full_split_bill'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                ),
+                onPressed: () {
+                  final draftTitle = _splitTitleController.text.trim().isNotEmpty
+                      ? _splitTitleController.text.trim()
+                      : _noteController.text.trim();
+                  final draftNote = _descriptionController.text.trim();
+                  final draftLocation = _locationController.text.trim();
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SplitBillScreen(
+                        initialTitle: draftTitle.isNotEmpty ? draftTitle : null,
+                        initialAmount: parsedAmount > 0 ? parsedAmount : null,
+                        initialAccountId: _selectedAccountId,
+                        initialCategoryId: _selectedCategoryId,
+                        initialNote: draftNote.isNotEmpty ? draftNote : null,
+                        initialLocation:
+                            draftLocation.isNotEmpty ? draftLocation : null,
+                        initialTimestamp: _customTimestamp,
+                        initialTabIndex: 1,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.receipt_long_rounded, size: 14),
+                label: Text(
+                  strings.inlineSplitOpenItemizedButton,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('input_inline_split_title'),
+            controller: _splitTitleController,
+            textCapitalization: TextCapitalization.words,
+            style: TextStyle(color: palette.textPrimary, fontSize: 13),
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: strings.inlineSplitBillTitleLabel,
+              hintText: _noteController.text.trim().isNotEmpty
+                  ? _noteController.text.trim()
+                  : strings.inlineSplitBillTitleHint,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ChoiceChip(
+                key: const Key('chip_inline_split_equal'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
+                showCheckmark: false,
+                selected: !_splitCustomMode,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                label: Text(strings.inlineSplitModeEqual),
+                labelStyle: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color:
+                      !_splitCustomMode ? onPrimary : palette.softContainerText,
+                ),
+                onSelected: (_) => setState(() => _splitCustomMode = false),
+              ),
+              ChoiceChip(
+                key: const Key('chip_inline_split_custom'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
+                showCheckmark: false,
+                selected: _splitCustomMode,
+                selectedColor: palette.primaryAction,
+                backgroundColor: palette.softContainer,
+                label: Text(strings.inlineSplitModeCustom),
+                labelStyle: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color:
+                      _splitCustomMode ? onPrimary : palette.softContainerText,
+                ),
+                onSelected: (_) => setState(() => _splitCustomMode = true),
+              ),
+              FilterChip(
+                key: const Key('chip_inline_split_include_me'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
+                showCheckmark: false,
+                selected: _splitIncludeMe,
+                selectedColor: palette.positiveBackground,
+                backgroundColor: palette.surfaceCard,
+                label: Text(strings.splitIncludeMeTitle),
+                labelStyle: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: _splitIncludeMe
+                      ? palette.positiveIndicator
+                      : palette.textSecondary,
+                ),
+                onSelected: (v) => setState(() => _splitIncludeMe = v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // Daftar peserta
+          ...activeParticipants.map((p) {
+            final sharePreview = equalShareById[p.id] ?? 0;
+            final friendsCount =
+                _splitParticipants.where((item) => !item.isMe).length;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Icon(
+                    p.isMe ? Icons.person_rounded : Icons.group_outlined,
+                    size: 16,
+                    color: p.isMe
+                        ? palette.primaryAction
+                        : palette.positiveIndicator,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (_splitCustomMode)
+                    SizedBox(
+                      width: 115,
+                      child: TextField(
+                        key: Key('input_inline_split_share_${p.id}'),
+                        controller: _controllerForSplitParticipant(p.id),
+                        keyboardType: TextInputType.number,
+                        inputFormatters: const [RupiahInputFormatter()],
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          prefixText: 'Rp ',
+                          hintText: '0',
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 8,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Text(
+                      CurrencyFormatter.formatRupiah(sharePreview),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.isMe
+                            ? palette.textSecondary
+                            : palette.positiveIndicator,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  if (!p.isMe && friendsCount > 1)
+                    IconButton(
+                      key: Key('btn_remove_inline_friend_${p.id}'),
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 28,
+                        height: 28,
+                      ),
+                      onPressed: () => _removeInlineSplitFriend(p.id),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 15,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('input_inline_split_add_friend'),
+                  controller: _splitAddFriendController,
+                  textCapitalization: TextCapitalization.words,
+                  style: TextStyle(fontSize: 12.5, color: palette.textPrimary),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: strings.inlineSplitAddFriendHint,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                  ),
+                  onSubmitted: (_) => _addInlineSplitFriend(),
+                ),
+              ),
+              const SizedBox(width: 6),
+              FilledButton.tonal(
+                key: const Key('btn_inline_split_add_friend'),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                ),
+                onPressed: _addInlineSplitFriend,
+                child: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            key: const Key('inline_split_summary_banner'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.positiveBackground,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Text(
+                  '${strings.splitMyShareLabel}: ${CurrencyFormatter.formatRupiah(myShare)}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  '${strings.inlineSplitTotalReceivableLabel}: ${CurrencyFormatter.formatRupiah(totalReceivable)}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: palette.positiveIndicator,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

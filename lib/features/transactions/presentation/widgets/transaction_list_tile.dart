@@ -192,6 +192,19 @@ class TransactionListTile extends StatelessWidget {
                         color: palette.textPrimary,
                       ),
                     ),
+                    if (transaction.note?.trim().isNotEmpty == true) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        transaction.note!.trim(),
+                        key: Key('tx_note_${transaction.id}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Wrap(
                       spacing: 6,
@@ -236,6 +249,41 @@ class TransactionListTile extends StatelessWidget {
                                 fontWeight: FontWeight.w600,
                                 color: palette.softContainerText,
                               ),
+                            ),
+                          ),
+                        if (transaction.location?.trim().isNotEmpty == true)
+                          Container(
+                            key: Key('tx_location_${transaction.id}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.backgroundCanvas,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.location_on_outlined,
+                                  size: 10,
+                                  color: palette.primaryAction,
+                                ),
+                                const SizedBox(width: 2),
+                                Flexible(
+                                  child: Text(
+                                    transaction.location!.trim(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         if (transaction.isPrimaryIncome)

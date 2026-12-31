@@ -821,10 +821,10 @@ void main() {
     test(
       'preserves v5 is_hidden & is_completed on round-trip, falls back to false on v4 backups, and enforces strict bool',
       () async {
-        // 1. Round-trip v5: p_sinking (isHidden=true, isCompleted=false) & p_done (isActive=false, isCompleted=true)
+        // 1. Round-trip v6 (kompatibel v5): p_sinking (isHidden=true, isCompleted=false) & p_done (isActive=false, isCompleted=true)
         final exportedJson = await service.exportToJson(exportedAtMs: fixedNow);
         final decoded = jsonDecode(exportedJson) as Map<String, dynamic>;
-        expect(decoded['schemaVersion'], equals(5));
+        expect(decoded['schemaVersion'], equals(6));
 
         final targetDb = AppDatabase.forTesting(NativeDatabase.memory());
         addTearDown(() async => targetDb.close());

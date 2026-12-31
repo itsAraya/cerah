@@ -49,14 +49,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         .listenForDetectedTransactions(_handleDetectedTransactionTap);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_processDuePocketItemsSafely());
       _checkInitialExternalIntakes();
     });
+  }
+
+  Future<void> _processDuePocketItemsSafely() async {
+    if (!mounted) return;
+    try {
+      final nowMs = ref.read(transactionClockProvider)();
+      await ref
+          .read(financeRepositoryProvider)
+          .processDuePocketItems(nowTimestamp: nowMs);
+    } catch (_) {
+      // Abaikan tanpa crash jika DB belum siap/sudah ditutup pada teardown test
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(appClockProvider.notifier).refresh();
+      unawaited(_processDuePocketItemsSafely());
       if (_isCurrentRoute) {
         unawaited(_checkForAppUpdateSilently());
       }
@@ -262,8 +276,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         child: RefreshIndicator(
           onRefresh: () async {
             ref.read(appClockProvider.notifier).refresh();
+            await _processDuePocketItemsSafely();
             ref.invalidate(accountsStreamProvider);
             ref.invalidate(pocketsStreamProvider);
+            ref.invalidate(allPocketItemsStreamProvider);
             ref.invalidate(allReceivableParticipantsStreamProvider);
             ref.invalidate(cycleSettingsStreamProvider);
             ref.invalidate(recentTransactionsStreamProvider);

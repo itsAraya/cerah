@@ -63,6 +63,8 @@ class Transactions extends Table {
   TextColumn get pocketId => text().nullable().references(Pockets, #id)();
   TextColumn get categoryId => text().references(Categories, #id)();
   TextColumn get merchantOrNote => text().nullable()();
+  TextColumn get note => text().nullable()();
+  TextColumn get location => text().nullable()();
   BoolColumn get isPrimaryIncome => boolean().withDefault(const Constant(false))();
   IntColumn get timestamp => integer()();
 
@@ -78,6 +80,22 @@ class ReceivableParticipants extends Table {
   IntColumn get paidAmount => integer().withDefault(const Constant(0))();
   BoolColumn get isMe => boolean().withDefault(const Constant(false))();
   TextColumn get itemSummary => text().nullable()();
+  IntColumn get createdAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class PocketItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get pocketId => text().references(Pockets, #id)();
+  TextColumn get name => text()();
+  IntColumn get amount => integer().withDefault(const Constant(0))();
+  IntColumn get lifespanValue => integer().withDefault(const Constant(1))();
+  TextColumn get lifespanUnit => text().withDefault(const Constant('MONTH'))();
+  IntColumn get lastRestockedAt => integer()();
+  IntColumn get nextDueAt => integer()();
+  BoolColumn get isDueBilled => boolean().withDefault(const Constant(false))();
   IntColumn get createdAt => integer()();
 
   @override

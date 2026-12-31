@@ -631,5 +631,152 @@ void main() {
         expect(inserted.isCompleted, isFalse);
       },
     );
+
+    test(
+      'Migrasi aman v5 -> v6 menambahkan tabel pocket_items serta kolom transactions.note & transactions.location tanpa merusak data lama',
+      () async {
+        final migratedV5ToV6Db = AppDatabase.forTesting(
+          NativeDatabase.memory(
+            setup: (rawDb) {
+              rawDb.execute('''
+                CREATE TABLE cycle_settings (
+                  id INTEGER NOT NULL PRIMARY KEY,
+                  cycle_duration_days INTEGER NOT NULL DEFAULT 14,
+                  trigger_mode TEXT NOT NULL DEFAULT 'EVENT_DRIVEN',
+                  fixed_day_of_month INTEGER NULL,
+                  active_cycle_start INTEGER NOT NULL,
+                  active_cycle_end INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE accounts (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  type TEXT NOT NULL,
+                  balance INTEGER NOT NULL DEFAULT 0,
+                  is_default_payment INTEGER NOT NULL DEFAULT 0
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE pockets (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  icon TEXT NOT NULL,
+                  behavior_type TEXT NOT NULL,
+                  target_amount INTEGER NOT NULL DEFAULT 0,
+                  allocated_amount INTEGER NOT NULL DEFAULT 0,
+                  allocation_rule TEXT NOT NULL DEFAULT 'AUTO_BY_CYCLE',
+                  custom_split_value INTEGER NOT NULL DEFAULT 0,
+                  is_active INTEGER NOT NULL DEFAULT 1,
+                  billing_period_value INTEGER NOT NULL DEFAULT 1,
+                  billing_period_unit TEXT NOT NULL DEFAULT 'MONTH',
+                  is_recurring INTEGER NOT NULL DEFAULT 1,
+                  is_hidden INTEGER NOT NULL DEFAULT 0,
+                  is_completed INTEGER NOT NULL DEFAULT 0
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE categories (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  name TEXT NOT NULL,
+                  type TEXT NOT NULL,
+                  icon TEXT NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE transactions (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  type TEXT NOT NULL,
+                  amount INTEGER NOT NULL,
+                  account_id TEXT NOT NULL REFERENCES accounts (id),
+                  destination_account_id TEXT NULL REFERENCES accounts (id),
+                  pocket_id TEXT NULL REFERENCES pockets (id),
+                  category_id TEXT NOT NULL REFERENCES categories (id),
+                  merchant_or_note TEXT NULL,
+                  is_primary_income INTEGER NOT NULL DEFAULT 0,
+                  timestamp INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                CREATE TABLE receivable_participants (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  pocket_id TEXT NOT NULL REFERENCES pockets (id),
+                  name TEXT NOT NULL,
+                  share_amount INTEGER NOT NULL,
+                  paid_amount INTEGER NOT NULL DEFAULT 0,
+                  is_me INTEGER NOT NULL DEFAULT 0,
+                  item_summary TEXT NULL,
+                  created_at INTEGER NOT NULL
+                );
+              ''');
+              rawDb.execute('''
+                INSERT INTO accounts (id, name, type, balance, is_default_payment)
+                VALUES ('acc_1', 'Bank Jago', 'LIQUID', 500000, 1);
+              ''');
+              rawDb.execute('''
+                INSERT INTO categories (id, name, type, icon)
+                VALUES ('cat_1', 'Transport', 'EXPENSE', 'commute');
+              ''');
+              rawDb.execute('''
+                INSERT INTO pockets (id, name, icon, behavior_type, target_amount, allocated_amount)
+                VALUES ('p_utils', 'Monthly Utils', 'shopping_bag', 'FIXED_COMMITMENT', 100000, 50000);
+              ''');
+              rawDb.execute('''
+                INSERT INTO transactions (id, type, amount, account_id, pocket_id, category_id, merchant_or_note, is_primary_income, timestamp)
+                VALUES ('tx_v5', 'EXPENSE', 25000, 'acc_1', NULL, 'cat_1', 'SPBU Lama', 0, 1700000000000);
+              ''');
+              rawDb.execute('PRAGMA user_version = 5;');
+            },
+          ),
+        );
+
+        addTearDown(() async => migratedV5ToV6Db.close());
+
+        final oldTx = await (migratedV5ToV6Db.select(migratedV5ToV6Db.transactions)
+              ..where((t) => t.id.equals('tx_v5')))
+            .getSingle();
+        expect(oldTx.merchantOrNote, equals('SPBU Lama'));
+        expect(oldTx.note, isNull);
+        expect(oldTx.location, isNull);
+
+        await migratedV5ToV6Db.into(migratedV5ToV6Db.transactions).insert(
+              TransactionsCompanion.insert(
+                id: 'tx_v6',
+                type: 'EXPENSE',
+                amount: 50000,
+                accountId: 'acc_1',
+                categoryId: 'cat_1',
+                merchantOrNote: const Value('SPBU Pertamina'),
+                note: const Value('Pertalite 4L'),
+                location: const Value('Purworejo'),
+                timestamp: 1700000100000,
+              ),
+            );
+        await migratedV5ToV6Db.into(migratedV5ToV6Db.pocketItems).insert(
+              PocketItemsCompanion.insert(
+                id: 'pi_sabun',
+                pocketId: 'p_utils',
+                name: 'Sabun',
+                amount: const Value(15000),
+                lifespanValue: const Value(2),
+                lifespanUnit: const Value('WEEK'),
+                lastRestockedAt: 1700000000000,
+                nextDueAt: 1701209600000,
+                createdAt: 1700000000000,
+              ),
+            );
+
+        final v6Tx = await (migratedV5ToV6Db.select(migratedV5ToV6Db.transactions)
+              ..where((t) => t.id.equals('tx_v6')))
+            .getSingle();
+        expect(v6Tx.note, equals('Pertalite 4L'));
+        expect(v6Tx.location, equals('Purworejo'));
+
+        final items =
+            await migratedV5ToV6Db.select(migratedV5ToV6Db.pocketItems).get();
+        expect(items.length, equals(1));
+        expect(items.first.name, equals('Sabun'));
+      },
+    );
   });
 }

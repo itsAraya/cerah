@@ -1,6 +1,7 @@
 import '../../../core/models/account_model.dart';
 import '../../../core/models/category_model.dart';
 import '../../../core/models/cycle_settings_model.dart';
+import '../../../core/models/pocket_item_model.dart';
 import '../../../core/models/pocket_model.dart';
 import '../../../core/models/receivable_participant_model.dart';
 import '../../../core/models/transaction_model.dart';
@@ -29,6 +30,7 @@ class BackupPreview {
   final int categoryCount;
   final int transactionCount;
   final int receivableParticipantCount;
+  final int pocketItemCount;
 
   const BackupPreview({
     required this.exportedAtMs,
@@ -40,6 +42,7 @@ class BackupPreview {
     required this.categoryCount,
     required this.transactionCount,
     required this.receivableParticipantCount,
+    this.pocketItemCount = 0,
   });
 
   @override
@@ -55,7 +58,8 @@ class BackupPreview {
           pocketCount == other.pocketCount &&
           categoryCount == other.categoryCount &&
           transactionCount == other.transactionCount &&
-          receivableParticipantCount == other.receivableParticipantCount;
+          receivableParticipantCount == other.receivableParticipantCount &&
+          pocketItemCount == other.pocketItemCount;
 
   @override
   int get hashCode =>
@@ -67,7 +71,8 @@ class BackupPreview {
       pocketCount.hashCode ^
       categoryCount.hashCode ^
       transactionCount.hashCode ^
-      receivableParticipantCount.hashCode;
+      receivableParticipantCount.hashCode ^
+      pocketItemCount.hashCode;
 }
 
 class BackupPayload {
@@ -81,6 +86,7 @@ class BackupPayload {
   final List<CategoryModel> categories;
   final List<TransactionModel> transactions;
   final List<ReceivableParticipantModel> receivableParticipants;
+  final List<PocketItemModel> pocketItems;
 
   const BackupPayload({
     required this.formatVersion,
@@ -93,6 +99,7 @@ class BackupPayload {
     required this.categories,
     required this.transactions,
     required this.receivableParticipants,
+    this.pocketItems = const [],
   });
 
   BackupPreview get preview => BackupPreview(
@@ -105,6 +112,7 @@ class BackupPayload {
         categoryCount: categories.length,
         transactionCount: transactions.length,
         receivableParticipantCount: receivableParticipants.length,
+        pocketItemCount: pocketItems.length,
       );
 }
 

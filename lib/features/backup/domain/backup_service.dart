@@ -7,6 +7,7 @@ import '../../../core/database/database_mappers.dart';
 import '../../../core/models/account_model.dart';
 import '../../../core/models/category_model.dart';
 import '../../../core/models/cycle_settings_model.dart';
+import '../../../core/models/pocket_item_model.dart';
 import '../../../core/models/pocket_model.dart';
 import '../../../core/models/receivable_participant_model.dart';
 import '../../../core/models/transaction_model.dart';
@@ -94,6 +95,7 @@ class BackupService {
       final categoryRows = await db.select(db.categories).get();
       final transactionRows = await db.select(db.transactions).get();
       final participantRows = await db.select(db.receivableParticipants).get();
+      final pocketItemRows = await db.select(db.pocketItems).get();
       return (
         cycleRows: cycleRows,
         accountRows: accountRows,
@@ -101,6 +103,7 @@ class BackupService {
         categoryRows: categoryRows,
         transactionRows: transactionRows,
         participantRows: participantRows,
+        pocketItemRows: pocketItemRows,
       );
     });
 
@@ -110,6 +113,7 @@ class BackupService {
     final categoryRows = snapshot.categoryRows;
     final transactionRows = snapshot.transactionRows;
     final participantRows = snapshot.participantRows;
+    final pocketItemRows = snapshot.pocketItemRows;
 
     final payload = <String, dynamic>{
       'app': appIdentifier,
@@ -180,6 +184,8 @@ class BackupService {
             'pocket_id': model.pocketId,
             'category_id': model.categoryId,
             'merchant_or_note': model.merchantOrNote,
+            'note': model.note,
+            'location': model.location,
             'is_primary_income': model.isPrimaryIncome,
             'timestamp': model.timestamp,
           };
@@ -194,6 +200,21 @@ class BackupService {
             'paid_amount': model.paidAmount,
             'is_me': model.isMe,
             'item_summary': model.itemSummary,
+            'created_at': model.createdAt,
+          };
+        }).toList(),
+        'pocket_items': pocketItemRows.map((row) {
+          final model = row.toModel();
+          return <String, dynamic>{
+            'id': model.id,
+            'pocket_id': model.pocketId,
+            'name': model.name,
+            'amount': model.amount,
+            'lifespan_value': model.lifespanValue,
+            'lifespan_unit': model.lifespanUnit,
+            'last_restocked_at': model.lastRestockedAt,
+            'next_due_at': model.nextDueAt,
+            'is_due_billed': model.isDueBilled,
             'created_at': model.createdAt,
           };
         }).toList(),
@@ -315,6 +336,20 @@ class BackupService {
           );
         }
         participantsList = rawParticipants;
+      }
+
+      final List<dynamic> pocketItemsList;
+      if (!dataRaw.containsKey('pocket_items')) {
+        pocketItemsList = const <dynamic>[];
+      } else {
+        final rawPocketItems = dataRaw['pocket_items'];
+        if (rawPocketItems is! List<dynamic>) {
+          throw const BackupValidationException(
+            BackupValidationErrorCode.missingTable,
+            'Table "pocket_items" must be a JSON array.',
+          );
+        }
+        pocketItemsList = rawPocketItems;
       }
 
       // 3. Parse & validate cycle_settings (exactly 1 row, id == 1)
@@ -668,6 +703,8 @@ class BackupService {
         }
         final merchantOrNote =
             _optionalNullableString(row, 'merchant_or_note', context: ctx);
+        final note = _optionalNullableString(row, 'note', context: ctx);
+        final location = _optionalNullableString(row, 'location', context: ctx);
         final isPrimaryIncome = _optionalStrictBoolWithDefault(
           row,
           'is_primary_income',
@@ -686,6 +723,8 @@ class BackupService {
             pocketId: pocketId,
             categoryId: categoryId,
             merchantOrNote: merchantOrNote,
+            note: note,
+            location: location,
             isPrimaryIncome: isPrimaryIncome,
             timestamp: timestamp,
           ),
@@ -750,6 +789,85 @@ class BackupService {
         );
       }
 
+      // 9. Parse & validate pocket_items + FK integrity (v6, optional for v1-v5 backups)
+      final pocketItems = <PocketItemModel>[];
+      final pocketItemIds = <String>{};
+      for (var i = 0; i < pocketItemsList.length; i++) {
+        final ctx = 'pocket_items[$i]';
+        final row = _requireRowMap(pocketItemsList[i], ctx);
+        final id = _requireNonEmptyString(row, 'id', context: ctx);
+        if (!pocketItemIds.add(id)) {
+          throw BackupValidationException(
+            BackupValidationErrorCode.duplicateId,
+            'Duplicate pocket_item id: $id',
+          );
+        }
+        final pocketId = _requireNonEmptyString(row, 'pocket_id', context: ctx);
+        if (!pocketIds.contains(pocketId)) {
+          throw BackupValidationException(
+            BackupValidationErrorCode.brokenForeignKey,
+            '$ctx.pocket_id "$pocketId" does not exist in pockets.',
+          );
+        }
+        final name = _requireNonEmptyString(row, 'name', context: ctx);
+        final amount = _requireStrictInt(
+          row,
+          'amount',
+          context: ctx,
+          min: 0,
+        );
+        final lifespanValue = _optionalStrictIntWithDefault(
+          row,
+          'lifespan_value',
+          defaultValue: 1,
+          context: ctx,
+          min: 1,
+        );
+        final lifespanUnit = _optionalEnumStringWithDefault(
+          row,
+          'lifespan_unit',
+          _validBillingPeriodUnits,
+          defaultValue: PocketModel.periodUnitMonth,
+          context: ctx,
+        );
+        final lastRestockedAt = _requireStrictInt(
+          row,
+          'last_restocked_at',
+          context: ctx,
+        );
+        final nextDueAt = _requireStrictInt(
+          row,
+          'next_due_at',
+          context: ctx,
+        );
+        final isDueBilled = _optionalStrictBoolWithDefault(
+          row,
+          'is_due_billed',
+          defaultValue: false,
+          context: ctx,
+        );
+        final createdAt = _requireStrictInt(
+          row,
+          'created_at',
+          context: ctx,
+        );
+
+        pocketItems.add(
+          PocketItemModel(
+            id: id,
+            pocketId: pocketId,
+            name: name,
+            amount: amount,
+            lifespanValue: lifespanValue,
+            lifespanUnit: lifespanUnit,
+            lastRestockedAt: lastRestockedAt,
+            nextDueAt: nextDueAt,
+            isDueBilled: isDueBilled,
+            createdAt: createdAt,
+          ),
+        );
+      }
+
       final payload = BackupPayload(
         formatVersion: formatVersion,
         schemaVersion: schemaVersion,
@@ -761,6 +879,7 @@ class BackupService {
         categories: categories,
         transactions: transactions,
         receivableParticipants: participants,
+        pocketItems: pocketItems,
       );
 
       return BackupValidationResult.valid(payload);
@@ -796,6 +915,7 @@ class BackupService {
   }) async {
     await db.transaction(() async {
       // 1. Delete children -> parents (aman terhadap PRAGMA foreign_keys = ON)
+      await db.delete(db.pocketItems).go();
       await db.delete(db.receivableParticipants).go();
       await db.delete(db.transactions).go();
       await db.delete(db.pockets).go();
@@ -841,6 +961,12 @@ class BackupService {
           batch.insertAll(
             db.receivableParticipants,
             payload.receivableParticipants.map((r) => r.toCompanion()).toList(),
+          );
+        }
+        if (payload.pocketItems.isNotEmpty) {
+          batch.insertAll(
+            db.pocketItems,
+            payload.pocketItems.map((i) => i.toCompanion()).toList(),
           );
         }
       });

@@ -43,11 +43,15 @@ class ReconcileAccountSheet extends ConsumerStatefulWidget {
 
 class _ReconcileAccountSheetState extends ConsumerState<ReconcileAccountSheet> {
   late final TextEditingController _actualBalanceController;
+  late final TextEditingController _merchantController;
   late final TextEditingController _noteController;
 
-  bool _recordAdjustmentTransaction = false;
+  late bool _recordAdjustmentTransaction;
+  late bool _syncPayLaterPocket;
   bool _isSubmitting = false;
   String? _errorMessage;
+
+  bool get _isLiability => widget.account.type == 'LIABILITY';
 
   @override
   void initState() {
@@ -59,7 +63,10 @@ class _ReconcileAccountSheetState extends ConsumerState<ReconcileAccountSheet> {
         ? CurrencyFormatter.formatPlainNumber(widget.account.balance)
         : '0';
     _actualBalanceController = TextEditingController(text: initialText);
+    _merchantController = TextEditingController();
     _noteController = TextEditingController();
+    _recordAdjustmentTransaction = _isLiability;
+    _syncPayLaterPocket = _isLiability;
     _actualBalanceController.addListener(_onInputChanged);
   }
 
@@ -73,6 +80,7 @@ class _ReconcileAccountSheetState extends ConsumerState<ReconcileAccountSheet> {
   void dispose() {
     _actualBalanceController.removeListener(_onInputChanged);
     _actualBalanceController.dispose();
+    _merchantController.dispose();
     _noteController.dispose();
     super.dispose();
   }
@@ -118,7 +126,11 @@ class _ReconcileAccountSheetState extends ConsumerState<ReconcileAccountSheet> {
         accountId: widget.account.id,
         actualBalance: actualBalance,
         recordAdjustmentTransaction: _recordAdjustmentTransaction,
+        syncPayLaterPocket: _isLiability && _syncPayLaterPocket,
         timestamp: nowMs,
+        merchant: _recordAdjustmentTransaction && _isLiability
+            ? _merchantController.text.trim()
+            : null,
         note: _recordAdjustmentTransaction ? _noteController.text.trim() : null,
       );
 
@@ -150,11 +162,19 @@ class _ReconcileAccountSheetState extends ConsumerState<ReconcileAccountSheet> {
     final safeToSpendAsync = ref.watch(mainSafeToSpendProvider);
     final currentSafeToSpend = safeToSpendAsync.valueOrNull;
 
-    final isLiability = widget.account.type == 'LIABILITY';
+    final isLiability = _isLiability;
     final delta = _delta;
-    final projectedSafeToSpend = (!isLiability && currentSafeToSpend != null)
-        ? currentSafeToSpend + delta
-        : null;
+    final int? projectedSafeToSpend;
+    if (currentSafeToSpend == null) {
+      projectedSafeToSpend = null;
+    } else if (!isLiability) {
+      projectedSafeToSpend = currentSafeToSpend + delta;
+    } else if (_syncPayLaterPocket) {
+      // Kenaikan utang PayLater mengunci kas di Pocket PayLater -> Main Safe-to-Spend berkurang
+      projectedSafeToSpend = currentSafeToSpend - delta;
+    } else {
+      projectedSafeToSpend = null;
+    }
 
     final Color deltaColor;
     if (delta == 0) {
@@ -399,7 +419,47 @@ class _ReconcileAccountSheetState extends ConsumerState<ReconcileAccountSheet> {
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
+
+              // Toggle Sinkronisasi Pocket PayLater & Main Safe-to-Spend (khusus LIABILITY)
+              if (isLiability) ...[
+                Material(
+                  color: palette.softContainer.withValues(alpha: 0.55),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.control),
+                    side: BorderSide(color: palette.surfaceBorder),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SwitchListTile.adaptive(
+                    key: const Key('switch_reconcile_sync_paylater'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 4,
+                    ),
+                    value: _syncPayLaterPocket,
+                    activeThumbColor: palette.primaryAction,
+                    onChanged: _isSubmitting
+                        ? null
+                        : (val) => setState(() => _syncPayLaterPocket = val),
+                    title: Text(
+                      strings.reconcileSyncPayLaterTitle,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      strings.reconcileSyncPayLaterSubtitle,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
 
               // Pilihan Metode Penyesuaian (Tanpa border pada chip/option)
               Text(
@@ -434,6 +494,26 @@ class _ReconcileAccountSheetState extends ConsumerState<ReconcileAccountSheet> {
               ),
 
               if (_recordAdjustmentTransaction) ...[
+                if (isLiability) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    strings.reconcilePayLaterMerchantLabel,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    key: const Key('input_reconcile_merchant'),
+                    controller: _merchantController,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      hintText: strings.reconcilePayLaterMerchantHint,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Text(
                   strings.reconcileNoteLabel,

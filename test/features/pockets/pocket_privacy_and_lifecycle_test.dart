@@ -218,6 +218,8 @@ void main() {
           tester,
           find.byKey(const Key('pocket_card_p_recurring_bill')),
         );
+        await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+        await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('pocket_form_header_row')),
           findsOneWidget,
@@ -280,6 +282,8 @@ void main() {
           tester,
           find.byKey(const Key('pocket_card_p_target_gadget')),
         );
+        await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+        await tester.pumpAndSettle();
         await scrollAndTap(tester, find.byKey(const Key('btn_mark_pocket_done')));
         await tester.tap(find.byKey(const Key('close_option_expense')));
         await tester.pumpAndSettle();
@@ -315,6 +319,8 @@ void main() {
           tester,
           find.byKey(const Key('pocket_card_p_pause_me')),
         );
+        await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+        await tester.pumpAndSettle();
         await scrollAndTap(tester, find.byKey(const Key('btn_deactivate_pocket')));
 
         // 4. Buka Arsip -> verifikasi pembeda Selesai / Lunas vs Dijeda
@@ -583,11 +589,14 @@ void main() {
             );
             expect(tester.takeException(), isNull);
 
-            // Buka PocketFormBottomSheet -> buka Smart Close Dialog -> pilih opsi Catat Pengeluaran Penutup (9 akun) -> 0 overflow
+            // Buka PocketDetailSheet -> Edit -> PocketFormBottomSheet -> buka Smart Close Dialog -> pilih opsi Catat Pengeluaran Penutup (9 akun) -> 0 overflow
             await scrollAndTap(
               tester,
               find.byKey(const Key('pocket_card_p_vis_1')),
             );
+            expect(tester.takeException(), isNull);
+            await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+            await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
             await scrollAndTap(
               tester,

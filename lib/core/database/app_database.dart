@@ -12,6 +12,7 @@ part 'app_database.g.dart';
   Categories,
   Transactions,
   ReceivableParticipants,
+  PocketItems,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(conn.openConnection());
@@ -19,7 +20,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -41,6 +42,11 @@ class AppDatabase extends _$AppDatabase {
           if (from < 5) {
             await m.addColumn(pockets, pockets.isHidden);
             await m.addColumn(pockets, pockets.isCompleted);
+          }
+          if (from < 6) {
+            await m.createTable(pocketItems);
+            await m.addColumn(transactions, transactions.note);
+            await m.addColumn(transactions, transactions.location);
           }
         },
         beforeOpen: (details) async {

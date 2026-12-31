@@ -53,6 +53,7 @@ class _AccountFormBottomSheetState
 
   late String _accountType;
   late bool _isDefaultPayment;
+  bool _syncInitialDebtToPayLaterPocket = true;
   bool _isSubmitting = false;
   String? _errorMessage;
 
@@ -119,7 +120,11 @@ class _AccountFormBottomSheetState
           balance: initialBalance,
           isDefaultPayment: effectiveDefault,
         );
-        await repo.createAccount(created);
+        await repo.createAccount(
+          created,
+          syncPayLaterPocket:
+              _accountType == 'LIABILITY' && _syncInitialDebtToPayLaterPocket,
+        );
       }
 
       if (!mounted) return;
@@ -447,6 +452,46 @@ class _AccountFormBottomSheetState
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (_accountType == 'LIABILITY') ...[
+                  Material(
+                    color: palette.softContainer.withValues(alpha: 0.55),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.control),
+                      side: BorderSide(color: palette.surfaceBorder),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: SwitchListTile.adaptive(
+                      key: const Key('switch_initial_debt_sync_paylater'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      value: _syncInitialDebtToPayLaterPocket,
+                      activeThumbColor: palette.primaryAction,
+                      onChanged: _isSubmitting
+                          ? null
+                          : (val) => setState(
+                                () => _syncInitialDebtToPayLaterPocket = val,
+                              ),
+                      title: Text(
+                        strings.initialDebtSyncPayLaterTitle,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        strings.initialDebtSyncPayLaterSubtitle,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
               ] else ...[
                 Container(
                   width: double.infinity,

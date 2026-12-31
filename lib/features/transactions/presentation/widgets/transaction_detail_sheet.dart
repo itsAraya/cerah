@@ -476,6 +476,22 @@ class _TransactionDetailSheetState
                     palette: palette,
                   ),
                 ],
+                if (tx.note?.trim().isNotEmpty == true) ...[
+                  Divider(height: 18, color: palette.surfaceBorder),
+                  _DetailInfoRow(
+                    label: strings.transactionDetailDescriptionLabel,
+                    value: tx.note!.trim(),
+                    palette: palette,
+                  ),
+                ],
+                if (tx.location?.trim().isNotEmpty == true) ...[
+                  Divider(height: 18, color: palette.surfaceBorder),
+                  _DetailInfoRow(
+                    label: strings.transactionDetailLocationLabel,
+                    value: tx.location!.trim(),
+                    palette: palette,
+                  ),
+                ],
               ],
             ),
           ),

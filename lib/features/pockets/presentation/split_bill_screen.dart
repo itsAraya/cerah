@@ -29,6 +29,12 @@ typedef SplitBillImageOcrPicker = Future<String?> Function(ImageSource source);
 class SplitBillScreen extends ConsumerStatefulWidget {
   final PocketModel? existingPocket;
   final String? initialTitle;
+  final int? initialAmount;
+  final String? initialAccountId;
+  final String? initialCategoryId;
+  final String? initialNote;
+  final String? initialLocation;
+  final int? initialTimestamp;
   final int initialTabIndex;
   final bool? debugIsAndroidOverride;
   final SplitBillImageOcrPicker? customImageOcrPicker;
@@ -37,6 +43,12 @@ class SplitBillScreen extends ConsumerStatefulWidget {
     super.key,
     this.existingPocket,
     this.initialTitle,
+    this.initialAmount,
+    this.initialAccountId,
+    this.initialCategoryId,
+    this.initialNote,
+    this.initialLocation,
+    this.initialTimestamp,
     this.initialTabIndex = 0,
     this.debugIsAndroidOverride,
     this.customImageOcrPicker,
@@ -85,7 +97,13 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
     _titleController = TextEditingController(
       text: widget.existingPocket?.name ?? widget.initialTitle ?? '',
     );
-    _equalTotalController = TextEditingController();
+    _equalTotalController = TextEditingController(
+      text: widget.initialAmount != null && widget.initialAmount! > 0
+          ? CurrencyFormatter.formatPlainNumber(widget.initialAmount!)
+          : '',
+    );
+    _selectedAccountId = widget.initialAccountId;
+    _selectedCategoryId = widget.initialCategoryId;
     _addFriendController = TextEditingController();
     _rawReceiptController = TextEditingController();
     _deliveryFeeController = TextEditingController();
@@ -620,7 +638,9 @@ class _SplitBillScreenState extends ConsumerState<SplitBillScreen> {
         paymentAccountId: _recordExpenseNow ? resolvedAccountId : null,
         expenseCategoryId: _recordExpenseNow ? resolvedCategoryId : null,
         totalBillAmount: result.grandTotal,
-        timestamp: now,
+        timestamp: widget.initialTimestamp ?? now,
+        note: widget.initialNote,
+        location: widget.initialLocation,
       );
 
       if (!mounted) return;

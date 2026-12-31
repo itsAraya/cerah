@@ -1,0 +1,658 @@
+import 'package:cerah/core/database/app_database.dart';
+import 'package:cerah/core/engine/recalculation_engine.dart';
+import 'package:cerah/core/localization/app_strings.dart';
+import 'package:cerah/core/models/pocket_item_model.dart';
+import 'package:cerah/core/models/pocket_model.dart';
+import 'package:cerah/core/models/transaction_model.dart';
+import 'package:cerah/core/preferences/app_preferences_provider.dart';
+import 'package:cerah/core/providers/finance_providers.dart';
+import 'package:cerah/core/repositories/finance_repository.dart';
+import 'package:cerah/core/services/device_location_service.dart';
+import 'package:cerah/core/theme/app_theme.dart';
+import 'package:cerah/features/accounts/presentation/widgets/reconcile_account_sheet.dart';
+import 'package:cerah/features/analytics/domain/csv_export_service.dart';
+import 'package:cerah/features/backup/domain/backup_service.dart';
+import 'package:cerah/features/home/presentation/home_screen.dart';
+import 'package:cerah/features/pockets/presentation/widgets/pocket_detail_sheet.dart';
+import 'package:cerah/features/pockets/presentation/widgets/pocket_form_bottom_sheet.dart';
+import 'package:cerah/features/transactions/domain/transaction_history_filter.dart';
+import 'package:cerah/features/transactions/presentation/widgets/quick_add_transaction_sheet.dart';
+import 'package:cerah/features/transactions/presentation/widgets/transaction_detail_sheet.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  final fixedNow = DateTime(2026, 11, 1, 10, 0).millisecondsSinceEpoch;
+
+  Future<Widget> buildApp({
+    required AppDatabase db,
+    required FinanceRepository repo,
+    required Widget home,
+    Locale locale = const Locale('id'),
+    ThemeMode themeMode = ThemeMode.light,
+    int? nowMs,
+    DeviceLocationService? locationService,
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final notifier = AppPreferencesNotifier(
+      initialState: AppPreferencesState(themeMode: themeMode, locale: locale),
+      prefs: prefs,
+    );
+    final effectiveNow = nowMs ?? fixedNow;
+
+    return ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        recalculationEngineProvider.overrideWithValue(
+          const RecalculationEngine(),
+        ),
+        financeRepositoryProvider.overrideWithValue(repo),
+        appPreferencesProvider.overrideWith((_) => notifier),
+        currentTimeProvider.overrideWithValue(effectiveNow),
+        transactionClockProvider.overrideWithValue(() => effectiveNow),
+        if (locationService != null)
+          deviceLocationServiceProvider.overrideWithValue(locationService),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: themeMode,
+        locale: locale,
+        localizationsDelegates: AppStrings.localizationsDelegates,
+        supportedLocales: AppStrings.supportedLocales,
+        home: home,
+      ),
+    );
+  }
+
+  group('Point 3 — Pocket Items & Lifespan Auto-Billing Engine (100% int)', () {
+    late AppDatabase db;
+    late FinanceRepository repo;
+
+    setUp(() async {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      repo = FinanceRepository(db: db, engine: const RecalculationEngine());
+      await repo.initialize(currentTimestamp: fixedNow);
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    test('Sabun 2 minggu & Shampoo 1 bulan otomatis menambah targetAmount saat habis, idempotent, & reset saat restock', () async {
+      await repo.reconcileAccountBalance(
+        accountId: 'account_bank_jago',
+        actualBalance: 500000,
+        recordAdjustmentTransaction: false,
+      );
+
+      await repo.createPocket(
+        const PocketModel(
+          id: 'p_monthly_utils',
+          name: 'Monthly Utils',
+          icon: 'shopping_bag',
+          behaviorType: PocketModel.behaviorFixedCommitment,
+          targetAmount: 100000,
+          allocatedAmount: 80000,
+          isActive: true,
+        ),
+      );
+
+      final sabunDue = PocketItemModel.computeNextDueAt(
+        fromTimestampMs: fixedNow,
+        lifespanValue: 2,
+        lifespanUnit: PocketModel.periodUnitWeek,
+      );
+      final shampooDue = PocketItemModel.computeNextDueAt(
+        fromTimestampMs: fixedNow,
+        lifespanValue: 1,
+        lifespanUnit: PocketModel.periodUnitMonth,
+      );
+
+      await repo.createPocketItem(
+        PocketItemModel(
+          id: 'item_sabun',
+          pocketId: 'p_monthly_utils',
+          name: 'Sabun',
+          amount: 15000,
+          lifespanValue: 2,
+          lifespanUnit: PocketModel.periodUnitWeek,
+          lastRestockedAt: fixedNow,
+          nextDueAt: sabunDue,
+          createdAt: fixedNow,
+        ),
+      );
+      await repo.createPocketItem(
+        PocketItemModel(
+          id: 'item_shampoo',
+          pocketId: 'p_monthly_utils',
+          name: 'Shampoo',
+          amount: 35000,
+          lifespanValue: 1,
+          lifespanUnit: PocketModel.periodUnitMonth,
+          lastRestockedAt: fixedNow,
+          nextDueAt: shampooDue,
+          createdAt: fixedNow,
+        ),
+      );
+
+      // Hari ke-10: belum ada yang habis -> 0 tagihan baru
+      final day10 = fixedNow + (10 * PocketItemModel.msPerDay);
+      expect(await repo.processDuePocketItems(nowTimestamp: day10), equals(0));
+      var pocket = (await repo.getPockets())
+          .firstWhere((p) => p.id == 'p_monthly_utils');
+      expect(pocket.targetAmount, equals(100000));
+
+      // Hari ke-15: Sabun (14 hari) habis -> targetAmount +15.000 = 115.000
+      final day15 = fixedNow + (15 * PocketItemModel.msPerDay);
+      expect(await repo.processDuePocketItems(nowTimestamp: day15), equals(1));
+      pocket = (await repo.getPockets())
+          .firstWhere((p) => p.id == 'p_monthly_utils');
+      expect(pocket.targetAmount, equals(115000));
+
+      // Idempotent: dipanggil lagi di hari ke-16 tidak menggandakan tagihan Sabun
+      final day16 = fixedNow + (16 * PocketItemModel.msPerDay);
+      expect(await repo.processDuePocketItems(nowTimestamp: day16), equals(0));
+      pocket = (await repo.getPockets())
+          .firstWhere((p) => p.id == 'p_monthly_utils');
+      expect(pocket.targetAmount, equals(115000));
+
+      // Hari ke-32: Shampoo (1 bulan) ikut habis -> targetAmount +35.000 = 150.000
+      final day32 = fixedNow + (32 * PocketItemModel.msPerDay);
+      expect(await repo.processDuePocketItems(nowTimestamp: day32), equals(1));
+      pocket = (await repo.getPockets())
+          .firstWhere((p) => p.id == 'p_monthly_utils');
+      expect(pocket.targetAmount, equals(150000));
+
+      // Restock Sabun + Catat Pengeluaran dari Bank Jago
+      final txId = await repo.restockPocketItem(
+        itemId: 'item_sabun',
+        nowTimestamp: day32,
+        recordExpense: true,
+        accountId: 'account_bank_jago',
+      );
+      expect(txId, isNotNull);
+
+      pocket = (await repo.getPockets())
+          .firstWhere((p) => p.id == 'p_monthly_utils');
+      expect(pocket.targetAmount, equals(135000)); // 150.000 - 15.000
+      expect(pocket.allocatedAmount, equals(65000)); // 80.000 - 15.000
+
+      final jago = (await repo.getAccounts())
+          .firstWhere((a) => a.id == 'account_bank_jago');
+      expect(jago.balance, equals(485000));
+
+      final items = await repo.getPocketItems('p_monthly_utils');
+      final sabunAfter = items.firstWhere((i) => i.id == 'item_sabun');
+      expect(sabunAfter.isDueBilled, isFalse);
+      expect(sabunAfter.lastRestockedAt, equals(day32));
+      expect(sabunAfter.nextDueAt, equals(day32 + (14 * PocketItemModel.msPerDay)));
+
+      // BackupService v6 round-trip menyertakan pocket_items
+      final backupService = BackupService(db: db, clock: () => day32);
+      final jsonStr = await backupService.exportToJson();
+      final validation = backupService.validateBackupJson(jsonStr);
+      expect(validation.isValid, isTrue);
+      expect(validation.preview!.pocketItemCount, equals(2));
+
+      // Hapus pocket cascade menghapus pocket_items tanpa melanggar FK
+      await repo.deletePocket('p_monthly_utils');
+      expect(await repo.getPocketItems('p_monthly_utils'), isEmpty);
+
+      // Restore v6 memulihkan kembali pocket_items
+      await backupService.restoreFromJson(jsonStr);
+      expect((await repo.getPocketItems('p_monthly_utils')).length, equals(2));
+    });
+  });
+
+  group('Point 5 — PayLater Reconcile Sync, Auto-Create Pocket & Symmetric Rollback', () {
+    late AppDatabase db;
+    late FinanceRepository repo;
+
+    setUp(() async {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      repo = FinanceRepository(db: db, engine: const RecalculationEngine());
+      await repo.initialize(currentTimestamp: fixedNow);
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    test('Reconcile PayLater dengan syncPayLaterPocket otomatis membuat Cadangan PayLater, memotong Main Safe-to-Spend, & rollback simetris', () async {
+      const engine = RecalculationEngine();
+      await repo.reconcileAccountBalance(
+        accountId: 'account_bank_jago',
+        actualBalance: 500000,
+        recordAdjustmentTransaction: false,
+      );
+
+      // Awalnya 0 pocket
+      expect(await repo.getPockets(), isEmpty);
+
+      // Reconcile Shopee PayLater: 0 -> 57.000 dengan sync pocket + catat transaksi "Seblak & Olive"
+      final recRes = await repo.reconcileAccountBalance(
+        accountId: 'account_shopee_paylater',
+        actualBalance: 57000,
+        recordAdjustmentTransaction: true,
+        syncPayLaterPocket: true,
+        timestamp: fixedNow,
+        merchant: 'Seblak & Olive',
+        note: 'Penyesuaian tagihan minggu ini',
+      );
+      expect(recRes.syncedPayLaterPocketId, equals('pocket_cadangan_paylater'));
+      expect(recRes.transactionId, isNotNull);
+
+      var pockets = await repo.getPockets();
+      expect(pockets.length, equals(1));
+      expect(pockets.first.id, equals('pocket_cadangan_paylater'));
+      expect(pockets.first.allocatedAmount, equals(57000));
+
+      var accounts = await repo.getAccounts();
+      expect(
+        engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+        equals(443000),
+      );
+
+      // Tambah transaksi belanja PayLater biasa -> otomatis tertaut ke pocket_cadangan_paylater
+      await repo.recordTransaction(
+        TransactionModel(
+          id: 'tx_pl_olive',
+          type: 'EXPENSE',
+          amount: 32000,
+          accountId: 'account_shopee_paylater',
+          categoryId: 'cat_makan',
+          merchantOrNote: 'Olive Fried Chicken',
+          timestamp: fixedNow + 60000,
+        ),
+      );
+
+      pockets = await repo.getPockets();
+      expect(pockets.first.allocatedAmount, equals(89000));
+      accounts = await repo.getAccounts();
+      expect(
+        engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+        equals(411000),
+      );
+
+      final oliveTx = (await repo.getTransactions())
+          .firstWhere((t) => t.id == 'tx_pl_olive');
+      expect(oliveTx.pocketId, equals('pocket_cadangan_paylater'));
+
+      // Hapus transaksi reconcile PayLater -> rollback simetris pada akun DAN pocket PayLater!
+      await repo.deleteTransaction(recRes.transactionId!);
+      pockets = await repo.getPockets();
+      accounts = await repo.getAccounts();
+      final spay = accounts.firstWhere((a) => a.id == 'account_shopee_paylater');
+      expect(spay.balance, equals(32000));
+      expect(pockets.first.allocatedAmount, equals(32000));
+      expect(
+        engine.calculateMainSafeToSpend(accounts: accounts, pockets: pockets),
+        equals(468000),
+      );
+    });
+  });
+
+  group('Point 2, 4, 5, 6 — Widget & Integration Flows + 360x800 Regression', () {
+    testWidgets(
+      'Tap Pocket membuka Detail Sheet (bukan Edit), PayLater menampilkan history belanja (Seblak, Olive), & Edit hanya via tombol Edit',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final repo = FinanceRepository(
+          db: db,
+          engine: const RecalculationEngine(),
+        );
+        await repo.initialize(currentTimestamp: fixedNow);
+        await repo.reconcileAccountBalance(
+          accountId: 'account_bank_jago',
+          actualBalance: 500000,
+          recordAdjustmentTransaction: false,
+        );
+        await repo.recordTransaction(
+          TransactionModel(
+            id: 'tx_seblak',
+            type: 'EXPENSE',
+            amount: 25000,
+            accountId: 'account_shopee_paylater',
+            categoryId: 'cat_makan',
+            merchantOrNote: 'Seblak Teh Betty',
+            timestamp: fixedNow,
+          ),
+        );
+        await repo.recordTransaction(
+          TransactionModel(
+            id: 'tx_olive',
+            type: 'EXPENSE',
+            amount: 32000,
+            accountId: 'account_shopee_paylater',
+            categoryId: 'cat_makan',
+            merchantOrNote: 'Olive Fried Chicken',
+            timestamp: fixedNow + 60000,
+          ),
+        );
+
+        await tester.pumpWidget(
+          await buildApp(db: db, repo: repo, home: const HomeScreen()),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap kartu pocket PayLater -> membuka PocketDetailSheet, BUKAN PocketFormBottomSheet
+        await tester.tap(
+          find.byKey(const Key('pocket_card_pocket_cadangan_paylater')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PocketDetailSheet), findsOneWidget);
+        expect(find.byType(PocketFormBottomSheet), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(PocketDetailSheet),
+            matching: find.text('Seblak Teh Betty'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(PocketDetailSheet),
+            matching: find.text('Olive Fried Chicken'),
+          ),
+          findsOneWidget,
+        );
+
+        // Klik tombol Edit -> barulah membuka PocketFormBottomSheet
+        await tester.tap(find.byKey(const Key('btn_open_edit_pocket')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PocketFormBottomSheet), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      'QuickAdd: Split Bill selalu tersedia & otomatis buat pocket, plus Merchant + Note + Location (GPS Auto-Fill) + Search & CSV',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final repo = FinanceRepository(
+          db: db,
+          engine: const RecalculationEngine(),
+        );
+        await repo.initialize(currentTimestamp: fixedNow);
+        await repo.reconcileAccountBalance(
+          accountId: 'account_bank_jago',
+          actualBalance: 1000000,
+          recordAdjustmentTransaction: false,
+        );
+
+        final mockGps = DeviceLocationService(
+          debugIsAndroidOverride: true,
+          customHasPermissionChecker: () async => false,
+          customFetcher: ({required bool requestPermission}) async {
+            return const DeviceLocationResult(
+              status: DeviceLocationStatus.success,
+              locationName: 'Purworejo',
+            );
+          },
+        );
+
+        await tester.pumpWidget(
+          await buildApp(
+            db: db,
+            repo: repo,
+            locationService: mockGps,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: FilledButton(
+                    key: const Key('open_quick_add'),
+                    onPressed: () => showQuickAddTransactionSheet(context),
+                    child: const Text('Open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Catat beli bensin di Purworejo dengan Merchant, Note terpisah, & GPS Auto-Fill
+        await tester.tap(find.byKey(const Key('open_quick_add')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('quick_add_amount_field')),
+          '50000',
+        );
+        await tester.enterText(
+          find.byKey(const Key('quick_add_note_field')),
+          'SPBU Pertamina',
+        );
+        await tester.enterText(
+          find.byKey(const Key('quick_add_description_field')),
+          'Pertalite 4L full tank KM 12450',
+        );
+        await tester.tap(find.byKey(const Key('btn_detect_gps_location')));
+        await tester.pumpAndSettle();
+
+        final locField = tester.widget<TextField>(
+          find.byKey(const Key('quick_add_location_field')),
+        );
+        expect(locField.controller?.text, equals('Purworejo'));
+
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_submit_transaction')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn_submit_transaction')));
+        await tester.pumpAndSettle();
+
+        final savedTxs = await repo.getTransactions();
+        expect(savedTxs.length, equals(1));
+        expect(savedTxs.first.merchantOrNote, equals('SPBU Pertamina'));
+        expect(savedTxs.first.note, equals('Pertalite 4L full tank KM 12450'));
+        expect(savedTxs.first.location, equals('Purworejo'));
+
+        // Verifikasi filter pencarian lokasi & note serta CSV Export
+        final matchedByLoc = TransactionHistoryHelper.filterTransactions(
+          transactions: savedTxs,
+          filter: const TransactionHistoryFilter(searchQuery: 'purworejo'),
+          accounts: await repo.getAccounts(),
+          categories: await repo.getCategories(),
+          pockets: await repo.getPockets(),
+          nowTimestampMs: fixedNow,
+        );
+        expect(matchedByLoc.length, equals(1));
+
+        final csv = const CsvExportService().generateCsv(
+          transactions: savedTxs,
+          accounts: await repo.getAccounts(),
+          pockets: await repo.getPockets(),
+          categories: await repo.getCategories(),
+          period: CsvExportPeriod.all,
+          nowTimestamp: fixedNow,
+        );
+        expect(csv, contains('SPBU Pertamina,Pertalite 4L full tank KM 12450,Purworejo'));
+
+        // 2. Buka QuickAdd lagi -> chip lokasi terakhir "Purworejo" muncul + pilih Split Bill inline
+        await tester.tap(find.byKey(const Key('open_quick_add')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('chip_recent_location_0')), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const Key('quick_add_amount_field')),
+          '90000',
+        );
+        await tester.enterText(
+          find.byKey(const Key('quick_add_note_field')),
+          'Makan Bareng Wonosobo',
+        );
+        await tester.enterText(
+          find.byKey(const Key('quick_add_location_field')),
+          'Wonosobo',
+        );
+
+        await tester.ensureVisible(
+          find.byKey(const Key('chip_toggle_split_bill')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('chip_toggle_split_bill')));
+        await tester.pumpAndSettle();
+
+        // Setting pocket berubah mengikuti Split Bill
+        expect(find.byKey(const Key('inline_split_bill_panel')), findsOneWidget);
+        expect(find.byKey(const Key('chip_pocket_main')), findsNothing);
+
+        await tester.ensureVisible(
+          find.byKey(const Key('input_inline_split_add_friend')),
+        );
+        await tester.enterText(
+          find.byKey(const Key('input_inline_split_add_friend')),
+          'Budi',
+        );
+        await tester.tap(find.byKey(const Key('btn_inline_split_add_friend')));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_submit_transaction')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn_submit_transaction')));
+        await tester.pumpAndSettle();
+
+        // Pocket Split Bill otomatis terbuat dengan 3 peserta (Aku 30rb, Teman 1 30rb, Budi 30rb -> Piutang 60rb)
+        final pocketsAfterSplit = await repo.getPockets();
+        final splitPocket = pocketsAfterSplit.firstWhere(
+          (p) => p.behaviorType == PocketModel.behaviorDebtReceivable,
+        );
+        expect(splitPocket.name, equals('Makan Bareng Wonosobo'));
+        expect(splitPocket.allocatedAmount, equals(60000));
+
+        final participants =
+            await repo.getReceivableParticipants(splitPocket.id);
+        expect(participants.length, equals(3));
+
+        // 3. Verifikasi TransactionDetailSheet menampilkan Note & Location terpisah
+        await tester.pumpWidget(
+          await buildApp(
+            db: db,
+            repo: repo,
+            home: Scaffold(
+              body: TransactionDetailSheet(transaction: savedTxs.first),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Pertalite 4L full tank KM 12450'), findsOneWidget);
+        expect(find.text('Purworejo'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      'Regression 360x800 ID/EN Light/Dark: PocketDetailSheet & ReconcileAccountSheet PayLater 0 overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final repo = FinanceRepository(
+          db: db,
+          engine: const RecalculationEngine(),
+        );
+        await repo.initialize(currentTimestamp: fixedNow);
+        const utilsPocket = PocketModel(
+          id: 'p_utils_reg',
+          name: 'Monthly Utils',
+          icon: 'shopping_bag',
+          behaviorType: PocketModel.behaviorFixedCommitment,
+          targetAmount: 150000,
+          allocatedAmount: 75000,
+          isActive: true,
+        );
+        await repo.createPocket(utilsPocket);
+        await repo.createPocketItem(
+          PocketItemModel(
+            id: 'pi_1',
+            pocketId: utilsPocket.id,
+            name: 'Sabun Cair',
+            amount: 20000,
+            lifespanValue: 2,
+            lifespanUnit: PocketModel.periodUnitWeek,
+            lastRestockedAt: fixedNow,
+            nextDueAt: fixedNow,
+            isDueBilled: true,
+            createdAt: fixedNow,
+          ),
+        );
+        final payLaterAcc = (await repo.getAccounts())
+            .firstWhere((a) => a.id == 'account_shopee_paylater');
+
+        for (final locale in [const Locale('id'), const Locale('en')]) {
+          for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+            await tester.pumpWidget(
+              await buildApp(
+                db: db,
+                repo: repo,
+                locale: locale,
+                themeMode: mode,
+                home: const Scaffold(
+                  body: PocketDetailSheet(pocket: utilsPocket),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
+            await tester.pumpWidget(
+              await buildApp(
+                db: db,
+                repo: repo,
+                locale: locale,
+                themeMode: mode,
+                home: Scaffold(
+                  body: ReconcileAccountSheet(account: payLaterAcc),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+          }
+        }
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await db.close();
+      },
+    );
+  });
+}

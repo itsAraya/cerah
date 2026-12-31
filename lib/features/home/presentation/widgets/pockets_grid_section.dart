@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/models/pocket_item_model.dart';
 import '../../../../core/models/pocket_model.dart';
 import '../../../../core/models/receivable_participant_model.dart';
 import '../../../../core/preferences/app_preferences_provider.dart';
@@ -11,6 +12,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../pockets/presentation/utils/pocket_ui_helpers.dart';
 import '../../../pockets/presentation/widgets/archived_pockets_sheet.dart';
+import '../../../pockets/presentation/widgets/pocket_detail_sheet.dart';
 import '../../../pockets/presentation/widgets/pocket_form_bottom_sheet.dart';
 import '../../../pockets/presentation/widgets/receivable_detail_sheet.dart';
 
@@ -41,6 +43,16 @@ class _PocketsGridSectionState extends ConsumerState<PocketsGridSection> {
     final participantsByPocket = <String, List<ReceivableParticipantModel>>{};
     for (final rp in allParticipants) {
       participantsByPocket.putIfAbsent(rp.pocketId, () => []).add(rp);
+    }
+    final allPocketItems =
+        ref.watch(allPocketItemsStreamProvider).value ?? const <PocketItemModel>[];
+    final nowMs = ref.watch(currentTimeProvider);
+    final dueItemsCountByPocket = <String, int>{};
+    for (final item in allPocketItems) {
+      if (item.isDueAt(nowMs)) {
+        dueItemsCountByPocket[item.pocketId] =
+            (dueItemsCountByPocket[item.pocketId] ?? 0) + 1;
+      }
     }
     final engine = ref.watch(recalculationEngineProvider);
     final allPockets = pocketsAsync.valueOrNull ?? const <PocketModel>[];
@@ -242,12 +254,14 @@ class _PocketsGridSectionState extends ConsumerState<PocketsGridSection> {
                 final pocket = displayedPockets[index];
                 final pocketParticipants =
                     participantsByPocket[pocket.id] ?? const [];
+                final dueItemCount = dueItemsCountByPocket[pocket.id] ?? 0;
                 return _buildPocketCard(
                   context,
                   pocket,
                   palette,
                   strings,
                   participants: pocketParticipants,
+                  dueItemCount: dueItemCount,
                 );
               },
             );
@@ -426,6 +440,7 @@ class _PocketsGridSectionState extends ConsumerState<PocketsGridSection> {
     AppPalette palette,
     AppStrings strings, {
     List<ReceivableParticipantModel> participants = const [],
+    int dueItemCount = 0,
   }) {
     final isDebtReceivable =
         pocket.behaviorType == PocketModel.behaviorDebtReceivable;
@@ -453,7 +468,7 @@ class _PocketsGridSectionState extends ConsumerState<PocketsGridSection> {
         if (hasMultiParticipants) {
           showReceivableDetailSheet(context, pocket: pocket);
         } else {
-          _openPocketForm(context, pocket: pocket);
+          showPocketDetailSheet(context, pocket: pocket);
         }
       },
       borderRadius: BorderRadius.circular(AppRadii.card),
@@ -574,6 +589,33 @@ class _PocketsGridSectionState extends ConsumerState<PocketsGridSection> {
                               fontSize: 9,
                               fontWeight: FontWeight.w700,
                               color: palette.softContainerText,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (dueItemCount > 0) ...[
+                        const SizedBox(height: 2),
+                        Container(
+                          key: Key('pocket_due_items_badge_${pocket.id}'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.deficitBackground,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            strings.pocketItemDueBadgeCount(dueItemCount),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              color: palette.deficitAlert,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],

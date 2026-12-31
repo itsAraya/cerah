@@ -225,7 +225,7 @@ void main() {
     expect(
       csv,
       contains(
-        '2026-11-10,09:05,INCOME,2500000,2500000,Gaji,Bank Jago,LIQUID,,Main Pocket,true,Gaji Bulanan\n',
+        '2026-11-10,09:05,INCOME,2500000,2500000,Gaji,Bank Jago,LIQUID,,Main Pocket,true,Gaji Bulanan,,\n',
       ),
     );
 
@@ -233,7 +233,7 @@ void main() {
     expect(
       csv,
       contains(
-        '2026-11-11,13:30,EXPENSE,45000,-45000,"Makan, Jajan & Kopi","Shopee PayLater, Cicilan",LIABILITY,,"Kirim ""Kakak""",false,"Nasi Goreng, ""Spesial""\nPedas"\n',
+        '2026-11-11,13:30,EXPENSE,45000,-45000,"Makan, Jajan & Kopi","Shopee PayLater, Cicilan",LIABILITY,,"Kirim ""Kakak""",false,"Nasi Goreng, ""Spesial""\nPedas",,\n',
       ),
     );
 
@@ -241,7 +241,7 @@ void main() {
     expect(
       csv,
       contains(
-        '2026-11-12,19:45,TRANSFER,100000,0,Cicilan,Bank Jago,LIQUID,"Shopee PayLater, Cicilan",Main Pocket,false,Bayar PayLater\n',
+        '2026-11-12,19:45,TRANSFER,100000,0,Cicilan,Bank Jago,LIQUID,"Shopee PayLater, Cicilan",Main Pocket,false,Bayar PayLater,,\n',
       ),
     );
 
@@ -249,7 +249,7 @@ void main() {
     expect(
       csv,
       contains(
-        '2026-11-12,19:46,TRANSFER,50000,0,Cicilan,Bank Jago,LIQUID,,Main Pocket,false,Topup GoPay\n',
+        '2026-11-12,19:46,TRANSFER,50000,0,Cicilan,Bank Jago,LIQUID,,Main Pocket,false,Topup GoPay,,\n',
       ),
     );
   });

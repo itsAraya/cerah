@@ -505,7 +505,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
             // Header (Edit Pocket + Reset & Tutup sejajar dengan tombol X Close)
             Row(
@@ -574,7 +574,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
 
             // Nama Pocket
             _SectionLabel(strings.pocketNameLabel, palette: palette),
@@ -589,20 +589,22 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 hintText: strings.pocketNameHint,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
             // Pilihan Ikon
             _SectionLabel(strings.chooseIconLabel, palette: palette),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: PocketUiHelpers.iconOptions.map((option) {
                 final isSelected = _selectedIcon == option.key;
                 final onPrimary =
                     palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                 return ChoiceChip(
                   key: Key('pocket_icon_${option.key}'),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   side: BorderSide.none,
                   avatar: Icon(
                     option.icon,
@@ -630,20 +632,22 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 );
               }).toList(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
             // Tipe Perilaku (behavior_type)
             _SectionLabel(strings.envelopeTypeLabel, palette: palette),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 6,
               children: PocketUiHelpers.behaviorOptions.map((option) {
                 final isSelected = _behaviorType == option.value;
                 final onPrimary =
                     palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                 return ChoiceChip(
                   key: Key('pocket_behavior_${option.value}'),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   side: BorderSide.none,
                   label: Text(
                     strings.pocketBehaviorLabel(option.value, option.label),
@@ -664,7 +668,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                 );
               }).toList(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
             // Target & Dana Terkunci / Piutang
             if (isDebtReceivable) ...[
@@ -836,6 +840,8 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   alignment: Alignment.centerRight,
                   child: ActionChip(
                     key: const Key('btn_lock_full_debt'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide.none,
                     avatar: Icon(
                       Icons.lock_rounded,
@@ -896,7 +902,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
 
             // Periode Tagihan, Sifat Tagihan, & Aturan Potongan (non-DEBT_RECEIVABLE)
             if (!isDebtReceivable) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               _SectionLabel(strings.billingPeriodLabel, palette: palette),
               const SizedBox(height: 8),
               Row(
@@ -1032,15 +1038,17 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   );
                 },
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               _SectionLabel(strings.billNatureLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   ChoiceChip(
                     key: const Key('pocket_recurring_true'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide.none,
                     showCheckmark: false,
                     label: Text(strings.billNatureRecurringChip),
@@ -1060,6 +1068,8 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   ),
                   ChoiceChip(
                     key: const Key('pocket_recurring_false'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide.none,
                     showCheckmark: false,
                     label: Text(strings.billNatureOneTimeChip),
@@ -1089,18 +1099,20 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
                   color: palette.textSecondary,
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               _SectionLabel(strings.autoDeductionRuleLabel, palette: palette),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: PocketUiHelpers.allocationRuleOptions.map((option) {
                   final isSelected = _allocationRule == option.value;
                   final onPrimary =
                       palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                   return ChoiceChip(
                     key: Key('pocket_rule_${option.value}'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     side: BorderSide.none,
                     label: Text(
                       strings.pocketRuleLabel(option.value, option.label),
@@ -1171,7 +1183,7 @@ class _PocketFormBottomSheetState extends ConsumerState<PocketFormBottomSheet> {
               ],
             ],
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
             // Toggle Privasi: Sembunyikan dari Beranda (isHidden)
             Material(

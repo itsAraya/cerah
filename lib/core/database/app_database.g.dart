@@ -2023,6 +2023,26 @@ class $TransactionsTable extends Transactions
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _locationMeta = const VerificationMeta(
+    'location',
+  );
+  @override
+  late final GeneratedColumn<String> location = GeneratedColumn<String>(
+    'location',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _isPrimaryIncomeMeta = const VerificationMeta(
     'isPrimaryIncome',
   );
@@ -2059,6 +2079,8 @@ class $TransactionsTable extends Transactions
     pocketId,
     categoryId,
     merchantOrNote,
+    note,
+    location,
     isPrimaryIncome,
     timestamp,
   ];
@@ -2135,6 +2157,18 @@ class $TransactionsTable extends Transactions
         ),
       );
     }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('location')) {
+      context.handle(
+        _locationMeta,
+        location.isAcceptableOrUnknown(data['location']!, _locationMeta),
+      );
+    }
     if (data.containsKey('is_primary_income')) {
       context.handle(
         _isPrimaryIncomeMeta,
@@ -2193,6 +2227,14 @@ class $TransactionsTable extends Transactions
         DriftSqlType.string,
         data['${effectivePrefix}merchant_or_note'],
       ),
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
+      location: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}location'],
+      ),
       isPrimaryIncome: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_primary_income'],
@@ -2219,6 +2261,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
   final String? pocketId;
   final String categoryId;
   final String? merchantOrNote;
+  final String? note;
+  final String? location;
   final bool isPrimaryIncome;
   final int timestamp;
   const Transaction({
@@ -2230,6 +2274,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     this.pocketId,
     required this.categoryId,
     this.merchantOrNote,
+    this.note,
+    this.location,
     required this.isPrimaryIncome,
     required this.timestamp,
   });
@@ -2249,6 +2295,12 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     map['category_id'] = Variable<String>(categoryId);
     if (!nullToAbsent || merchantOrNote != null) {
       map['merchant_or_note'] = Variable<String>(merchantOrNote);
+    }
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    if (!nullToAbsent || location != null) {
+      map['location'] = Variable<String>(location);
     }
     map['is_primary_income'] = Variable<bool>(isPrimaryIncome);
     map['timestamp'] = Variable<int>(timestamp);
@@ -2271,6 +2323,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       merchantOrNote: merchantOrNote == null && nullToAbsent
           ? const Value.absent()
           : Value(merchantOrNote),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      location: location == null && nullToAbsent
+          ? const Value.absent()
+          : Value(location),
       isPrimaryIncome: Value(isPrimaryIncome),
       timestamp: Value(timestamp),
     );
@@ -2292,6 +2348,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       pocketId: serializer.fromJson<String?>(json['pocketId']),
       categoryId: serializer.fromJson<String>(json['categoryId']),
       merchantOrNote: serializer.fromJson<String?>(json['merchantOrNote']),
+      note: serializer.fromJson<String?>(json['note']),
+      location: serializer.fromJson<String?>(json['location']),
       isPrimaryIncome: serializer.fromJson<bool>(json['isPrimaryIncome']),
       timestamp: serializer.fromJson<int>(json['timestamp']),
     );
@@ -2308,6 +2366,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'pocketId': serializer.toJson<String?>(pocketId),
       'categoryId': serializer.toJson<String>(categoryId),
       'merchantOrNote': serializer.toJson<String?>(merchantOrNote),
+      'note': serializer.toJson<String?>(note),
+      'location': serializer.toJson<String?>(location),
       'isPrimaryIncome': serializer.toJson<bool>(isPrimaryIncome),
       'timestamp': serializer.toJson<int>(timestamp),
     };
@@ -2322,6 +2382,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     Value<String?> pocketId = const Value.absent(),
     String? categoryId,
     Value<String?> merchantOrNote = const Value.absent(),
+    Value<String?> note = const Value.absent(),
+    Value<String?> location = const Value.absent(),
     bool? isPrimaryIncome,
     int? timestamp,
   }) => Transaction(
@@ -2337,6 +2399,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     merchantOrNote: merchantOrNote.present
         ? merchantOrNote.value
         : this.merchantOrNote,
+    note: note.present ? note.value : this.note,
+    location: location.present ? location.value : this.location,
     isPrimaryIncome: isPrimaryIncome ?? this.isPrimaryIncome,
     timestamp: timestamp ?? this.timestamp,
   );
@@ -2356,6 +2420,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       merchantOrNote: data.merchantOrNote.present
           ? data.merchantOrNote.value
           : this.merchantOrNote,
+      note: data.note.present ? data.note.value : this.note,
+      location: data.location.present ? data.location.value : this.location,
       isPrimaryIncome: data.isPrimaryIncome.present
           ? data.isPrimaryIncome.value
           : this.isPrimaryIncome,
@@ -2374,6 +2440,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('pocketId: $pocketId, ')
           ..write('categoryId: $categoryId, ')
           ..write('merchantOrNote: $merchantOrNote, ')
+          ..write('note: $note, ')
+          ..write('location: $location, ')
           ..write('isPrimaryIncome: $isPrimaryIncome, ')
           ..write('timestamp: $timestamp')
           ..write(')'))
@@ -2390,6 +2458,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     pocketId,
     categoryId,
     merchantOrNote,
+    note,
+    location,
     isPrimaryIncome,
     timestamp,
   );
@@ -2405,6 +2475,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.pocketId == this.pocketId &&
           other.categoryId == this.categoryId &&
           other.merchantOrNote == this.merchantOrNote &&
+          other.note == this.note &&
+          other.location == this.location &&
           other.isPrimaryIncome == this.isPrimaryIncome &&
           other.timestamp == this.timestamp);
 }
@@ -2418,6 +2490,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<String?> pocketId;
   final Value<String> categoryId;
   final Value<String?> merchantOrNote;
+  final Value<String?> note;
+  final Value<String?> location;
   final Value<bool> isPrimaryIncome;
   final Value<int> timestamp;
   final Value<int> rowid;
@@ -2430,6 +2504,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.pocketId = const Value.absent(),
     this.categoryId = const Value.absent(),
     this.merchantOrNote = const Value.absent(),
+    this.note = const Value.absent(),
+    this.location = const Value.absent(),
     this.isPrimaryIncome = const Value.absent(),
     this.timestamp = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -2443,6 +2519,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.pocketId = const Value.absent(),
     required String categoryId,
     this.merchantOrNote = const Value.absent(),
+    this.note = const Value.absent(),
+    this.location = const Value.absent(),
     this.isPrimaryIncome = const Value.absent(),
     required int timestamp,
     this.rowid = const Value.absent(),
@@ -2461,6 +2539,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<String>? pocketId,
     Expression<String>? categoryId,
     Expression<String>? merchantOrNote,
+    Expression<String>? note,
+    Expression<String>? location,
     Expression<bool>? isPrimaryIncome,
     Expression<int>? timestamp,
     Expression<int>? rowid,
@@ -2475,6 +2555,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (pocketId != null) 'pocket_id': pocketId,
       if (categoryId != null) 'category_id': categoryId,
       if (merchantOrNote != null) 'merchant_or_note': merchantOrNote,
+      if (note != null) 'note': note,
+      if (location != null) 'location': location,
       if (isPrimaryIncome != null) 'is_primary_income': isPrimaryIncome,
       if (timestamp != null) 'timestamp': timestamp,
       if (rowid != null) 'rowid': rowid,
@@ -2490,6 +2572,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<String?>? pocketId,
     Value<String>? categoryId,
     Value<String?>? merchantOrNote,
+    Value<String?>? note,
+    Value<String?>? location,
     Value<bool>? isPrimaryIncome,
     Value<int>? timestamp,
     Value<int>? rowid,
@@ -2503,6 +2587,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       pocketId: pocketId ?? this.pocketId,
       categoryId: categoryId ?? this.categoryId,
       merchantOrNote: merchantOrNote ?? this.merchantOrNote,
+      note: note ?? this.note,
+      location: location ?? this.location,
       isPrimaryIncome: isPrimaryIncome ?? this.isPrimaryIncome,
       timestamp: timestamp ?? this.timestamp,
       rowid: rowid ?? this.rowid,
@@ -2538,6 +2624,12 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     if (merchantOrNote.present) {
       map['merchant_or_note'] = Variable<String>(merchantOrNote.value);
     }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (location.present) {
+      map['location'] = Variable<String>(location.value);
+    }
     if (isPrimaryIncome.present) {
       map['is_primary_income'] = Variable<bool>(isPrimaryIncome.value);
     }
@@ -2561,6 +2653,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('pocketId: $pocketId, ')
           ..write('categoryId: $categoryId, ')
           ..write('merchantOrNote: $merchantOrNote, ')
+          ..write('note: $note, ')
+          ..write('location: $location, ')
           ..write('isPrimaryIncome: $isPrimaryIncome, ')
           ..write('timestamp: $timestamp, ')
           ..write('rowid: $rowid')
@@ -3096,6 +3190,628 @@ class ReceivableParticipantsCompanion
   }
 }
 
+class $PocketItemsTable extends PocketItems
+    with TableInfo<$PocketItemsTable, PocketItem> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PocketItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pocketIdMeta = const VerificationMeta(
+    'pocketId',
+  );
+  @override
+  late final GeneratedColumn<String> pocketId = GeneratedColumn<String>(
+    'pocket_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES pockets (id)',
+    ),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountMeta = const VerificationMeta('amount');
+  @override
+  late final GeneratedColumn<int> amount = GeneratedColumn<int>(
+    'amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lifespanValueMeta = const VerificationMeta(
+    'lifespanValue',
+  );
+  @override
+  late final GeneratedColumn<int> lifespanValue = GeneratedColumn<int>(
+    'lifespan_value',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _lifespanUnitMeta = const VerificationMeta(
+    'lifespanUnit',
+  );
+  @override
+  late final GeneratedColumn<String> lifespanUnit = GeneratedColumn<String>(
+    'lifespan_unit',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('MONTH'),
+  );
+  static const VerificationMeta _lastRestockedAtMeta = const VerificationMeta(
+    'lastRestockedAt',
+  );
+  @override
+  late final GeneratedColumn<int> lastRestockedAt = GeneratedColumn<int>(
+    'last_restocked_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nextDueAtMeta = const VerificationMeta(
+    'nextDueAt',
+  );
+  @override
+  late final GeneratedColumn<int> nextDueAt = GeneratedColumn<int>(
+    'next_due_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isDueBilledMeta = const VerificationMeta(
+    'isDueBilled',
+  );
+  @override
+  late final GeneratedColumn<bool> isDueBilled = GeneratedColumn<bool>(
+    'is_due_billed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_due_billed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    pocketId,
+    name,
+    amount,
+    lifespanValue,
+    lifespanUnit,
+    lastRestockedAt,
+    nextDueAt,
+    isDueBilled,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'pocket_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PocketItem> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('pocket_id')) {
+      context.handle(
+        _pocketIdMeta,
+        pocketId.isAcceptableOrUnknown(data['pocket_id']!, _pocketIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pocketIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('amount')) {
+      context.handle(
+        _amountMeta,
+        amount.isAcceptableOrUnknown(data['amount']!, _amountMeta),
+      );
+    }
+    if (data.containsKey('lifespan_value')) {
+      context.handle(
+        _lifespanValueMeta,
+        lifespanValue.isAcceptableOrUnknown(
+          data['lifespan_value']!,
+          _lifespanValueMeta,
+        ),
+      );
+    }
+    if (data.containsKey('lifespan_unit')) {
+      context.handle(
+        _lifespanUnitMeta,
+        lifespanUnit.isAcceptableOrUnknown(
+          data['lifespan_unit']!,
+          _lifespanUnitMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_restocked_at')) {
+      context.handle(
+        _lastRestockedAtMeta,
+        lastRestockedAt.isAcceptableOrUnknown(
+          data['last_restocked_at']!,
+          _lastRestockedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastRestockedAtMeta);
+    }
+    if (data.containsKey('next_due_at')) {
+      context.handle(
+        _nextDueAtMeta,
+        nextDueAt.isAcceptableOrUnknown(data['next_due_at']!, _nextDueAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nextDueAtMeta);
+    }
+    if (data.containsKey('is_due_billed')) {
+      context.handle(
+        _isDueBilledMeta,
+        isDueBilled.isAcceptableOrUnknown(
+          data['is_due_billed']!,
+          _isDueBilledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PocketItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PocketItem(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      pocketId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pocket_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      amount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount'],
+      )!,
+      lifespanValue: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}lifespan_value'],
+      )!,
+      lifespanUnit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lifespan_unit'],
+      )!,
+      lastRestockedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_restocked_at'],
+      )!,
+      nextDueAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}next_due_at'],
+      )!,
+      isDueBilled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_due_billed'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PocketItemsTable createAlias(String alias) {
+    return $PocketItemsTable(attachedDatabase, alias);
+  }
+}
+
+class PocketItem extends DataClass implements Insertable<PocketItem> {
+  final String id;
+  final String pocketId;
+  final String name;
+  final int amount;
+  final int lifespanValue;
+  final String lifespanUnit;
+  final int lastRestockedAt;
+  final int nextDueAt;
+  final bool isDueBilled;
+  final int createdAt;
+  const PocketItem({
+    required this.id,
+    required this.pocketId,
+    required this.name,
+    required this.amount,
+    required this.lifespanValue,
+    required this.lifespanUnit,
+    required this.lastRestockedAt,
+    required this.nextDueAt,
+    required this.isDueBilled,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['pocket_id'] = Variable<String>(pocketId);
+    map['name'] = Variable<String>(name);
+    map['amount'] = Variable<int>(amount);
+    map['lifespan_value'] = Variable<int>(lifespanValue);
+    map['lifespan_unit'] = Variable<String>(lifespanUnit);
+    map['last_restocked_at'] = Variable<int>(lastRestockedAt);
+    map['next_due_at'] = Variable<int>(nextDueAt);
+    map['is_due_billed'] = Variable<bool>(isDueBilled);
+    map['created_at'] = Variable<int>(createdAt);
+    return map;
+  }
+
+  PocketItemsCompanion toCompanion(bool nullToAbsent) {
+    return PocketItemsCompanion(
+      id: Value(id),
+      pocketId: Value(pocketId),
+      name: Value(name),
+      amount: Value(amount),
+      lifespanValue: Value(lifespanValue),
+      lifespanUnit: Value(lifespanUnit),
+      lastRestockedAt: Value(lastRestockedAt),
+      nextDueAt: Value(nextDueAt),
+      isDueBilled: Value(isDueBilled),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory PocketItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PocketItem(
+      id: serializer.fromJson<String>(json['id']),
+      pocketId: serializer.fromJson<String>(json['pocketId']),
+      name: serializer.fromJson<String>(json['name']),
+      amount: serializer.fromJson<int>(json['amount']),
+      lifespanValue: serializer.fromJson<int>(json['lifespanValue']),
+      lifespanUnit: serializer.fromJson<String>(json['lifespanUnit']),
+      lastRestockedAt: serializer.fromJson<int>(json['lastRestockedAt']),
+      nextDueAt: serializer.fromJson<int>(json['nextDueAt']),
+      isDueBilled: serializer.fromJson<bool>(json['isDueBilled']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'pocketId': serializer.toJson<String>(pocketId),
+      'name': serializer.toJson<String>(name),
+      'amount': serializer.toJson<int>(amount),
+      'lifespanValue': serializer.toJson<int>(lifespanValue),
+      'lifespanUnit': serializer.toJson<String>(lifespanUnit),
+      'lastRestockedAt': serializer.toJson<int>(lastRestockedAt),
+      'nextDueAt': serializer.toJson<int>(nextDueAt),
+      'isDueBilled': serializer.toJson<bool>(isDueBilled),
+      'createdAt': serializer.toJson<int>(createdAt),
+    };
+  }
+
+  PocketItem copyWith({
+    String? id,
+    String? pocketId,
+    String? name,
+    int? amount,
+    int? lifespanValue,
+    String? lifespanUnit,
+    int? lastRestockedAt,
+    int? nextDueAt,
+    bool? isDueBilled,
+    int? createdAt,
+  }) => PocketItem(
+    id: id ?? this.id,
+    pocketId: pocketId ?? this.pocketId,
+    name: name ?? this.name,
+    amount: amount ?? this.amount,
+    lifespanValue: lifespanValue ?? this.lifespanValue,
+    lifespanUnit: lifespanUnit ?? this.lifespanUnit,
+    lastRestockedAt: lastRestockedAt ?? this.lastRestockedAt,
+    nextDueAt: nextDueAt ?? this.nextDueAt,
+    isDueBilled: isDueBilled ?? this.isDueBilled,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  PocketItem copyWithCompanion(PocketItemsCompanion data) {
+    return PocketItem(
+      id: data.id.present ? data.id.value : this.id,
+      pocketId: data.pocketId.present ? data.pocketId.value : this.pocketId,
+      name: data.name.present ? data.name.value : this.name,
+      amount: data.amount.present ? data.amount.value : this.amount,
+      lifespanValue: data.lifespanValue.present
+          ? data.lifespanValue.value
+          : this.lifespanValue,
+      lifespanUnit: data.lifespanUnit.present
+          ? data.lifespanUnit.value
+          : this.lifespanUnit,
+      lastRestockedAt: data.lastRestockedAt.present
+          ? data.lastRestockedAt.value
+          : this.lastRestockedAt,
+      nextDueAt: data.nextDueAt.present ? data.nextDueAt.value : this.nextDueAt,
+      isDueBilled: data.isDueBilled.present
+          ? data.isDueBilled.value
+          : this.isDueBilled,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PocketItem(')
+          ..write('id: $id, ')
+          ..write('pocketId: $pocketId, ')
+          ..write('name: $name, ')
+          ..write('amount: $amount, ')
+          ..write('lifespanValue: $lifespanValue, ')
+          ..write('lifespanUnit: $lifespanUnit, ')
+          ..write('lastRestockedAt: $lastRestockedAt, ')
+          ..write('nextDueAt: $nextDueAt, ')
+          ..write('isDueBilled: $isDueBilled, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    pocketId,
+    name,
+    amount,
+    lifespanValue,
+    lifespanUnit,
+    lastRestockedAt,
+    nextDueAt,
+    isDueBilled,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PocketItem &&
+          other.id == this.id &&
+          other.pocketId == this.pocketId &&
+          other.name == this.name &&
+          other.amount == this.amount &&
+          other.lifespanValue == this.lifespanValue &&
+          other.lifespanUnit == this.lifespanUnit &&
+          other.lastRestockedAt == this.lastRestockedAt &&
+          other.nextDueAt == this.nextDueAt &&
+          other.isDueBilled == this.isDueBilled &&
+          other.createdAt == this.createdAt);
+}
+
+class PocketItemsCompanion extends UpdateCompanion<PocketItem> {
+  final Value<String> id;
+  final Value<String> pocketId;
+  final Value<String> name;
+  final Value<int> amount;
+  final Value<int> lifespanValue;
+  final Value<String> lifespanUnit;
+  final Value<int> lastRestockedAt;
+  final Value<int> nextDueAt;
+  final Value<bool> isDueBilled;
+  final Value<int> createdAt;
+  final Value<int> rowid;
+  const PocketItemsCompanion({
+    this.id = const Value.absent(),
+    this.pocketId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.amount = const Value.absent(),
+    this.lifespanValue = const Value.absent(),
+    this.lifespanUnit = const Value.absent(),
+    this.lastRestockedAt = const Value.absent(),
+    this.nextDueAt = const Value.absent(),
+    this.isDueBilled = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PocketItemsCompanion.insert({
+    required String id,
+    required String pocketId,
+    required String name,
+    this.amount = const Value.absent(),
+    this.lifespanValue = const Value.absent(),
+    this.lifespanUnit = const Value.absent(),
+    required int lastRestockedAt,
+    required int nextDueAt,
+    this.isDueBilled = const Value.absent(),
+    required int createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       pocketId = Value(pocketId),
+       name = Value(name),
+       lastRestockedAt = Value(lastRestockedAt),
+       nextDueAt = Value(nextDueAt),
+       createdAt = Value(createdAt);
+  static Insertable<PocketItem> custom({
+    Expression<String>? id,
+    Expression<String>? pocketId,
+    Expression<String>? name,
+    Expression<int>? amount,
+    Expression<int>? lifespanValue,
+    Expression<String>? lifespanUnit,
+    Expression<int>? lastRestockedAt,
+    Expression<int>? nextDueAt,
+    Expression<bool>? isDueBilled,
+    Expression<int>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (pocketId != null) 'pocket_id': pocketId,
+      if (name != null) 'name': name,
+      if (amount != null) 'amount': amount,
+      if (lifespanValue != null) 'lifespan_value': lifespanValue,
+      if (lifespanUnit != null) 'lifespan_unit': lifespanUnit,
+      if (lastRestockedAt != null) 'last_restocked_at': lastRestockedAt,
+      if (nextDueAt != null) 'next_due_at': nextDueAt,
+      if (isDueBilled != null) 'is_due_billed': isDueBilled,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PocketItemsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? pocketId,
+    Value<String>? name,
+    Value<int>? amount,
+    Value<int>? lifespanValue,
+    Value<String>? lifespanUnit,
+    Value<int>? lastRestockedAt,
+    Value<int>? nextDueAt,
+    Value<bool>? isDueBilled,
+    Value<int>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return PocketItemsCompanion(
+      id: id ?? this.id,
+      pocketId: pocketId ?? this.pocketId,
+      name: name ?? this.name,
+      amount: amount ?? this.amount,
+      lifespanValue: lifespanValue ?? this.lifespanValue,
+      lifespanUnit: lifespanUnit ?? this.lifespanUnit,
+      lastRestockedAt: lastRestockedAt ?? this.lastRestockedAt,
+      nextDueAt: nextDueAt ?? this.nextDueAt,
+      isDueBilled: isDueBilled ?? this.isDueBilled,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (pocketId.present) {
+      map['pocket_id'] = Variable<String>(pocketId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (amount.present) {
+      map['amount'] = Variable<int>(amount.value);
+    }
+    if (lifespanValue.present) {
+      map['lifespan_value'] = Variable<int>(lifespanValue.value);
+    }
+    if (lifespanUnit.present) {
+      map['lifespan_unit'] = Variable<String>(lifespanUnit.value);
+    }
+    if (lastRestockedAt.present) {
+      map['last_restocked_at'] = Variable<int>(lastRestockedAt.value);
+    }
+    if (nextDueAt.present) {
+      map['next_due_at'] = Variable<int>(nextDueAt.value);
+    }
+    if (isDueBilled.present) {
+      map['is_due_billed'] = Variable<bool>(isDueBilled.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PocketItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('pocketId: $pocketId, ')
+          ..write('name: $name, ')
+          ..write('amount: $amount, ')
+          ..write('lifespanValue: $lifespanValue, ')
+          ..write('lifespanUnit: $lifespanUnit, ')
+          ..write('lastRestockedAt: $lastRestockedAt, ')
+          ..write('nextDueAt: $nextDueAt, ')
+          ..write('isDueBilled: $isDueBilled, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3106,6 +3822,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $TransactionsTable transactions = $TransactionsTable(this);
   late final $ReceivableParticipantsTable receivableParticipants =
       $ReceivableParticipantsTable(this);
+  late final $PocketItemsTable pocketItems = $PocketItemsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3117,6 +3834,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     categories,
     transactions,
     receivableParticipants,
+    pocketItems,
   ];
 }
 
@@ -3636,6 +4354,24 @@ final class $$PocketsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$PocketItemsTable, List<PocketItem>>
+  _pocketItemsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.pocketItems,
+    aliasName: 'pockets__id__pocket_items__pocket_id',
+  );
+
+  $$PocketItemsTableProcessedTableManager get pocketItemsRefs {
+    final manager = $$PocketItemsTableTableManager(
+      $_db,
+      $_db.pocketItems,
+    ).filter((f) => f.pocketId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_pocketItemsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$PocketsTableFilterComposer
@@ -3765,6 +4501,31 @@ class $$PocketsTableFilterComposer
                     $removeJoinBuilderFromRootComposer,
               ),
         );
+    return f(composer);
+  }
+
+  Expression<bool> pocketItemsRefs(
+    Expression<bool> Function($$PocketItemsTableFilterComposer f) f,
+  ) {
+    final $$PocketItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.pocketItems,
+      getReferencedColumn: (t) => t.pocketId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PocketItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.pocketItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
     return f(composer);
   }
 }
@@ -3968,6 +4729,31 @@ class $$PocketsTableAnnotationComposer
         );
     return f(composer);
   }
+
+  Expression<T> pocketItemsRefs<T extends Object>(
+    Expression<T> Function($$PocketItemsTableAnnotationComposer a) f,
+  ) {
+    final $$PocketItemsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.pocketItems,
+      getReferencedColumn: (t) => t.pocketId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PocketItemsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.pocketItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$PocketsTableTableManager
@@ -3986,6 +4772,7 @@ class $$PocketsTableTableManager
           PrefetchHooks Function({
             bool transactionsRefs,
             bool receivableParticipantsRefs,
+            bool pocketItemsRefs,
           })
         > {
   $$PocketsTableTableManager(_$AppDatabase db, $PocketsTable table)
@@ -4076,12 +4863,17 @@ class $$PocketsTableTableManager
               )
               .toList(),
           prefetchHooksCallback:
-              ({transactionsRefs = false, receivableParticipantsRefs = false}) {
+              ({
+                transactionsRefs = false,
+                receivableParticipantsRefs = false,
+                pocketItemsRefs = false,
+              }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (transactionsRefs) db.transactions,
                     if (receivableParticipantsRefs) db.receivableParticipants,
+                    if (pocketItemsRefs) db.pocketItems,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -4126,6 +4918,26 @@ class $$PocketsTableTableManager
                           referencedColumn: 'pocket_id',
                           typedResults: items,
                         ),
+                      if (pocketItemsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Pocket,
+                          $PocketsTable,
+                          PocketItem,
+                          $PocketItemsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PocketsTableReferences
+                              ._pocketItemsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PocketsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).pocketItemsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'pocket_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -4149,6 +4961,7 @@ typedef $$PocketsTableProcessedTableManager =
       PrefetchHooks Function({
         bool transactionsRefs,
         bool receivableParticipantsRefs,
+        bool pocketItemsRefs,
       })
     >;
 typedef $$CategoriesTableCreateCompanionBuilder = CategoriesCompanion Function({
@@ -4442,6 +5255,8 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       Value<String?> pocketId,
       required String categoryId,
       Value<String?> merchantOrNote,
+      Value<String?> note,
+      Value<String?> location,
       Value<bool> isPrimaryIncome,
       required int timestamp,
       Value<int> rowid,
@@ -4456,6 +5271,8 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<String?> pocketId,
       Value<String> categoryId,
       Value<String?> merchantOrNote,
+      Value<String?> note,
+      Value<String?> location,
       Value<bool> isPrimaryIncome,
       Value<int> timestamp,
       Value<int> rowid,
@@ -4563,6 +5380,16 @@ class $$TransactionsTableFilterComposer
 
   ColumnFilters<String> get merchantOrNote => $composableBuilder(
     column: $table.merchantOrNote,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get location => $composableBuilder(
+    column: $table.location,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4698,6 +5525,16 @@ class $$TransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isPrimaryIncome => $composableBuilder(
     column: $table.isPrimaryIncome,
     builder: (column) => ColumnOrderings(column),
@@ -4823,6 +5660,12 @@ class $$TransactionsTableAnnotationComposer
     column: $table.merchantOrNote,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<String> get location =>
+      $composableBuilder(column: $table.location, builder: (column) => column);
 
   GeneratedColumn<bool> get isPrimaryIncome => $composableBuilder(
     column: $table.isPrimaryIncome,
@@ -4966,6 +5809,8 @@ class $$TransactionsTableTableManager
                 Value<String?> pocketId = const Value.absent(),
                 Value<String> categoryId = const Value.absent(),
                 Value<String?> merchantOrNote = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<String?> location = const Value.absent(),
                 Value<bool> isPrimaryIncome = const Value.absent(),
                 Value<int> timestamp = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -4978,6 +5823,8 @@ class $$TransactionsTableTableManager
                 pocketId: pocketId,
                 categoryId: categoryId,
                 merchantOrNote: merchantOrNote,
+                note: note,
+                location: location,
                 isPrimaryIncome: isPrimaryIncome,
                 timestamp: timestamp,
                 rowid: rowid,
@@ -4992,6 +5839,8 @@ class $$TransactionsTableTableManager
                 Value<String?> pocketId = const Value.absent(),
                 required String categoryId,
                 Value<String?> merchantOrNote = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<String?> location = const Value.absent(),
                 Value<bool> isPrimaryIncome = const Value.absent(),
                 required int timestamp,
                 Value<int> rowid = const Value.absent(),
@@ -5004,6 +5853,8 @@ class $$TransactionsTableTableManager
                 pocketId: pocketId,
                 categoryId: categoryId,
                 merchantOrNote: merchantOrNote,
+                note: note,
+                location: location,
                 isPrimaryIncome: isPrimaryIncome,
                 timestamp: timestamp,
                 rowid: rowid,
@@ -5519,6 +6370,424 @@ typedef $$ReceivableParticipantsTableProcessedTableManager =
       ReceivableParticipant,
       PrefetchHooks Function({bool pocketId})
     >;
+typedef $$PocketItemsTableCreateCompanionBuilder =
+    PocketItemsCompanion Function({
+      required String id,
+      required String pocketId,
+      required String name,
+      Value<int> amount,
+      Value<int> lifespanValue,
+      Value<String> lifespanUnit,
+      required int lastRestockedAt,
+      required int nextDueAt,
+      Value<bool> isDueBilled,
+      required int createdAt,
+      Value<int> rowid,
+    });
+typedef $$PocketItemsTableUpdateCompanionBuilder =
+    PocketItemsCompanion Function({
+      Value<String> id,
+      Value<String> pocketId,
+      Value<String> name,
+      Value<int> amount,
+      Value<int> lifespanValue,
+      Value<String> lifespanUnit,
+      Value<int> lastRestockedAt,
+      Value<int> nextDueAt,
+      Value<bool> isDueBilled,
+      Value<int> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$PocketItemsTableReferences
+    extends BaseReferences<_$AppDatabase, $PocketItemsTable, PocketItem> {
+  $$PocketItemsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $PocketsTable _pocketIdTable(_$AppDatabase db) =>
+      db.pockets.createAlias('pocket_items__pocket_id__pockets__id');
+
+  $$PocketsTableProcessedTableManager get pocketId {
+    final $_column = $_itemColumn<String>('pocket_id')!;
+
+    final manager = $$PocketsTableTableManager(
+      $_db,
+      $_db.pockets,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_pocketIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$PocketItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $PocketItemsTable> {
+  $$PocketItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lifespanValue => $composableBuilder(
+    column: $table.lifespanValue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lifespanUnit => $composableBuilder(
+    column: $table.lifespanUnit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastRestockedAt => $composableBuilder(
+    column: $table.lastRestockedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get nextDueAt => $composableBuilder(
+    column: $table.nextDueAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isDueBilled => $composableBuilder(
+    column: $table.isDueBilled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$PocketsTableFilterComposer get pocketId {
+    final $$PocketsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pocketId,
+      referencedTable: $db.pockets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PocketsTableFilterComposer(
+            $db: $db,
+            $table: $db.pockets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PocketItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $PocketItemsTable> {
+  $$PocketItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lifespanValue => $composableBuilder(
+    column: $table.lifespanValue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lifespanUnit => $composableBuilder(
+    column: $table.lifespanUnit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastRestockedAt => $composableBuilder(
+    column: $table.lastRestockedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get nextDueAt => $composableBuilder(
+    column: $table.nextDueAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isDueBilled => $composableBuilder(
+    column: $table.isDueBilled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$PocketsTableOrderingComposer get pocketId {
+    final $$PocketsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pocketId,
+      referencedTable: $db.pockets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PocketsTableOrderingComposer(
+            $db: $db,
+            $table: $db.pockets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PocketItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PocketItemsTable> {
+  $$PocketItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<int> get amount =>
+      $composableBuilder(column: $table.amount, builder: (column) => column);
+
+  GeneratedColumn<int> get lifespanValue => $composableBuilder(
+    column: $table.lifespanValue,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lifespanUnit => $composableBuilder(
+    column: $table.lifespanUnit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastRestockedAt => $composableBuilder(
+    column: $table.lastRestockedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get nextDueAt =>
+      $composableBuilder(column: $table.nextDueAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDueBilled => $composableBuilder(
+    column: $table.isDueBilled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$PocketsTableAnnotationComposer get pocketId {
+    final $$PocketsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.pocketId,
+      referencedTable: $db.pockets,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PocketsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.pockets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$PocketItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PocketItemsTable,
+          PocketItem,
+          $$PocketItemsTableFilterComposer,
+          $$PocketItemsTableOrderingComposer,
+          $$PocketItemsTableAnnotationComposer,
+          $$PocketItemsTableCreateCompanionBuilder,
+          $$PocketItemsTableUpdateCompanionBuilder,
+          (PocketItem, $$PocketItemsTableReferences),
+          PocketItem,
+          PrefetchHooks Function({bool pocketId})
+        > {
+  $$PocketItemsTableTableManager(_$AppDatabase db, $PocketItemsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PocketItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PocketItemsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PocketItemsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> pocketId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<int> amount = const Value.absent(),
+                Value<int> lifespanValue = const Value.absent(),
+                Value<String> lifespanUnit = const Value.absent(),
+                Value<int> lastRestockedAt = const Value.absent(),
+                Value<int> nextDueAt = const Value.absent(),
+                Value<bool> isDueBilled = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PocketItemsCompanion(
+                id: id,
+                pocketId: pocketId,
+                name: name,
+                amount: amount,
+                lifespanValue: lifespanValue,
+                lifespanUnit: lifespanUnit,
+                lastRestockedAt: lastRestockedAt,
+                nextDueAt: nextDueAt,
+                isDueBilled: isDueBilled,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String pocketId,
+                required String name,
+                Value<int> amount = const Value.absent(),
+                Value<int> lifespanValue = const Value.absent(),
+                Value<String> lifespanUnit = const Value.absent(),
+                required int lastRestockedAt,
+                required int nextDueAt,
+                Value<bool> isDueBilled = const Value.absent(),
+                required int createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => PocketItemsCompanion.insert(
+                id: id,
+                pocketId: pocketId,
+                name: name,
+                amount: amount,
+                lifespanValue: lifespanValue,
+                lifespanUnit: lifespanUnit,
+                lastRestockedAt: lastRestockedAt,
+                nextDueAt: nextDueAt,
+                isDueBilled: isDueBilled,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PocketItemsTable, PocketItem>(table),
+                  $$PocketItemsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({pocketId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (pocketId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.pocketId,
+                        referencedTable: $$PocketItemsTableReferences
+                            ._pocketIdTable(db),
+                        referencedColumn: $$PocketItemsTableReferences
+                            ._pocketIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$PocketItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PocketItemsTable,
+      PocketItem,
+      $$PocketItemsTableFilterComposer,
+      $$PocketItemsTableOrderingComposer,
+      $$PocketItemsTableAnnotationComposer,
+      $$PocketItemsTableCreateCompanionBuilder,
+      $$PocketItemsTableUpdateCompanionBuilder,
+      (PocketItem, $$PocketItemsTableReferences),
+      PocketItem,
+      PrefetchHooks Function({bool pocketId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5538,4 +6807,6 @@ class $AppDatabaseManager {
         _db,
         _db.receivableParticipants,
       );
+  $$PocketItemsTableTableManager get pocketItems =>
+      $$PocketItemsTableTableManager(_db, _db.pocketItems);
 }

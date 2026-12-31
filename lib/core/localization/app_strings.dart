@@ -1833,6 +1833,174 @@ class AppStrings {
   String get updateOpenLinkFailedSnackbar => isEn
       ? 'Could not open the download link on this device.'
       : 'Gagal membuka tautan unduhan di perangkat ini.';
+
+  // ==========================================
+  // POCKET DETAIL, CONSUMABLE ITEMS, PAYLATER SYNC, INLINE SPLIT BILL,
+  // & MERCHANT / NOTE / LOCATION (v6)
+  // ==========================================
+  String get pocketDetailSubtitle => isEn ? 'Pocket Details' : 'Detail Pocket';
+  String get editPocketButton => isEn ? 'Edit Pocket' : 'Edit Pocket';
+  String get recordForPocketButton =>
+      isEn ? 'Record Transaction' : 'Catat Transaksi';
+  String get reconcilePayLaterButton =>
+      isEn ? 'Reconcile PayLater' : 'Sesuaikan PayLater';
+
+  // Pocket Line Items & Lifespan
+  String get pocketItemsSectionTitle =>
+      isEn ? 'Item Breakdown & Lifespan' : 'Rincian Barang & Masa Pakai';
+  String get addPocketItemButton => isEn ? 'Add Item' : 'Tambah Barang';
+  String get editPocketItemTitle =>
+      isEn ? 'Edit Item' : 'Edit Barang';
+  String get addPocketItemTitle =>
+      isEn ? 'Add Item to Pocket' : 'Tambah Barang ke Pocket';
+  String get pocketItemNameLabel => isEn ? 'Item Name' : 'Nama Barang';
+  String get pocketItemNameHint =>
+      isEn ? 'e.g., Soap, Shampoo, Electricity' : 'Contoh: Sabun, Shampoo, Listrik';
+  String get pocketItemPriceLabel => isEn ? 'Estimated Price' : 'Estimasi Harga';
+  String get pocketItemLifespanLabel =>
+      isEn ? 'Usage Lifespan' : 'Masa Pakai';
+  String get pocketItemMarkDueNowTitle =>
+      isEn ? 'Already due / needs restock now' : 'Sudah habis / perlu beli sekarang';
+  String get pocketItemMarkDueNowSubtitle => isEn
+      ? 'Adds this item price to the pocket target bill immediately.'
+      : 'Langsung menambah harga barang ke target tagihan pocket.';
+  String get pocketItemNameRequiredError =>
+      isEn ? 'Item name cannot be empty.' : 'Nama barang tidak boleh kosong.';
+  String get pocketItemsEmptyHint => isEn
+      ? 'No items yet. Add consumables (e.g. Soap every 2 weeks, Shampoo every 1 month) to auto-add to this pocket bill when they run out.'
+      : 'Belum ada rincian barang. Tambahkan barang habis pakai (mis. Sabun tiap 2 minggu, Shampoo tiap 1 bulan) agar otomatis menambah tagihan saat masa pakainya habis.';
+  String pocketItemDueBadgeCount(int count) =>
+      isEn ? '$count due' : '$count habis';
+  String get pocketItemStatusDue =>
+      isEn ? 'Needs Restock' : 'Perlu Beli';
+  String pocketItemRemainingDays(int days) =>
+      isEn ? '$days d left' : 'Sisa $days hr';
+  String pocketItemLifespanBadge(int value, String unit) {
+    final unitText = switch (unit.toUpperCase()) {
+      'DAY' => isEn ? (value == 1 ? 'day' : 'days') : 'hari',
+      'WEEK' => isEn ? (value == 1 ? 'wk' : 'wks') : 'mgg',
+      'YEAR' => isEn ? (value == 1 ? 'yr' : 'yrs') : 'thn',
+      _ => isEn ? (value == 1 ? 'mo' : 'mos') : 'bln',
+    };
+    return isEn ? 'Every $value $unitText' : 'Tiap $value $unitText';
+  }
+
+  String get restockItemButton => isEn ? 'Restock' : 'Sudah Dibeli';
+  String get restockDialogTitle =>
+      isEn ? 'Restock Item?' : 'Tandai Sudah Dibeli?';
+  String restockDialogSubtitle(String name, String formattedAmount) => isEn
+      ? 'Reset usage lifespan for "$name" ($formattedAmount) to the next cycle:'
+      : 'Reset masa pakai "$name" ($formattedAmount) ke periode berikutnya:';
+  String get restockOnlyOptionTitle =>
+      isEn ? 'Reset Lifespan Only' : 'Reset Masa Pakai Saja';
+  String get restockOnlyOptionSubtitle => isEn
+      ? 'Resets the timer and clears the due bill without recording a new transaction.'
+      : 'Mereset hitungan masa pakai & tagihan jatuh tempo tanpa mencatat transaksi baru.';
+  String get restockWithExpenseOptionTitle =>
+      isEn ? 'Restock + Record Expense' : 'Restock + Catat Pengeluaran';
+  String restockWithExpenseOptionSubtitle(String formattedAmount) => isEn
+      ? 'Records a $formattedAmount expense from a liquid account and deducts this pocket.'
+      : 'Mencatat pengeluaran $formattedAmount dari akun likuid & memotong saldo pocket ini.';
+  String pocketItemSavedSnackbar(String name) =>
+      isEn ? 'Item "$name" saved.' : 'Barang "$name" disimpan.';
+  String pocketItemDeletedSnackbar(String name) =>
+      isEn ? 'Item "$name" deleted.' : 'Barang "$name" dihapus.';
+  String pocketItemRestockedSnackbar(String name) => isEn
+      ? '"$name" restocked. Lifespan timer reset.'
+      : '"$name" ditandai sudah dibeli. Masa pakai direset.';
+
+  // Pocket Transaction History & PayLater Sync
+  String get pocketTransactionsSectionTitle =>
+      isEn ? 'Pocket History' : 'Riwayat Pocket';
+  String get payLaterTransactionsSectionTitle =>
+      isEn ? 'PayLater Purchase History' : 'Riwayat Belanja PayLater';
+  String get pocketTransactionsEmptyHint => isEn
+      ? 'No transactions recorded in this pocket yet.'
+      : 'Belum ada riwayat transaksi pada pocket ini.';
+  String get payLaterTransactionsEmptyHint => isEn
+      ? 'No PayLater purchases recorded yet. Purchases or reconciled items using PayLater will appear here.'
+      : 'Belum ada riwayat belanja PayLater. Belanja atau penyesuaian saldo PayLater akan tampil di sini.';
+  String get reconcileSyncPayLaterTitle => isEn
+      ? 'Sync PayLater Pocket & Main Safe-to-Spend'
+      : 'Sinkronkan ke Pocket PayLater & Main Pocket';
+  String get reconcileSyncPayLaterSubtitle => isEn
+      ? 'Automatically adjusts (or creates) the PayLater Reserve pocket so Safe-to-Spend reflects this debt change.'
+      : 'Otomatis menambah/mengurangi (atau membuat) Pocket Cadangan PayLater agar Uang Bebas Pakai ikut terpotong.';
+  String get reconcilePayLaterMerchantLabel =>
+      isEn ? 'Item / Merchant (Optional)' : 'Barang / Merchant (Opsional)';
+  String get reconcilePayLaterMerchantHint =>
+      isEn ? 'e.g., Seblak, Olive, Monthly Installment' : 'Contoh: Seblak, Olive, Cicilan Belanja';
+  String get initialDebtSyncPayLaterTitle => isEn
+      ? 'Lock initial debt in PayLater Pocket'
+      : 'Kunci utang awal di Pocket PayLater';
+  String get initialDebtSyncPayLaterSubtitle => isEn
+      ? 'Reserves funds in Cadangan PayLater immediately so Safe-to-Spend is accurate.'
+      : 'Langsung mengunci dana di Cadangan PayLater agar Uang Bebas Pakai langsung akurat.';
+
+  // QuickAdd: Inline Split Bill
+  String get splitBillChipLabel => 'Split Bill';
+  String get inlineSplitBillSectionTitle =>
+      isEn ? 'Split Bill Settings' : 'Pengaturan Split Bill';
+  String get inlineSplitBillTitleLabel =>
+      isEn ? 'Split Bill Pocket Name' : 'Nama Pocket Split Bill';
+  String get inlineSplitBillTitleHint =>
+      isEn ? 'e.g., Dinner with Friends' : 'Contoh: Makan Bareng / Patungan';
+  String get inlineSplitModeEqual => isEn ? 'Split Equally' : 'Bagi Rata';
+  String get inlineSplitModeCustom => isEn ? 'Custom Amount' : 'Nominal Custom';
+  String get inlineSplitOpenItemizedButton =>
+      isEn ? 'Receipt / Per-Item Mode' : 'Mode Struk / Per Pesanan';
+  String get inlineSplitNeedFriendsError => isEn
+      ? 'Add at least 1 friend to create a Split Bill.'
+      : 'Tambahkan minimal 1 teman untuk membuat Split Bill.';
+  String get inlineSplitCustomTotalMismatchError => isEn
+      ? 'Total participant shares must equal the transaction amount.'
+      : 'Total pembagian peserta harus sama dengan nominal transaksi.';
+  String get inlineSplitRequiresLiquidInfo => isEn
+      ? 'Split Bill uses a Liquid account (bank/e-wallet/cash) so friend receivables are tracked cleanly.'
+      : 'Split Bill menggunakan akun Likuid (bank/e-wallet/tunai) agar piutang teman tercatat rapi.';
+  String splitBillRecordSavedSnackbar(String name, String formattedReceivable) =>
+      isEn
+          ? 'Split Bill "$name" saved (Receivable $formattedReceivable).'
+          : 'Split Bill "$name" tersimpan (Piutang $formattedReceivable).';
+
+  // QuickAdd & Detail: Separate Merchant, Note, Location + GPS
+  String get merchantFieldLabel =>
+      isEn ? 'Merchant / Title (Optional)' : 'Merchant / Nama Transaksi (Opsional)';
+  String get merchantHintExpense =>
+      isEn ? 'e.g., Pertamina Gas Station, Olive, Seblak' : 'Contoh: SPBU Pertamina, Olive, Seblak';
+  String get merchantHintIncome =>
+      isEn ? 'e.g., Monthly Salary, Freelance Client' : 'Contoh: Gaji Bulanan, Freelance';
+  String get merchantHintTransfer =>
+      isEn ? 'e.g., Pay Shopee PayLater, Top Up GoPay' : 'Contoh: Bayar Shopee PayLater, Top Up GoPay';
+  String get descriptionFieldLabel =>
+      isEn ? 'Note / Description (Optional)' : 'Catatan / Deskripsi (Opsional)';
+  String get descriptionFieldHint =>
+      isEn ? 'e.g., Full tank 4L, odo 12,450 km' : 'Contoh: Pertalite 4L full tank, KM 12.450';
+  String get locationFieldLabel =>
+      isEn ? 'Location (Optional)' : 'Lokasi (Opsional)';
+  String get locationFieldHint =>
+      isEn ? 'e.g., Purworejo, Wonosobo' : 'Contoh: Purworejo, Wonosobo';
+  String get detectGpsLocationTooltip =>
+      isEn ? 'Auto-fill from GPS' : 'Isi otomatis dari GPS';
+  String get locationGpsDesktopSnackbar => isEn
+      ? 'GPS auto-fill is only available on Android. Type a location or tap a recent chip.'
+      : 'Auto-fill GPS hanya tersedia di Android. Ketik lokasi manual atau pilih lokasi terakhir.';
+  String get locationGpsPermissionDeniedSnackbar => isEn
+      ? 'Location permission denied. You can still type the location manually.'
+      : 'Izin lokasi ditolak. Kamu tetap bisa mengetik lokasi secara manual.';
+  String get locationGpsUnavailableSnackbar => isEn
+      ? 'Could not detect GPS location right now. Make sure GPS is enabled.'
+      : 'Lokasi GPS belum dapat dideteksi saat ini. Pastikan GPS aktif.';
+  String get transactionDetailMerchantLabel =>
+      isEn ? 'Merchant' : 'Merchant';
+  String get transactionDetailDescriptionLabel =>
+      isEn ? 'Note / Description' : 'Catatan / Deskripsi';
+  String get transactionDetailLocationLabel =>
+      isEn ? 'Location' : 'Lokasi';
+  String get inlineSplitAddFriendHint =>
+      isEn ? 'Add friend name...' : 'Tambah nama teman...';
+  String get inlineSplitTotalReceivableLabel =>
+      isEn ? 'Friends Receivable' : 'Piutang Teman';
 }
 
 class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {

@@ -6,9 +6,15 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +29,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -32,11 +40,15 @@ class MainActivity : FlutterActivity() {
         private const val APP_ICON_CHANNEL = "com.cerah.app/app_icon"
         private const val SCREEN_BRIGHTNESS_CHANNEL = "com.cerah.app/screen_brightness"
         private const val EXTERNAL_URL_CHANNEL = "com.cerah.app/external_url"
+        private const val LOCATION_CHANNEL = "com.cerah.app/location"
         private const val SHARED_FILE_PREFIX = "shared_receipt_"
         private const val ORPHAN_FILE_MAX_AGE_MS = 5 * 60 * 1000L // 5 menit
         private const val MAX_SHARED_IMAGE_BYTES = 20L * 1024L * 1024L // 20 MB
         private const val COPY_BUFFER_SIZE = 8192
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 4101
+        private const val REQUEST_CODE_LOCATION = 4102
+        private const val LAST_LOCATION_FRESHNESS_MS = 15 * 60 * 1000L // 15 menit
+        private const val LOCATION_FIX_TIMEOUT_MS = 8000L
     }
 
     private var shareChannel: MethodChannel? = null
@@ -45,12 +57,15 @@ class MainActivity : FlutterActivity() {
     private var appIconChannel: MethodChannel? = null
     private var screenBrightnessChannel: MethodChannel? = null
     private var externalUrlChannel: MethodChannel? = null
+    private var locationChannel: MethodChannel? = null
 
     private var pendingSharedPayload: Map<String, String>? = null
     private var pendingDetectedTransaction: Map<String, Any?>? = null
     private var pendingPostNotificationResult: MethodChannel.Result? = null
+    private var pendingLocationResult: MethodChannel.Result? = null
     private var pendingIconIsDark: Boolean? = null
     private var isActivityDestroyed: Boolean = false
+    private val locationExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -240,6 +255,21 @@ class MainActivity : FlutterActivity() {
             }
         }
         externalUrlChannel = urlChannel
+
+        val locChannel = MethodChannel(messenger, LOCATION_CHANNEL)
+        locChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasLocationPermission" -> {
+                    result.success(hasLocationPermission())
+                }
+                "getCurrentLocationName" -> {
+                    val requestPermission = call.argument<Boolean>("requestPermission") ?: true
+                    handleGetCurrentLocationName(requestPermission, result)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        locationChannel = locChannel
     }
 
     override fun onStop() {
@@ -265,6 +295,17 @@ class MainActivity : FlutterActivity() {
             val pendingResult = pendingPostNotificationResult
             pendingPostNotificationResult = null
             pendingResult?.success(granted)
+        } else if (requestCode == REQUEST_CODE_LOCATION) {
+            val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            val pendingResult = pendingLocationResult
+            pendingLocationResult = null
+            if (pendingResult != null) {
+                if (granted) {
+                    fetchLocationNameWithPermission(pendingResult)
+                } else {
+                    pendingResult.success(mapOf("status" to "permission_denied"))
+                }
+            }
         }
     }
 
@@ -282,8 +323,294 @@ class MainActivity : FlutterActivity() {
         screenBrightnessChannel = null
         externalUrlChannel?.setMethodCallHandler(null)
         externalUrlChannel = null
+        locationChannel?.setMethodCallHandler(null)
+        locationChannel = null
         pendingPostNotificationResult = null
+        pendingLocationResult = null
+        locationExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val fineGranted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val coarseGranted = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        return fineGranted || coarseGranted
+    }
+
+    private fun handleGetCurrentLocationName(
+        requestPermission: Boolean,
+        result: MethodChannel.Result,
+    ) {
+        if (hasLocationPermission()) {
+            fetchLocationNameWithPermission(result)
+            return
+        }
+        if (!requestPermission || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            result.success(mapOf("status" to "permission_denied"))
+            return
+        }
+        pendingLocationResult?.success(mapOf("status" to "permission_denied"))
+        pendingLocationResult = result
+        requestPermissions(
+            arrayOf(
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ),
+            REQUEST_CODE_LOCATION,
+        )
+    }
+
+    private fun fetchLocationNameWithPermission(result: MethodChannel.Result) {
+        val responded = AtomicBoolean(false)
+        fun complete(payload: Map<String, Any?>) {
+            if (!responded.compareAndSet(false, true)) return
+            runOnUiThread {
+                if (!isActivityDestroyed) {
+                    try {
+                        result.success(payload)
+                    } catch (_: Exception) {
+                        // Abaikan tanpa logging
+                    }
+                }
+            }
+        }
+
+        try {
+            val locationManager =
+                getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            if (locationManager == null) {
+                complete(mapOf("status" to "unavailable"))
+                return
+            }
+
+            val providers = listOf(
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.GPS_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER,
+            )
+
+            var bestLastKnown: Location? = null
+            val now = System.currentTimeMillis()
+            for (provider in providers) {
+                try {
+                    if (!locationManager.isProviderEnabled(provider)) continue
+                    val loc = locationManager.getLastKnownLocation(provider) ?: continue
+                    if (bestLastKnown == null || loc.time > bestLastKnown.time) {
+                        bestLastKnown = loc
+                    }
+                } catch (_: SecurityException) {
+                    // Abaikan tanpa logging
+                } catch (_: Exception) {
+                    // Abaikan tanpa logging
+                }
+            }
+
+            if (bestLastKnown != null &&
+                (now - bestLastKnown.time) <= LAST_LOCATION_FRESHNESS_MS
+            ) {
+                reverseGeocodeAndComplete(bestLastKnown, ::complete)
+                return
+            }
+
+            val activeProvider = when {
+                isProviderSafeEnabled(locationManager, LocationManager.NETWORK_PROVIDER) ->
+                    LocationManager.NETWORK_PROVIDER
+                isProviderSafeEnabled(locationManager, LocationManager.GPS_PROVIDER) ->
+                    LocationManager.GPS_PROVIDER
+                else -> null
+            }
+
+            if (activeProvider == null) {
+                if (bestLastKnown != null) {
+                    reverseGeocodeAndComplete(bestLastKnown, ::complete)
+                } else {
+                    complete(mapOf("status" to "unavailable"))
+                }
+                return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val cancellationSignal = CancellationSignal()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (!responded.get()) {
+                        cancellationSignal.cancel()
+                        if (bestLastKnown != null) {
+                            reverseGeocodeAndComplete(bestLastKnown, ::complete)
+                        } else {
+                            complete(mapOf("status" to "unavailable"))
+                        }
+                    }
+                }, LOCATION_FIX_TIMEOUT_MS)
+
+                locationManager.getCurrentLocation(
+                    activeProvider,
+                    cancellationSignal,
+                    mainExecutor,
+                ) { loc ->
+                    val chosen = loc ?: bestLastKnown
+                    if (chosen != null) {
+                        reverseGeocodeAndComplete(chosen, ::complete)
+                    } else {
+                        complete(mapOf("status" to "unavailable"))
+                    }
+                }
+            } else {
+                val listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        try {
+                            locationManager.removeUpdates(this)
+                        } catch (_: Exception) {
+                            // Abaikan tanpa logging
+                        }
+                        reverseGeocodeAndComplete(location, ::complete)
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                    override fun onProviderEnabled(provider: String) {}
+                    override fun onProviderDisabled(provider: String) {}
+                }
+
+                @Suppress("DEPRECATION")
+                locationManager.requestSingleUpdate(
+                    activeProvider,
+                    listener,
+                    Looper.getMainLooper(),
+                )
+
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (!responded.get()) {
+                        try {
+                            locationManager.removeUpdates(listener)
+                        } catch (_: Exception) {
+                            // Abaikan tanpa logging
+                        }
+                        if (bestLastKnown != null) {
+                            reverseGeocodeAndComplete(bestLastKnown, ::complete)
+                        } else {
+                            complete(mapOf("status" to "unavailable"))
+                        }
+                    }
+                }, LOCATION_FIX_TIMEOUT_MS)
+            }
+        } catch (_: SecurityException) {
+            complete(mapOf("status" to "permission_denied"))
+        } catch (_: Exception) {
+            complete(mapOf("status" to "unavailable"))
+        }
+    }
+
+    private fun isProviderSafeEnabled(
+        manager: LocationManager,
+        provider: String,
+    ): Boolean {
+        return try {
+            manager.isProviderEnabled(provider)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun formatReadableLocation(address: Address): String? {
+        val rawCandidates = listOfNotNull(
+            address.subAdminArea?.trim(),
+            address.locality?.trim(),
+            address.subLocality?.trim(),
+            address.adminArea?.trim(),
+        ).filter { it.isNotEmpty() }
+
+        if (rawCandidates.isEmpty()) return null
+        val cleaned = rawCandidates.first()
+            .replace(Regex("^(Kabupaten|Kab\\.|Kota)\\s+", RegexOption.IGNORE_CASE), "")
+            .trim()
+        return cleaned.ifEmpty { rawCandidates.first() }
+    }
+
+    private fun formatFallbackCoords(location: Location): String {
+        return String.format(
+            Locale.US,
+            "%.4f, %.4f",
+            location.latitude,
+            location.longitude,
+        )
+    }
+
+    private fun reverseGeocodeAndComplete(
+        location: Location,
+        complete: (Map<String, Any?>) -> Unit,
+    ) {
+        if (!Geocoder.isPresent()) {
+            complete(
+                mapOf(
+                    "status" to "success",
+                    "locationName" to formatFallbackCoords(location),
+                ),
+            )
+            return
+        }
+
+        val geocoder = Geocoder(applicationContext, Locale("id", "ID"))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                geocoder.getFromLocation(
+                    location.latitude,
+                    location.longitude,
+                    1,
+                    object : Geocoder.GeocodeListener {
+                        override fun onGeocode(addresses: MutableList<Address>) {
+                            val label = addresses.firstOrNull()?.let(::formatReadableLocation)
+                                ?: formatFallbackCoords(location)
+                            complete(
+                                mapOf(
+                                    "status" to "success",
+                                    "locationName" to label,
+                                ),
+                            )
+                        }
+
+                        override fun onError(errorMessage: String?) {
+                            complete(
+                                mapOf(
+                                    "status" to "success",
+                                    "locationName" to formatFallbackCoords(location),
+                                ),
+                            )
+                        }
+                    },
+                )
+            } catch (_: Exception) {
+                complete(
+                    mapOf(
+                        "status" to "success",
+                        "locationName" to formatFallbackCoords(location),
+                    ),
+                )
+            }
+        } else {
+            locationExecutor.execute {
+                val label = try {
+                    @Suppress("DEPRECATION")
+                    val list = geocoder.getFromLocation(
+                        location.latitude,
+                        location.longitude,
+                        1,
+                    )
+                    list?.firstOrNull()?.let(::formatReadableLocation)
+                        ?: formatFallbackCoords(location)
+                } catch (_: Exception) {
+                    formatFallbackCoords(location)
+                }
+                complete(
+                    mapOf(
+                        "status" to "success",
+                        "locationName" to label,
+                    ),
+                )
+            }
+        }
     }
 
     private fun isAllowedExternalReleaseUrl(rawUrl: String): Boolean {
