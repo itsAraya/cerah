@@ -3,6 +3,7 @@ import 'package:cerah/core/engine/recalculation_engine.dart';
 import 'package:cerah/core/localization/app_strings.dart';
 import 'package:cerah/core/models/pocket_item_model.dart';
 import 'package:cerah/core/models/pocket_model.dart';
+import 'package:cerah/core/models/receivable_participant_model.dart';
 import 'package:cerah/core/models/transaction_model.dart';
 import 'package:cerah/core/preferences/app_preferences_provider.dart';
 import 'package:cerah/core/providers/finance_providers.dart';
@@ -1280,6 +1281,183 @@ void main() {
         expect(
           participants.firstWhere((p) => p.isMe).shareAmount,
           equals(21000),
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      'QuickAdd INCOME Split Bill: Grid 2 kolom seragam & otomatis nonaktif (onTap == null) saat nominal record < tagihan anggota',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final repo = FinanceRepository(
+          db: db,
+          engine: const RecalculationEngine(),
+        );
+        await repo.initialize(currentTimestamp: fixedNow);
+        await repo.reconcileAccountBalance(
+          accountId: 'account_bank_jago',
+          actualBalance: 500000,
+          recordAdjustmentTransaction: false,
+        );
+
+        final savedPocketId = await repo.saveSplitBillReceivable(
+          title: 'Patungan Makan',
+          icon: 'handshake',
+          participants: [
+            ReceivableParticipantModel(
+              id: 'p_hakiki',
+              pocketId: '',
+              name: 'Hakiki',
+              shareAmount: 25000,
+              createdAt: fixedNow,
+            ),
+            ReceivableParticipantModel(
+              id: 'p_rofisa',
+              pocketId: '',
+              name: 'Rofisa',
+              shareAmount: 25000,
+              createdAt: fixedNow + 1,
+            ),
+            ReceivableParticipantModel(
+              id: 'p_caco',
+              pocketId: '',
+              name: 'Caco',
+              shareAmount: 25000,
+              createdAt: fixedNow + 2,
+            ),
+            ReceivableParticipantModel(
+              id: 'p_eca',
+              pocketId: '',
+              name: 'Eca',
+              shareAmount: 25000,
+              createdAt: fixedNow + 3,
+            ),
+            ReceivableParticipantModel(
+              id: 'p_vivi',
+              pocketId: '',
+              name: 'Vivi',
+              shareAmount: 25000,
+              createdAt: fixedNow + 4,
+            ),
+          ],
+          recordExpenseNow: false,
+          paymentAccountId: 'account_bank_jago',
+          expenseCategoryId: 'cat_makan',
+          totalBillAmount: 125000,
+          timestamp: fixedNow,
+        );
+
+        // 1. Nominal record Rp 15.000 (< Rp 25.000) -> seluruh anggota otomatis nonaktif (onTap == null)
+        await tester.pumpWidget(
+          await buildApp(
+            db: db,
+            repo: repo,
+            home: Scaffold(
+              body: QuickAddTransactionSheet(
+                initialAmount: 15000,
+                initialType: 'INCOME',
+                initialPocketId: savedPocketId,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('quick_add_receivable_participants_section')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('quick_add_participants_insufficient_notice')),
+          findsOneWidget,
+        );
+
+        // Verifikasi grid 2 kolom rapi: (Hakiki | Rofisa), (Caco | Eca), (Vivi | kosong)
+        final hakikiRect = tester.getRect(
+          find.byKey(const Key('chip_quick_add_participant_p_hakiki')),
+        );
+        final rofisaRect = tester.getRect(
+          find.byKey(const Key('chip_quick_add_participant_p_rofisa')),
+        );
+        final cacoRect = tester.getRect(
+          find.byKey(const Key('chip_quick_add_participant_p_caco')),
+        );
+        final ecaRect = tester.getRect(
+          find.byKey(const Key('chip_quick_add_participant_p_eca')),
+        );
+        final viviRect = tester.getRect(
+          find.byKey(const Key('chip_quick_add_participant_p_vivi')),
+        );
+        expect((hakikiRect.top - rofisaRect.top).abs(), lessThan(1));
+        expect((hakikiRect.width - rofisaRect.width).abs(), lessThan(1));
+        expect((cacoRect.top - ecaRect.top).abs(), lessThan(1));
+        expect((cacoRect.left - hakikiRect.left).abs(), lessThan(1));
+        expect((ecaRect.left - rofisaRect.left).abs(), lessThan(1));
+        expect((viviRect.left - hakikiRect.left).abs(), lessThan(1));
+        expect(viviRect.top, greaterThan(cacoRect.bottom));
+
+        // Semua tile benar-benar nonaktif (onTap == null) saat nominal 15.000 < 25.000
+        for (final id in ['p_hakiki', 'p_rofisa', 'p_caco', 'p_eca', 'p_vivi']) {
+          final tile = tester.widget<InkWell>(
+            find.byKey(Key('chip_quick_add_participant_$id')),
+          );
+          expect(tile.onTap, isNull);
+        }
+
+        // 2. Ubah nominal ke Rp 30.000 -> semua aktif; setelah pilih Hakiki (25k), sisa 5k < 25k sehingga teman lain otomatis nonaktif!
+        await tester.enterText(
+          find.byKey(const Key('quick_add_amount_field')),
+          '30000',
+        );
+        await tester.pumpAndSettle();
+
+        final hakikiTile = tester.widget<InkWell>(
+          find.byKey(const Key('chip_quick_add_participant_p_hakiki')),
+        );
+        expect(hakikiTile.onTap, isNotNull);
+
+        final hakikiFinder =
+            find.byKey(const Key('chip_quick_add_participant_p_hakiki'));
+        await tester.ensureVisible(hakikiFinder);
+        await tester.tap(hakikiFinder);
+        await tester.pumpAndSettle();
+
+        // Rofisa dkk otomatis nonaktif karena sisa nominal tinggal Rp 5.000 < Rp 25.000
+        final rofisaAfterPick = tester.widget<InkWell>(
+          find.byKey(const Key('chip_quick_add_participant_p_rofisa')),
+        );
+        expect(rofisaAfterPick.onTap, isNull);
+
+        // 3. Jika nominal diturunkan ke Rp 10.000 setelah Hakiki terlanjur dipilih -> submit ditolak & Hakiki tetap belum lunas
+        await tester.enterText(
+          find.byKey(const Key('quick_add_amount_field')),
+          '10000',
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_submit_transaction')),
+        );
+        await tester.tap(find.byKey(const Key('btn_submit_transaction')));
+        await tester.pumpAndSettle();
+
+        final afterBlocked =
+            await repo.getReceivableParticipants(savedPocketId);
+        expect(
+          afterBlocked.firstWhere((p) => p.id == 'p_hakiki').isSettled,
+          isFalse,
         );
         expect(tester.takeException(), isNull);
 

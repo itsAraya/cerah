@@ -1164,6 +1164,38 @@ class _QuickAddTransactionSheetState
         }
       }
 
+      if (_selectedType == 'INCOME' &&
+          effectivePocketId != null &&
+          _selectedSettleParticipantIds.isNotEmpty) {
+        final participants = await ref
+            .read(financeRepositoryProvider)
+            .getReceivableParticipants(effectivePocketId);
+        if (!mounted) return;
+        final selectedUnpaid = participants
+            .where(
+              (p) =>
+                  !p.isMe &&
+                  !p.isSettled &&
+                  _selectedSettleParticipantIds.contains(p.id),
+            )
+            .toList();
+        final requiredParticipantsTotal = selectedUnpaid.fold<int>(
+          0,
+          (sum, p) => sum + p.remainingAmount,
+        );
+        if (requiredParticipantsTotal > 0 &&
+            amount < requiredParticipantsTotal) {
+          setState(() {
+            _errorMessage =
+                strings.recordAmountLessThanSelectedParticipantsError(
+              CurrencyFormatter.formatRupiah(amount),
+              CurrencyFormatter.formatRupiah(requiredParticipantsTotal),
+            );
+          });
+          return;
+        }
+      }
+
       if (_selectedType == 'EXPENSE' &&
           effectivePocketId != null &&
           _selectedRestockItemIds.isNotEmpty) {
@@ -2264,6 +2296,183 @@ class _QuickAddTransactionSheetState
                     if (unpaidFriends.isEmpty) {
                       return const SizedBox.shrink();
                     }
+                    final enteredAmount =
+                        CurrencyFormatter.parseRupiah(_amountController.text);
+                    final selectedTotal = unpaidFriends
+                        .where(
+                          (p) => _selectedSettleParticipantIds.contains(p.id),
+                        )
+                        .fold<int>(0, (sum, p) => sum + p.remainingAmount);
+                    final remainingAvailable =
+                        max(0, enteredAmount - selectedTotal);
+                    final isSelectedExceeding =
+                        enteredAmount > 0 && selectedTotal > enteredAmount;
+                    final hasAnyInsufficient = enteredAmount > 0 &&
+                        unpaidFriends.any((p) {
+                          if (_selectedSettleParticipantIds.contains(p.id)) {
+                            return false;
+                          }
+                          return p.remainingAmount > 0 &&
+                              enteredAmount <
+                                  selectedTotal + p.remainingAmount;
+                        });
+
+                    Widget buildParticipantTile(ReceivableParticipantModel p) {
+                      final isSelected =
+                          _selectedSettleParticipantIds.contains(p.id);
+                      final projectedTotal = isSelected
+                          ? selectedTotal
+                          : selectedTotal + p.remainingAmount;
+                      final isInsufficient = !isSelected &&
+                          enteredAmount > 0 &&
+                          p.remainingAmount > 0 &&
+                          enteredAmount < projectedTotal;
+
+                      final bgColor = isSelected
+                          ? palette.positiveIndicator
+                          : (isInsufficient
+                              ? palette.surfaceCard
+                              : palette.positiveBackground);
+                      final fgColor = isSelected
+                          ? Colors.white
+                          : (isInsufficient
+                              ? palette.textMuted
+                              : palette.positiveIndicator);
+                      final subFgColor = isSelected
+                          ? Colors.white.withValues(alpha: 0.92)
+                          : (isInsufficient
+                              ? palette.textMuted
+                              : palette.textPrimary);
+
+                      return Material(
+                        color: bgColor,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: isInsufficient
+                              ? BorderSide(
+                                  color: palette.surfaceBorder
+                                      .withValues(alpha: 0.8),
+                                )
+                              : BorderSide.none,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: Key('chip_quick_add_participant_${p.id}'),
+                          onTap: isInsufficient
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _errorMessage = null;
+                                    if (!isSelected) {
+                                      _selectedSettleParticipantIds.add(p.id);
+                                      if (_amountController.text
+                                          .trim()
+                                          .isEmpty) {
+                                        _amountController.text =
+                                            CurrencyFormatter.formatPlainNumber(
+                                          p.remainingAmount,
+                                        );
+                                      }
+                                      if (_noteController.text.trim().isEmpty) {
+                                        _noteController.text =
+                                            'Pelunasan ${p.name}';
+                                      }
+                                    } else {
+                                      _selectedSettleParticipantIds
+                                          .remove(p.id);
+                                    }
+                                  });
+                                },
+                          child: Opacity(
+                            opacity: isInsufficient ? 0.55 : 1.0,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 9,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        isSelected
+                                            ? Icons.check_circle_rounded
+                                            : (isInsufficient
+                                                ? Icons.block_rounded
+                                                : Icons.person_outline_rounded),
+                                        size: 15,
+                                        color: fgColor,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          p.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: fgColor,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 21),
+                                    child: Text(
+                                      CurrencyFormatter.formatRupiah(
+                                        p.remainingAmount,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: subFgColor,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+
+                    final rows = <Widget>[];
+                    for (var i = 0; i < unpaidFriends.length; i += 2) {
+                      final left = unpaidFriends[i];
+                      final right = i + 1 < unpaidFriends.length
+                          ? unpaidFriends[i + 1]
+                          : null;
+                      rows.add(
+                        Padding(
+                          padding: EdgeInsets.only(
+                            bottom: i + 2 < unpaidFriends.length ? 8 : 0,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(child: buildParticipantTile(left)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: right != null
+                                    ? buildParticipantTile(right)
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+
                     return Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: Container(
@@ -2285,77 +2494,42 @@ class _QuickAddTransactionSheetState
                               palette: palette,
                             ),
                             const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: unpaidFriends.map((p) {
-                                final isSelected = _selectedSettleParticipantIds
-                                    .contains(p.id);
-                                return FilterChip(
-                                  key: Key(
-                                    'chip_quick_add_participant_${p.id}',
+                            ...rows,
+                            if (isSelectedExceeding) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                strings
+                                    .recordAmountLessThanSelectedParticipantsError(
+                                  CurrencyFormatter.formatRupiah(enteredAmount),
+                                  CurrencyFormatter.formatRupiah(selectedTotal),
+                                ),
+                                key: const Key(
+                                  'quick_add_participants_insufficient_notice',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.deficitAlert,
+                                ),
+                              ),
+                            ] else if (hasAnyInsufficient) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                strings.quickAddParticipantsInsufficientHint(
+                                  CurrencyFormatter.formatRupiah(
+                                    remainingAvailable,
                                   ),
-                                  visualDensity: VisualDensity.compact,
-                                  materialTapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  side: BorderSide.none,
-                                  showCheckmark: false,
-                                  avatar: Icon(
-                                    isSelected
-                                        ? Icons.check_circle_rounded
-                                        : Icons.person_outline_rounded,
-                                    size: 15,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : palette.positiveIndicator,
-                                  ),
-                                  label: Text(
-                                    '${p.name} • ${CurrencyFormatter.formatRupiah(p.remainingAmount)}',
-                                    style: const TextStyle(
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                  selected: isSelected,
-                                  selectedColor: palette.positiveIndicator,
-                                  backgroundColor: palette.positiveBackground,
-                                  labelStyle: TextStyle(
-                                    color: isSelected
-                                        ? Colors.white
-                                        : palette.positiveIndicator,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  onSelected: (selected) {
-                                    setState(() {
-                                      _errorMessage = null;
-                                      if (selected) {
-                                        _selectedSettleParticipantIds.add(p.id);
-                                        if (_amountController.text
-                                            .trim()
-                                            .isEmpty) {
-                                          _amountController.text =
-                                              CurrencyFormatter
-                                                  .formatPlainNumber(
-                                            p.remainingAmount,
-                                          );
-                                        }
-                                        if (_noteController.text
-                                            .trim()
-                                            .isEmpty) {
-                                          _noteController.text =
-                                              'Pelunasan ${p.name}';
-                                        }
-                                      } else {
-                                        _selectedSettleParticipantIds
-                                            .remove(p.id);
-                                      }
-                                    });
-                                  },
-                                );
-                              }).toList(),
-                            ),
+                                ),
+                                key: const Key(
+                                  'quick_add_participants_insufficient_notice',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 6),
                             Text(
                               strings.quickAddReceivableParticipantsHint,

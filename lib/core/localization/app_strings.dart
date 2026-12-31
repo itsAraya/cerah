@@ -1950,6 +1950,16 @@ class AppStrings {
   String get quickAddReceivableParticipantsHint => isEn
       ? 'Select friend(s) who paid you so their Split Bill status updates automatically.'
       : 'Pilih teman yang membayar agar status lunas pada Split Bill langsung terbarui.';
+  String quickAddParticipantsInsufficientHint(String formattedRemaining) => isEn
+      ? 'Members whose bill exceeds available record amount ($formattedRemaining) are automatically disabled.'
+      : 'Anggota dengan tagihan melebihi sisa nominal record ($formattedRemaining) otomatis dinonaktifkan.';
+  String recordAmountLessThanSelectedParticipantsError(
+    String formattedAmount,
+    String formattedRequired,
+  ) =>
+      isEn
+          ? 'Amount ($formattedAmount) is less than selected members total ($formattedRequired).'
+          : 'Nominal record ($formattedAmount) kurang dari total tagihan anggota terpilih ($formattedRequired).';
   String get inlineSplitNoFriendsHint => isEn
       ? 'No friends added yet. Type a friend name below to add.'
       : 'Belum ada teman ditambahkan. Ketik nama teman di bawah lalu tekan +.';
