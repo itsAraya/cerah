@@ -228,7 +228,7 @@ class _QuickAddTransactionSheetState
   }
 
   void _onLiveInputChanged() {
-    if (mounted && _isSplitBillMode) {
+    if (mounted) {
       setState(() {});
     }
   }
@@ -1007,6 +1007,72 @@ class _QuickAddTransactionSheetState
         (_selectedType == 'TRANSFER' && !_isEditingLegacyNullTransfer)
             ? destAccount?.id
             : null;
+
+    // Validasi nominal minimum terhadap tagihan PayLater & rincian barang terpilih
+    if (!_isEditing) {
+      if (_selectedType == 'TRANSFER' &&
+          destAccount != null &&
+          destAccount.type == 'LIABILITY' &&
+          destAccount.balance > 0 &&
+          amount < destAccount.balance) {
+        setState(
+          () => _errorMessage = strings.recordAmountLessThanPayLaterError(
+            destAccount!.name,
+            CurrencyFormatter.formatRupiah(amount),
+            CurrencyFormatter.formatRupiah(destAccount.balance),
+          ),
+        );
+        return;
+      }
+
+      if (effectivePocketId != null) {
+        final selectedPocket =
+            pockets.where((p) => p.id == effectivePocketId).firstOrNull;
+        if (selectedPocket != null &&
+            selectedPocket.behaviorType ==
+                PocketModel.behaviorInstallmentReserve &&
+            selectedPocket.allocatedAmount > 0 &&
+            amount < selectedPocket.allocatedAmount) {
+          setState(
+            () => _errorMessage = strings.recordAmountLessThanPayLaterError(
+              selectedPocket.name,
+              CurrencyFormatter.formatRupiah(amount),
+              CurrencyFormatter.formatRupiah(selectedPocket.allocatedAmount),
+            ),
+          );
+          return;
+        }
+      }
+
+      if (_selectedType == 'EXPENSE' &&
+          effectivePocketId != null &&
+          _selectedRestockItemIds.isNotEmpty) {
+        final pocketItems = await ref
+            .read(financeRepositoryProvider)
+            .getPocketItems(effectivePocketId);
+        if (!mounted) return;
+        final selectedItems = pocketItems
+            .where((item) => _selectedRestockItemIds.contains(item.id))
+            .toList();
+        final requiredItemsTotal =
+            selectedItems.fold<int>(0, (sum, item) => sum + item.amount);
+        if (requiredItemsTotal > 0 && amount < requiredItemsTotal) {
+          setState(() {
+            _errorMessage = selectedItems.length == 1
+                ? strings.recordAmountLessThanItemError(
+                    selectedItems.first.name,
+                    CurrencyFormatter.formatRupiah(amount),
+                    CurrencyFormatter.formatRupiah(selectedItems.first.amount),
+                  )
+                : strings.recordAmountLessThanSelectedItemsError(
+                    CurrencyFormatter.formatRupiah(amount),
+                    CurrencyFormatter.formatRupiah(requiredItemsTotal),
+                  );
+          });
+          return;
+        }
+      }
+    }
 
     final tx = TransactionModel(
       id: _isEditing ? widget.editingTransaction!.id : 'tx_${_uuid.v4()}',
@@ -1905,6 +1971,13 @@ class _QuickAddTransactionSheetState
                   children: destinationAccounts.map((acc) {
                     final isSelected = _selectedDestinationAccountId == acc.id;
                     final isLiability = acc.type == 'LIABILITY';
+                    final enteredAmount =
+                        CurrencyFormatter.parseRupiah(_amountController.text);
+                    final isPayLaterInsufficient = !_isEditing &&
+                        isLiability &&
+                        acc.balance > 0 &&
+                        enteredAmount > 0 &&
+                        enteredAmount < acc.balance;
                     final onPrimary =
                         palette.isDark ? const Color(0xFF081E2E) : Colors.white;
                     final label = isLiability && acc.balance > 0
@@ -1928,21 +2001,37 @@ class _QuickAddTransactionSheetState
                       selectedColor: isLiability
                           ? palette.warningIndicator
                           : palette.primaryAction,
-                      backgroundColor: isLiability
-                          ? palette.warningBackground
-                          : palette.softContainer,
+                      backgroundColor: isPayLaterInsufficient
+                          ? palette.backgroundCanvas
+                          : (isLiability
+                              ? palette.warningBackground
+                              : palette.softContainer),
                       labelStyle: TextStyle(
                         color: isSelected
                             ? (isLiability ? Colors.white : onPrimary)
-                            : (isLiability
-                                ? palette.warningText
-                                : palette.softContainerText),
+                            : (isPayLaterInsufficient
+                                ? palette.textMuted
+                                : (isLiability
+                                    ? palette.warningText
+                                    : palette.softContainerText)),
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                       showCheckmark: false,
                       onSelected: (_) {
+                        if (isPayLaterInsufficient) {
+                          setState(() {
+                            _errorMessage =
+                                strings.recordAmountLessThanPayLaterError(
+                              acc.name,
+                              CurrencyFormatter.formatRupiah(enteredAmount),
+                              CurrencyFormatter.formatRupiah(acc.balance),
+                            );
+                          });
+                          return;
+                        }
                         setState(() {
+                          _errorMessage = null;
                           _selectedDestinationAccountId = acc.id;
                           if (acc.type == 'LIABILITY') {
                             _selectedPocketId =
@@ -2071,6 +2160,14 @@ class _QuickAddTransactionSheetState
                   ),
                   ...activePockets.map((pocket) {
                     final isSelected = _selectedPocketId == pocket.id;
+                    final enteredAmount =
+                        CurrencyFormatter.parseRupiah(_amountController.text);
+                    final isPayLaterPocketInsufficient = !_isEditing &&
+                        pocket.behaviorType ==
+                            PocketModel.behaviorInstallmentReserve &&
+                        pocket.allocatedAmount > 0 &&
+                        enteredAmount > 0 &&
+                        enteredAmount < pocket.allocatedAmount;
                     return ChoiceChip(
                       key: Key('chip_pocket_${pocket.id}'),
                       visualDensity: VisualDensity.compact,
@@ -2084,23 +2181,43 @@ class _QuickAddTransactionSheetState
                       ),
                       selected: isSelected,
                       selectedColor: palette.primaryAction,
-                      backgroundColor: palette.softContainer,
+                      backgroundColor: isPayLaterPocketInsufficient
+                          ? palette.backgroundCanvas
+                          : palette.softContainer,
                       labelStyle: TextStyle(
                         color: isSelected
                             ? (palette.isDark
                                 ? const Color(0xFF081E2E)
                                 : Colors.white)
-                            : palette.softContainerText,
+                            : (isPayLaterPocketInsufficient
+                                ? palette.textMuted
+                                : palette.softContainerText),
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                       showCheckmark: false,
-                      onSelected: (_) => setState(() {
-                        if (_selectedPocketId != pocket.id) {
-                          _selectedPocketId = pocket.id;
-                          _selectedRestockItemIds.clear();
+                      onSelected: (_) {
+                        if (isPayLaterPocketInsufficient) {
+                          setState(() {
+                            _errorMessage =
+                                strings.recordAmountLessThanPayLaterError(
+                              pocket.name,
+                              CurrencyFormatter.formatRupiah(enteredAmount),
+                              CurrencyFormatter.formatRupiah(
+                                pocket.allocatedAmount,
+                              ),
+                            );
+                          });
+                          return;
                         }
-                      }),
+                        setState(() {
+                          _errorMessage = null;
+                          if (_selectedPocketId != pocket.id) {
+                            _selectedPocketId = pocket.id;
+                            _selectedRestockItemIds.clear();
+                          }
+                        });
+                      },
                     );
                   }),
                 ],
@@ -2122,6 +2239,12 @@ class _QuickAddTransactionSheetState
                       return const SizedBox.shrink();
                     }
                     final nowMs = ref.watch(currentTimeProvider);
+                    final enteredAmount =
+                        CurrencyFormatter.parseRupiah(_amountController.text);
+                    final selectedTotal = pocketItems
+                        .where((i) => _selectedRestockItemIds.contains(i.id))
+                        .fold<int>(0, (sum, i) => sum + i.amount);
+
                     return Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: Container(
@@ -2148,6 +2271,13 @@ class _QuickAddTransactionSheetState
                                 final isSelected =
                                     _selectedRestockItemIds.contains(item.id);
                                 final isDue = item.isDueAt(nowMs);
+                                final projectedTotal = isSelected
+                                    ? selectedTotal
+                                    : selectedTotal + item.amount;
+                                final isInsufficient = !isSelected &&
+                                    enteredAmount > 0 &&
+                                    item.amount > 0 &&
+                                    enteredAmount < projectedTotal;
                                 final priceText = item.amount > 0
                                     ? ' • ${CurrencyFormatter.formatRupiah(item.amount)}'
                                     : '';
@@ -2166,16 +2296,20 @@ class _QuickAddTransactionSheetState
                                   avatar: Icon(
                                     isSelected
                                         ? Icons.check_circle_rounded
-                                        : (isDue
-                                            ? Icons.shopping_bag_outlined
-                                            : Icons
-                                                .check_circle_outline_rounded),
+                                        : (isInsufficient
+                                            ? Icons.block_rounded
+                                            : (isDue
+                                                ? Icons.shopping_bag_outlined
+                                                : Icons
+                                                    .check_circle_outline_rounded)),
                                     size: 15,
                                     color: isSelected
                                         ? Colors.white
-                                        : (isDue
-                                            ? palette.deficitAlert
-                                            : palette.softContainerText),
+                                        : (isInsufficient
+                                            ? palette.textMuted
+                                            : (isDue
+                                                ? palette.deficitAlert
+                                                : palette.softContainerText)),
                                   ),
                                   label: Text(
                                     '${item.name}$priceText$dueSuffix',
@@ -2187,20 +2321,50 @@ class _QuickAddTransactionSheetState
                                   ),
                                   selected: isSelected,
                                   selectedColor: palette.positiveIndicator,
-                                  backgroundColor: isDue
-                                      ? palette.deficitBackground
-                                      : palette.softContainer,
+                                  backgroundColor: isInsufficient
+                                      ? palette.surfaceCard
+                                      : (isDue
+                                          ? palette.deficitBackground
+                                          : palette.softContainer),
                                   labelStyle: TextStyle(
                                     color: isSelected
                                         ? Colors.white
-                                        : (isDue
-                                            ? palette.deficitAlert
-                                            : palette.softContainerText),
+                                        : (isInsufficient
+                                            ? palette.textMuted
+                                            : (isDue
+                                                ? palette.deficitAlert
+                                                : palette.softContainerText)),
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
                                   ),
                                   onSelected: (selected) {
+                                    if (selected && isInsufficient) {
+                                      setState(() {
+                                        _errorMessage = selectedTotal == 0
+                                            ? strings
+                                                .recordAmountLessThanItemError(
+                                                item.name,
+                                                CurrencyFormatter.formatRupiah(
+                                                  enteredAmount,
+                                                ),
+                                                CurrencyFormatter.formatRupiah(
+                                                  item.amount,
+                                                ),
+                                              )
+                                            : strings
+                                                .recordAmountLessThanSelectedItemsError(
+                                                CurrencyFormatter.formatRupiah(
+                                                  enteredAmount,
+                                                ),
+                                                CurrencyFormatter.formatRupiah(
+                                                  projectedTotal,
+                                                ),
+                                              );
+                                      });
+                                      return;
+                                    }
                                     setState(() {
+                                      _errorMessage = null;
                                       if (selected) {
                                         _selectedRestockItemIds.add(item.id);
                                         if (_noteController.text

@@ -1888,6 +1888,60 @@ class AppStrings {
       isEn ? 'Needs Restock' : 'Perlu Beli';
   String pocketItemRemainingDays(int days) =>
       isEn ? '$days d left' : 'Sisa $days hr';
+  String pocketItemRemainingDetailed({
+    required int remainingDays,
+    required int lifespanValue,
+    required String lifespanUnit,
+  }) {
+    final cycle = pocketItemLifespanBadge(lifespanValue, lifespanUnit);
+    if (remainingDays <= 0) {
+      return isEn ? 'Due now • $cycle' : 'Habis sekarang • $cycle';
+    }
+    if (remainingDays == 1) {
+      return isEn ? 'Due tomorrow • $cycle' : 'Habis besok • $cycle';
+    }
+    if (remainingDays >= 30) {
+      final months = remainingDays ~/ 30;
+      final remDays = remainingDays % 30;
+      if (isEn) {
+        final left = remDays == 0 ? '${months}mo left' : '${months}mo ${remDays}d left';
+        return '$left • $cycle';
+      }
+      final left = remDays == 0
+          ? 'Sisa $months bln lagi'
+          : 'Sisa $months bln $remDays hr lagi';
+      return '$left • $cycle';
+    }
+    return isEn
+        ? '${remainingDays}d left • $cycle'
+        : 'Sisa $remainingDays hr lagi • $cycle';
+  }
+
+  String recordAmountLessThanItemError(
+    String itemName,
+    String formattedAmount,
+    String formattedItemPrice,
+  ) =>
+      isEn
+          ? 'Amount ($formattedAmount) is less than "$itemName" ($formattedItemPrice).'
+          : 'Nominal record ($formattedAmount) kurang dari harga $itemName ($formattedItemPrice).';
+
+  String recordAmountLessThanSelectedItemsError(
+    String formattedAmount,
+    String formattedTotalItems,
+  ) =>
+      isEn
+          ? 'Amount ($formattedAmount) is less than selected items total ($formattedTotalItems).'
+          : 'Nominal record ($formattedAmount) kurang dari total barang terpilih ($formattedTotalItems).';
+
+  String recordAmountLessThanPayLaterError(
+    String name,
+    String formattedAmount,
+    String formattedRequired,
+  ) =>
+      isEn
+          ? 'Amount ($formattedAmount) is less than $name bill ($formattedRequired).'
+          : 'Nominal record ($formattedAmount) kurang dari tagihan $name ($formattedRequired).';
   String pocketItemLifespanBadge(int value, String unit) {
     final unitText = switch (unit.toUpperCase()) {
       'DAY' => isEn ? (value == 1 ? 'day' : 'days') : 'hari',

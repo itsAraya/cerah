@@ -740,7 +740,12 @@ void main() {
             );
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
-            // Verifikasi urutan ikon barang: Edit -> Sudah Dibeli (tengah) -> Hapus
+            // Verifikasi urutan ikon barang: Edit -> Sudah Dibeli (tengah) -> Hapus,
+            // dan label status berada di baris bawah sejajar dengan tombol aksi & di bawah nama barang.
+            final nameRect = tester.getRect(find.text('Sabun Cair'));
+            final statusRect = tester.getRect(
+              find.byKey(const Key('pocket_item_status_pi_1')),
+            );
             final editItemRect = tester.getRect(
               find.byKey(const Key('btn_edit_item_pi_1')),
             );
@@ -750,6 +755,8 @@ void main() {
             final deleteItemRect = tester.getRect(
               find.byKey(const Key('btn_delete_item_pi_1')),
             );
+            expect(statusRect.top, greaterThan(nameRect.bottom - 2));
+            expect((statusRect.center.dy - restockItemRect.center.dy).abs(), lessThan(18));
             expect(restockItemRect.left, greaterThan(editItemRect.left));
             expect(deleteItemRect.left, greaterThan(restockItemRect.left));
 
@@ -796,6 +803,126 @@ void main() {
             expect(tester.takeException(), isNull);
           }
         }
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await db.close();
+      },
+    );
+
+    testWidgets(
+      'QuickAdd menolak opsi barang & PayLater saat nominal record kurang dari harga/tagihan',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final repo = FinanceRepository(
+          db: db,
+          engine: const RecalculationEngine(),
+        );
+        await repo.initialize(currentTimestamp: fixedNow);
+        await repo.reconcileAccountBalance(
+          accountId: 'account_bank_jago',
+          actualBalance: 500000,
+          recordAdjustmentTransaction: false,
+        );
+        await repo.reconcileAccountBalance(
+          accountId: 'account_shopee_paylater',
+          actualBalance: 120000,
+          recordAdjustmentTransaction: false,
+          syncPayLaterPocket: true,
+        );
+        const utilsPocket = PocketModel(
+          id: 'p_utils_guard',
+          name: 'Monthly Utils',
+          icon: 'shopping_bag',
+          behaviorType: PocketModel.behaviorFixedCommitment,
+          targetAmount: 20000,
+          allocatedAmount: 20000,
+          isActive: true,
+        );
+        await repo.createPocket(utilsPocket);
+        await repo.createPocketItem(
+          PocketItemModel(
+            id: 'pi_sabun_guard',
+            pocketId: utilsPocket.id,
+            name: 'Sabun Cair',
+            amount: 20000,
+            lifespanValue: 2,
+            lifespanUnit: PocketModel.periodUnitWeek,
+            lastRestockedAt: fixedNow,
+            nextDueAt: fixedNow,
+            isDueBilled: true,
+            createdAt: fixedNow,
+          ),
+        );
+
+        // 1. Nominal Rp 10.000 < harga Sabun Cair Rp 20.000 -> chip barang menolak dipilih
+        await tester.pumpWidget(
+          await buildApp(
+            db: db,
+            repo: repo,
+            home: Scaffold(
+              body: QuickAddTransactionSheet(
+                initialAmount: 10000,
+                initialType: 'EXPENSE',
+                initialPocketId: utilsPocket.id,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final itemChipFinder =
+            find.byKey(const Key('chip_quick_add_pocket_item_pi_sabun_guard'));
+        await tester.ensureVisible(itemChipFinder);
+        await tester.tap(itemChipFinder);
+        await tester.pumpAndSettle();
+
+        final itemChip = tester.widget<FilterChip>(itemChipFinder);
+        expect(itemChip.selected, isFalse);
+        expect(
+          find.textContaining('kurang dari harga Sabun Cair (Rp 20.000)'),
+          findsOneWidget,
+        );
+
+        // 2. Nominal Rp 50.000 < tagihan Shopee PayLater Rp 120.000 pada TRANSFER -> menolak
+        await tester.pumpWidget(
+          await buildApp(
+            db: db,
+            repo: repo,
+            home: const Scaffold(
+              body: QuickAddTransactionSheet(
+                initialAmount: 50000,
+                initialType: 'TRANSFER',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final payLaterDestFinder =
+            find.byKey(const Key('chip_dest_account_account_shopee_paylater'));
+        await tester.ensureVisible(payLaterDestFinder);
+        await tester.tap(payLaterDestFinder);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('kurang dari tagihan Shopee PayLater (Rp 120.000)'),
+          findsOneWidget,
+        );
+
+        await tester.ensureVisible(find.byKey(const Key('btn_submit_transaction')));
+        await tester.tap(find.byKey(const Key('btn_submit_transaction')));
+        await tester.pumpAndSettle();
+
+        // Transaksi tidak tersimpan karena nominal < tagihan PayLater
+        expect(await repo.getTransactions(), isEmpty);
+        expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
