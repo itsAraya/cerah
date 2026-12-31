@@ -1955,8 +1955,26 @@ class AppStrings {
       : 'Belum ada teman ditambahkan. Ketik nama teman di bawah lalu tekan +.';
   String get renameParticipantDialogTitle =>
       isEn ? 'Edit Participant Name' : 'Ubah Nama Anggota';
-  String get splitDiscountPercentHint => '20';
-  String get splitDiscountRupiahHint => '30.000';
+  String get splitDiscountPercentHint => '30';
+  String get splitDiscountRupiahHint => '105.000';
+  String get splitDiscountFinalTotalChip =>
+      isEn ? 'Final Total' : 'Total Akhir';
+  String get splitDiscountFinalTotalLabel =>
+      isEn ? 'Total After Discount' : 'Total Setelah Diskon';
+  String get splitDiscountDistributionEqualChip =>
+      isEn ? 'Split Discount Equally' : 'Diskon Rata / Orang';
+  String get splitDiscountDistributionProportionalChip =>
+      isEn ? 'Proportional Discount' : 'Diskon Proporsional';
+  String get splitCustomNormalPriceHint =>
+      isEn ? 'Normal price' : 'Harga normal';
+  String splitFinalTotalExceedsSubtotalError(String formattedSubtotal) => isEn
+      ? 'Total after discount cannot exceed normal total ($formattedSubtotal).'
+      : 'Total setelah diskon tidak boleh melebihi total normal ($formattedSubtotal).';
+  String splitCustomRemainingNormalHint(String formattedRemaining) => isEn
+      ? 'Unassigned normal total: $formattedRemaining'
+      : 'Sisa harga normal belum dibagi: $formattedRemaining';
+  String get splitFillRemainingButton =>
+      isEn ? 'Fill Rest' : 'Isi Sisa';
   String splitDiscountSummaryLine({
     required String formattedDiscount,
     required String formattedNetTotal,

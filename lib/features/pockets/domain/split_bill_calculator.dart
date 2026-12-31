@@ -13,6 +13,15 @@ enum SplitAdjustmentRule {
   equalFeesProportionalDiscount,
 }
 
+/// Cara pembagian diskon pada mode Nominal Custom di Split Bill.
+enum SplitCustomDiscountMode {
+  /// Total diskon dibagi rata berdasarkan jumlah peserta yang ikut split bill.
+  equalPerPerson,
+
+  /// Diskon dibagi proporsional sesuai harga normal pesanan masing-masing peserta.
+  proportional,
+}
+
 class SplitParticipantInput {
   final String id;
   final String name;
@@ -162,14 +171,34 @@ class SplitBillCalculator {
     return max(0, baseAmount - discount);
   }
 
-  /// Membagi diskon [discountAmount] secara proporsional terhadap porsi awal
-  /// masing-masing peserta (mode Nominal Custom + Diskon) menggunakan metode
-  /// Largest Remainder murni `int`/`BigInt` sehingga total akhir persis sama
-  /// dengan `sum(rawShares) - min(sum(rawShares), discountAmount)`.
+  /// Menghitung nominal diskon (Rupiah murni `int`) ketika user memasukkan
+  /// **Total Akhir Setelah Diskon** (mis. total normal 150.000, total akhir 105.000 -> diskon 45.000).
+  int calculateDiscountFromFinalTotal({
+    required int baseAmount,
+    required int finalTotalAfterDiscount,
+  }) {
+    if (baseAmount <= 0 || finalTotalAfterDiscount <= 0) return 0;
+    if (finalTotalAfterDiscount >= baseAmount) return 0;
+    return baseAmount - finalTotalAfterDiscount;
+  }
+
+  /// Membagi diskon [discountAmount] pada mode Nominal Custom (input harga normal
+  /// tiap peserta) dengan 2 pilihan distribusi murni `int`/`BigInt`:
+  /// - [SplitCustomDiscountMode.equalPerPerson]: diskon dibagi rata sesuai jumlah
+  ///   peserta yang ikut split bill (dengan rekonsiliasi non-negatif bila penuh).
+  /// - [SplitCustomDiscountMode.proportional]: diskon dibagi proporsional sesuai
+  ///   harga normal tiap peserta (Largest Remainder).
+  ///
+  /// Bila [baseSubtotal] diberikan dan sebagian peserta belum diisi
+  /// (`sum(rawShares) < baseSubtotal`), pratinjau live untuk peserta yang sudah
+  /// diisi tetap dihitung akurat terhadap [baseSubtotal] / jumlah peserta agar
+  /// harga tidak jatuh ke Rp 0 saat mengetik.
   SplitBillResult calculateCustomSplitWithDiscount({
     required List<SplitParticipantInput> participants,
     required Map<String, int> rawSharesByParticipantId,
     required int discountAmount,
+    int? baseSubtotal,
+    SplitCustomDiscountMode discountMode = SplitCustomDiscountMode.proportional,
   }) {
     if (participants.isEmpty) {
       return const SplitBillResult(
@@ -187,16 +216,76 @@ class SplitBillCalculator {
       for (final p in participants)
         max(0, rawSharesByParticipantId[p.id] ?? 0),
     ];
-    final subtotal = weights.fold<int>(0, (sum, w) => sum + w);
+    final enteredSubtotal = weights.fold<int>(0, (sum, w) => sum + w);
+    final isPartialDraft =
+        baseSubtotal != null && baseSubtotal > 0 && enteredSubtotal < baseSubtotal;
+    final referenceSubtotal =
+        isPartialDraft ? baseSubtotal : enteredSubtotal;
     final effectiveDiscount =
-        subtotal <= 0 ? 0 : discountAmount.clamp(0, subtotal);
+        referenceSubtotal <= 0 ? 0 : discountAmount.clamp(0, referenceSubtotal);
 
-    final discountShares = effectiveDiscount > 0
-        ? _distributeProportionally(
-            totalToDistribute: effectiveDiscount,
-            weights: weights,
-          )
-        : List<int>.filled(participants.length, 0);
+    late final List<int> finalAmounts;
+    late final List<int> discountShares;
+
+    if (effectiveDiscount == 0) {
+      discountShares = List<int>.filled(participants.length, 0);
+      finalAmounts = List<int>.from(weights);
+    } else if (discountMode == SplitCustomDiscountMode.equalPerPerson) {
+      final rawEqualDiscounts = _distributeEqually(
+        totalToDistribute: effectiveDiscount,
+        count: participants.length,
+      );
+      if (isPartialDraft) {
+        finalAmounts = [
+          for (var i = 0; i < participants.length; i++)
+            weights[i] > 0 ? max(0, weights[i] - rawEqualDiscounts[i]) : 0,
+        ];
+        discountShares = [
+          for (var i = 0; i < participants.length; i++)
+            weights[i] > 0 ? weights[i] - finalAmounts[i] : 0,
+        ];
+      } else {
+        final targetTotal = max(0, enteredSubtotal - effectiveDiscount);
+        final tentative = [
+          for (var i = 0; i < participants.length; i++)
+            weights[i] - rawEqualDiscounts[i],
+        ];
+        finalAmounts = _reconcileNonNegative(
+          tentative: tentative,
+          targetTotal: targetTotal,
+        );
+        discountShares = [
+          for (var i = 0; i < participants.length; i++)
+            max(0, weights[i] - finalAmounts[i]),
+        ];
+      }
+    } else {
+      // Proportional mode
+      if (isPartialDraft) {
+        discountShares = [
+          for (var i = 0; i < participants.length; i++)
+            weights[i] > 0
+                ? (BigInt.from(weights[i]) *
+                        BigInt.from(effectiveDiscount) ~/
+                        BigInt.from(referenceSubtotal))
+                    .toInt()
+                : 0,
+        ];
+        finalAmounts = [
+          for (var i = 0; i < participants.length; i++)
+            max(0, weights[i] - discountShares[i]),
+        ];
+      } else {
+        discountShares = _distributeProportionally(
+          totalToDistribute: effectiveDiscount,
+          weights: weights,
+        );
+        finalAmounts = [
+          for (var i = 0; i < participants.length; i++)
+            max(0, weights[i] - min(weights[i], discountShares[i])),
+        ];
+      }
+    }
 
     final shares = <ParticipantSplitShare>[];
     var myShare = 0;
@@ -206,8 +295,8 @@ class SplitBillCalculator {
     for (var i = 0; i < participants.length; i++) {
       final p = participants[i];
       final raw = weights[i];
-      final disc = min(raw, discountShares[i]);
-      final finalAmt = max(0, raw - disc);
+      final disc = discountShares[i];
+      final finalAmt = finalAmounts[i];
       grandTotal += finalAmt;
       if (p.isMe) {
         myShare += finalAmt;
@@ -229,7 +318,7 @@ class SplitBillCalculator {
 
     return SplitBillResult(
       grandTotal: grandTotal,
-      itemsSubtotal: subtotal,
+      itemsSubtotal: enteredSubtotal,
       totalFees: 0,
       totalDiscount: effectiveDiscount,
       myShareAmount: myShare,

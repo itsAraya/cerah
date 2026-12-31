@@ -1036,5 +1036,257 @@ void main() {
         await db.close();
       },
     );
+
+    test(
+      'SplitBillCalculator: Total Akhir & auto-convert harga normal custom (Diskon Rata / Orang vs Proporsional, partial & full, 100% int)',
+      () {
+        const calc = SplitBillCalculator();
+
+        // 150.000 normal -> Total Akhir 105.000 => diskon 45.000 (30%)
+        expect(
+          calc.calculateDiscountFromFinalTotal(
+            baseAmount: 150000,
+            finalTotalAfterDiscount: 105000,
+          ),
+          equals(45000),
+        );
+        expect(
+          calc.calculateDiscountFromFinalTotal(
+            baseAmount: 150000,
+            finalTotalAfterDiscount: 160000,
+          ),
+          equals(0),
+        );
+
+        const fiveParticipants = [
+          SplitParticipantInput(id: 'me', name: 'Aku', isMe: true),
+          SplitParticipantInput(id: 'f1', name: 'Budi'),
+          SplitParticipantInput(id: 'f2', name: 'Raka'),
+          SplitParticipantInput(id: 'f3', name: 'Sinta'),
+          SplitParticipantInput(id: 'f4', name: 'Dina'),
+        ];
+
+        // Partial draft: baru isi 1 orang (18.000) dari total 150.000 diskon 30% (45.000)
+        // Mode Equal Per Person (5 orang -> diskon Rp 9.000/orang): 18.000 -> Rp 9.000 (BUKAN Rp 0!)
+        final partialEqual = calc.calculateCustomSplitWithDiscount(
+          participants: fiveParticipants,
+          rawSharesByParticipantId: const {'f1': 18000},
+          discountAmount: 45000,
+          baseSubtotal: 150000,
+          discountMode: SplitCustomDiscountMode.equalPerPerson,
+        );
+        final budiPartialEqual =
+            partialEqual.shares.firstWhere((s) => s.participantId == 'f1');
+        expect(budiPartialEqual.finalAmount, equals(9000));
+        expect(budiPartialEqual.discountShare, equals(9000));
+
+        // Mode Proportional (30%): 18.000 -> 18.000 - 5.400 = Rp 12.600
+        final partialProp = calc.calculateCustomSplitWithDiscount(
+          participants: fiveParticipants,
+          rawSharesByParticipantId: const {'f1': 18000},
+          discountAmount: 45000,
+          baseSubtotal: 150000,
+          discountMode: SplitCustomDiscountMode.proportional,
+        );
+        final budiPartialProp =
+            partialProp.shares.firstWhere((s) => s.participantId == 'f1');
+        expect(budiPartialProp.finalAmount, equals(12600));
+        expect(budiPartialProp.discountShare, equals(5400));
+
+        // Full entry (sum == 150.000, termasuk peserta kecil 5.000 < 9.000 -> non-negative spillover)
+        final fullEqual = calc.calculateCustomSplitWithDiscount(
+          participants: fiveParticipants,
+          rawSharesByParticipantId: const {
+            'me': 57000,
+            'f1': 18000,
+            'f2': 40000,
+            'f3': 30000,
+            'f4': 5000,
+          },
+          discountAmount: 45000,
+          baseSubtotal: 150000,
+          discountMode: SplitCustomDiscountMode.equalPerPerson,
+        );
+        expect(fullEqual.grandTotal, equals(105000));
+        expect(
+          fullEqual.shares.every((s) => s.finalAmount >= 0),
+          isTrue,
+        );
+        expect(
+          fullEqual.shares.firstWhere((s) => s.participantId == 'f4').finalAmount,
+          equals(0),
+        );
+
+        final fullProp = calc.calculateCustomSplitWithDiscount(
+          participants: fiveParticipants,
+          rawSharesByParticipantId: const {
+            'me': 57000,
+            'f1': 18000,
+            'f2': 40000,
+            'f3': 30000,
+            'f4': 5000,
+          },
+          discountAmount: 45000,
+          baseSubtotal: 150000,
+          discountMode: SplitCustomDiscountMode.proportional,
+        );
+        expect(fullProp.grandTotal, equals(105000));
+        expect(
+          fullProp.shares.firstWhere((s) => s.participantId == 'f1').finalAmount,
+          equals(12600),
+        );
+      },
+    );
+
+    testWidgets(
+      'QuickAdd Inline Split Bill: Diskon Total Akhir & auto-convert harga normal custom (Rata/Orang & Proporsional + Isi Sisa) 0 overflow 360x800',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final repo = FinanceRepository(
+          db: db,
+          engine: const RecalculationEngine(),
+        );
+        await repo.initialize(currentTimestamp: fixedNow);
+        await repo.reconcileAccountBalance(
+          accountId: 'account_bank_jago',
+          actualBalance: 1000000,
+          recordAdjustmentTransaction: false,
+        );
+
+        await tester.pumpWidget(
+          await buildApp(
+            db: db,
+            repo: repo,
+            home: const Scaffold(
+              body: QuickAddTransactionSheet(
+                initialAmount: 150000,
+                initialMerchantOrNote: 'ShopeeFood Bareng',
+                initialType: 'EXPENSE',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Aktifkan Split Bill
+        final splitChip = find.byKey(const Key('chip_toggle_split_bill'));
+        await tester.ensureVisible(splitChip);
+        await tester.tap(splitChip);
+        await tester.pumpAndSettle();
+
+        // Pilih mode Total Akhir & masukkan 105.000 (diskon otomatis Rp 45.000)
+        final finalTotalChip =
+            find.byKey(const Key('chip_inline_discount_rupiah'));
+        await tester.ensureVisible(finalTotalChip);
+        await tester.tap(finalTotalChip);
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('input_inline_split_discount')),
+          '105000',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Diskon -Rp 45.000 → Total Bayar: Rp 105.000'),
+          findsOneWidget,
+        );
+
+        // Tambah 4 teman (total 5 orang termasuk Aku)
+        for (final friend in ['Budi', 'Raka', 'Sinta', 'Dina']) {
+          final addField =
+              find.byKey(const Key('input_inline_split_add_friend'));
+          await tester.ensureVisible(addField);
+          await tester.enterText(addField, friend);
+          await tester.tap(find.byKey(const Key('btn_inline_split_add_friend')));
+          await tester.pumpAndSettle();
+        }
+
+        // Beralih ke Nominal Custom
+        final customChip = find.byKey(const Key('chip_inline_split_custom'));
+        await tester.ensureVisible(customChip);
+        await tester.tap(customChip);
+        await tester.pumpAndSettle();
+
+        // Masukkan harga normal Budi = 18.000 -> default Diskon Rata / Orang (5 org -> -9.000) => → Rp 9.000
+        final shareFields = find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key as ValueKey<String>)
+                  .value
+                  .startsWith('input_inline_split_share_'),
+        );
+        expect(shareFields, findsNWidgets(5));
+        await tester.ensureVisible(shareFields.at(1));
+        await tester.enterText(shareFields.at(1), '18000');
+        await tester.pumpAndSettle();
+
+        expect(find.text('→ Rp 9.000'), findsOneWidget);
+
+        // Pindah ke Diskon Proporsional (-30%) => 18.000 -> → Rp 12.600
+        final propChip = find.byKey(const Key('chip_inline_discount_dist_prop'));
+        await tester.ensureVisible(propChip);
+        await tester.tap(propChip);
+        await tester.pumpAndSettle();
+        expect(find.text('→ Rp 12.600'), findsOneWidget);
+
+        // Kembali ke Diskon Rata / Orang & isi sisa peserta + 1-tap Isi Sisa ke Aku
+        final equalDistChip =
+            find.byKey(const Key('chip_inline_discount_dist_equal'));
+        await tester.ensureVisible(equalDistChip);
+        await tester.tap(equalDistChip);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(shareFields.at(2));
+        await tester.enterText(shareFields.at(2), '42000');
+        await tester.ensureVisible(shareFields.at(3));
+        await tester.enterText(shareFields.at(3), '30000');
+        await tester.ensureVisible(shareFields.at(4));
+        await tester.enterText(shareFields.at(4), '30000');
+        await tester.pumpAndSettle();
+
+        // Sisa normal = 150.000 - (18+42+30+30) = 30.000 -> tap Isi Sisa mengisi Aku = 30.000
+        final fillRemBtn =
+            find.byKey(const Key('btn_fill_remaining_my_share'));
+        await tester.ensureVisible(fillRemBtn);
+        await tester.tap(fillRemBtn);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(
+          find.byKey(const Key('btn_submit_transaction')),
+        );
+        await tester.tap(find.byKey(const Key('btn_submit_transaction')));
+        await tester.pumpAndSettle();
+
+        // Tersimpan dengan total bersih 105.000:
+        // Aku (30k-9k=21k), Budi (18k-9k=9k), Raka (42k-9k=33k), Sinta (30k-9k=21k), Dina (30k-9k=21k)
+        // Piutang = 9+33+21+21 = 84.000
+        final splitPocket = (await repo.getPockets()).firstWhere(
+          (p) => p.behaviorType == PocketModel.behaviorDebtReceivable,
+        );
+        expect(splitPocket.allocatedAmount, equals(84000));
+        final participants =
+            await repo.getReceivableParticipants(splitPocket.id);
+        expect(
+          participants.firstWhere((p) => p.name == 'Budi').shareAmount,
+          equals(9000),
+        );
+        expect(
+          participants.firstWhere((p) => p.isMe).shareAmount,
+          equals(21000),
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await db.close();
+      },
+    );
   });
 }

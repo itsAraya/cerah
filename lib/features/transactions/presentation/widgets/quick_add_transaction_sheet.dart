@@ -120,6 +120,8 @@ class _QuickAddTransactionSheetState
   bool _splitIncludeMe = true;
   bool _splitCustomMode = false;
   bool _splitDiscountIsPercent = true;
+  SplitCustomDiscountMode _splitCustomDiscountMode =
+      SplitCustomDiscountMode.equalPerPerson;
   late List<SplitParticipantInput> _splitParticipants;
   final Map<String, TextEditingController> _splitCustomControllers = {};
 
@@ -990,11 +992,24 @@ class _QuickAddTransactionSheetState
 
       final calculator = ref.read(splitBillCalculatorProvider);
       final rawDiscount = _parseSplitDiscountRaw();
-      final discountAmount = calculator.calculateDiscountAmount(
-        baseAmount: amount,
-        rawValue: rawDiscount,
-        isPercentage: _splitDiscountIsPercent,
-      );
+      if (!_splitDiscountIsPercent && rawDiscount > amount) {
+        setState(
+          () => _errorMessage = strings.splitFinalTotalExceedsSubtotalError(
+            CurrencyFormatter.formatRupiah(amount),
+          ),
+        );
+        return;
+      }
+      final discountAmount = _splitDiscountIsPercent
+          ? calculator.calculateDiscountAmount(
+              baseAmount: amount,
+              rawValue: rawDiscount,
+              isPercentage: true,
+            )
+          : calculator.calculateDiscountFromFinalTotal(
+              baseAmount: amount,
+              finalTotalAfterDiscount: rawDiscount,
+            );
       final netTotalAmount = max(0, amount - discountAmount);
       if (netTotalAmount <= 0) {
         setState(() => _errorMessage = strings.amountRequiredError);
@@ -1026,6 +1041,8 @@ class _QuickAddTransactionSheetState
           participants: activeParticipants,
           rawSharesByParticipantId: rawSharesById,
           discountAmount: discountAmount,
+          baseSubtotal: amount,
+          discountMode: _splitCustomDiscountMode,
         );
         participantModels = [
           for (var i = 0; i < customResult.shares.length; i++)
@@ -2696,18 +2713,25 @@ class _QuickAddTransactionSheetState
     final parsedAmount = CurrencyFormatter.parseRupiah(_amountController.text);
     final calculator = ref.read(splitBillCalculatorProvider);
     final rawDiscount = _parseSplitDiscountRaw();
-    final discountAmount = calculator.calculateDiscountAmount(
-      baseAmount: parsedAmount,
-      rawValue: rawDiscount,
-      isPercentage: _splitDiscountIsPercent,
-    );
+    final discountAmount = _splitDiscountIsPercent
+        ? calculator.calculateDiscountAmount(
+            baseAmount: parsedAmount,
+            rawValue: rawDiscount,
+            isPercentage: true,
+          )
+        : calculator.calculateDiscountFromFinalTotal(
+            baseAmount: parsedAmount,
+            finalTotalAfterDiscount: rawDiscount,
+          );
     final netTotal = max(0, parsedAmount - discountAmount);
     final activeParticipants = _activeSplitParticipants;
     final friendsList = _splitParticipants.where((p) => !p.isMe).toList();
 
     int myShare = 0;
     int totalReceivable = 0;
+    int enteredCustomSubtotal = 0;
     Map<String, int> sharePreviewById = const {};
+    Map<String, int> rawCustomById = const {};
 
     if (!_splitCustomMode && netTotal > 0 && activeParticipants.isNotEmpty) {
       final res = calculator.calculateEqualSplit(
@@ -2720,16 +2744,20 @@ class _QuickAddTransactionSheetState
         for (final s in res.shares) s.participantId: s.finalAmount,
       };
     } else if (_splitCustomMode && activeParticipants.isNotEmpty) {
-      final rawSharesById = <String, int>{
+      rawCustomById = <String, int>{
         for (final p in activeParticipants)
           p.id: CurrencyFormatter.parseRupiah(
             _controllerForSplitParticipant(p.id).text,
           ),
       };
+      enteredCustomSubtotal =
+          rawCustomById.values.fold<int>(0, (sum, v) => sum + v);
       final customRes = calculator.calculateCustomSplitWithDiscount(
         participants: activeParticipants,
-        rawSharesByParticipantId: rawSharesById,
+        rawSharesByParticipantId: rawCustomById,
         discountAmount: discountAmount,
+        baseSubtotal: parsedAmount > 0 ? parsedAmount : null,
+        discountMode: _splitCustomDiscountMode,
       );
       myShare = customRes.myShareAmount;
       totalReceivable = customRes.totalReceivableAmount;
@@ -2737,6 +2765,10 @@ class _QuickAddTransactionSheetState
         for (final s in customRes.shares) s.participantId: s.finalAmount,
       };
     }
+    final remainingNormalCustom =
+        parsedAmount > enteredCustomSubtotal
+            ? parsedAmount - enteredCustomSubtotal
+            : 0;
 
     return Container(
       key: const Key('inline_split_bill_panel'),
@@ -2901,38 +2933,40 @@ class _QuickAddTransactionSheetState
             ],
           ),
           const SizedBox(height: 10),
-          // Diskon Opsional (% atau Rp) — otomatis hitung total bersih 100% int
-          Row(
+          // Diskon Opsional (% Persen ATAU Total Akhir Setelah Diskon) — 100% int
+          TextField(
+            key: const Key('input_inline_split_discount'),
+            controller: _splitDiscountController,
+            keyboardType: TextInputType.number,
+            inputFormatters: _splitDiscountIsPercent
+                ? [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ]
+                : const [RupiahInputFormatter()],
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: _splitDiscountIsPercent
+                  ? strings.splitDiscountLabel
+                  : strings.splitDiscountFinalTotalLabel,
+              prefixText: _splitDiscountIsPercent ? null : 'Rp ',
+              suffixText: _splitDiscountIsPercent ? '%' : null,
+              hintText: _splitDiscountIsPercent
+                  ? strings.splitDiscountPercentHint
+                  : strings.splitDiscountRupiahHint,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('input_inline_split_discount'),
-                  controller: _splitDiscountController,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: _splitDiscountIsPercent
-                      ? [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(3),
-                        ]
-                      : const [RupiahInputFormatter()],
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: strings.splitDiscountLabel,
-                    prefixText: _splitDiscountIsPercent ? null : 'Rp ',
-                    suffixText: _splitDiscountIsPercent ? '%' : null,
-                    hintText: _splitDiscountIsPercent
-                        ? strings.splitDiscountPercentHint
-                        : strings.splitDiscountRupiahHint,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
               ChoiceChip(
                 key: const Key('chip_inline_discount_percent'),
                 visualDensity: VisualDensity.compact,
@@ -2944,7 +2978,7 @@ class _QuickAddTransactionSheetState
                 backgroundColor: palette.softContainer,
                 label: const Text('%'),
                 labelStyle: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w800,
                   color: _splitDiscountIsPercent
                       ? onPrimary
@@ -2959,7 +2993,6 @@ class _QuickAddTransactionSheetState
                   }
                 },
               ),
-              const SizedBox(width: 4),
               ChoiceChip(
                 key: const Key('chip_inline_discount_rupiah'),
                 visualDensity: VisualDensity.compact,
@@ -2969,9 +3002,9 @@ class _QuickAddTransactionSheetState
                 selected: !_splitDiscountIsPercent,
                 selectedColor: palette.primaryAction,
                 backgroundColor: palette.softContainer,
-                label: const Text('Rp'),
+                label: Text(strings.splitDiscountFinalTotalChip),
                 labelStyle: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w800,
                   color: !_splitDiscountIsPercent
                       ? onPrimary
@@ -2988,6 +3021,21 @@ class _QuickAddTransactionSheetState
               ),
             ],
           ),
+          if (!_splitDiscountIsPercent &&
+              parsedAmount > 0 &&
+              rawDiscount > parsedAmount) ...[
+            const SizedBox(height: 6),
+            Text(
+              strings.splitFinalTotalExceedsSubtotalError(
+                CurrencyFormatter.formatRupiah(parsedAmount),
+              ),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: palette.deficitAlert,
+              ),
+            ),
+          ],
           if (discountAmount > 0 && parsedAmount > 0) ...[
             const SizedBox(height: 6),
             Container(
@@ -3013,6 +3061,65 @@ class _QuickAddTransactionSheetState
                 ),
               ),
             ),
+            if (_splitCustomMode) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    key: const Key('chip_inline_discount_dist_equal'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: BorderSide.none,
+                    showCheckmark: false,
+                    selected: _splitCustomDiscountMode ==
+                        SplitCustomDiscountMode.equalPerPerson,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.surfaceCard,
+                    label: Text(strings.splitDiscountDistributionEqualChip),
+                    labelStyle: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: _splitCustomDiscountMode ==
+                              SplitCustomDiscountMode.equalPerPerson
+                          ? onPrimary
+                          : palette.textSecondary,
+                    ),
+                    onSelected: (_) => setState(
+                      () => _splitCustomDiscountMode =
+                          SplitCustomDiscountMode.equalPerPerson,
+                    ),
+                  ),
+                  ChoiceChip(
+                    key: const Key('chip_inline_discount_dist_prop'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: BorderSide.none,
+                    showCheckmark: false,
+                    selected: _splitCustomDiscountMode ==
+                        SplitCustomDiscountMode.proportional,
+                    selectedColor: palette.primaryAction,
+                    backgroundColor: palette.surfaceCard,
+                    label: Text(
+                      strings.splitDiscountDistributionProportionalChip,
+                    ),
+                    labelStyle: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: _splitCustomDiscountMode ==
+                              SplitCustomDiscountMode.proportional
+                          ? onPrimary
+                          : palette.textSecondary,
+                    ),
+                    onSelected: (_) => setState(
+                      () => _splitCustomDiscountMode =
+                          SplitCustomDiscountMode.proportional,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
           const SizedBox(height: 10),
           // Daftar peserta (mulai tanpa dummy Teman 1; bisa rename & hapus bebas)
@@ -3078,22 +3185,25 @@ class _QuickAddTransactionSheetState
                                 FontFeature.tabularFigures(),
                               ],
                             ),
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               isDense: true,
                               prefixText: 'Rp ',
-                              hintText: '0',
-                              contentPadding: EdgeInsets.symmetric(
+                              hintText: discountAmount > 0
+                                  ? strings.splitCustomNormalPriceHint
+                                  : '0',
+                              contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 8,
                               ),
                             ),
                           ),
                         ),
-                        if (discountAmount > 0 && sharePreview > 0)
+                        if (discountAmount > 0 && (rawCustomById[p.id] ?? 0) > 0)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Text(
                               '→ ${CurrencyFormatter.formatRupiah(sharePreview)}',
+                              key: Key('preview_inline_split_converted_${p.id}'),
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
@@ -3137,6 +3247,55 @@ class _QuickAddTransactionSheetState
               ),
             );
           }),
+          if (_splitCustomMode && remainingNormalCustom > 0) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    strings.splitCustomRemainingNormalHint(
+                      CurrencyFormatter.formatRupiah(remainingNormalCustom),
+                    ),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (_splitIncludeMe)
+                    ActionChip(
+                      key: const Key('btn_fill_remaining_my_share'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: BorderSide.none,
+                      backgroundColor: palette.softContainer,
+                      label: Text(
+                        strings.splitFillRemainingButton,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: palette.softContainerText,
+                        ),
+                      ),
+                      onPressed: () {
+                        final me = activeParticipants
+                            .where((p) => p.isMe)
+                            .firstOrNull;
+                        if (me == null) return;
+                        final currentMe = rawCustomById[me.id] ?? 0;
+                        final nextMe = currentMe + remainingNormalCustom;
+                        _controllerForSplitParticipant(me.id).text =
+                            CurrencyFormatter.formatPlainNumber(nextMe);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (friendsList.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
