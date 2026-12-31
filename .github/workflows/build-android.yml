@@ -19,6 +19,7 @@ permissions:
 jobs:
   build-apk:
     name: Build Android Release APK
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
 
     steps:
@@ -103,47 +104,25 @@ jobs:
             done
           }
 
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            RAW_TAG="${GITHUB_REF_NAME}"
-            VERSION_NAME="${RAW_TAG#v}"
-            CLEAN_SEMVER="${VERSION_NAME%%-*}"
-            CLEAN_SEMVER="${CLEAN_SEMVER%%+*}"
-            IFS='.' read -r MAJOR MINOR PATCH <<< "$CLEAN_SEMVER"
-            MAJOR=${MAJOR:-1}
-            MINOR=${MINOR:-0}
-            PATCH=${PATCH:-0}
-            BUILD_NUMBER=$(( 10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH ))
-            if [ "$BUILD_NUMBER" -lt 1 ]; then
-              BUILD_NUMBER=1
-            fi
-            echo "Building tagged release ${RAW_TAG} (versionName=${VERSION_NAME}, versionCode=${BUILD_NUMBER})"
-            build_apk_with_retry flutter build apk --release \
-              --build-name="${VERSION_NAME}" \
-              --build-number="${BUILD_NUMBER}" \
-              --dart-define="CERAH_APP_VERSION=${VERSION_NAME}"
-            cp build/app/outputs/flutter-apk/app-release.apk \
-              "build/app/outputs/flutter-apk/cerah-${RAW_TAG}.apk"
+          RAW_PUBSPEC_VERSION=$(awk '
+            /^version:[[:space:]]*/ {
+              gsub(/\r/, "");
+              sub(/^version:[[:space:]]*/, "");
+              sub(/[[:space:]]*#.*$/, "");
+              gsub(/["'\''[:space:]]/, "");
+              sub(/\+.*$/, "");
+              print;
+              exit;
+            }
+          ' pubspec.yaml)
+          if [[ "$RAW_PUBSPEC_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            PUBSPEC_VERSION="$RAW_PUBSPEC_VERSION"
           else
-            RAW_PUBSPEC_VERSION=$(awk '
-              /^version:[[:space:]]*/ {
-                gsub(/\r/, "");
-                sub(/^version:[[:space:]]*/, "");
-                sub(/[[:space:]]*#.*$/, "");
-                gsub(/["'\''[:space:]]/, "");
-                sub(/\+.*$/, "");
-                print;
-                exit;
-              }
-            ' pubspec.yaml)
-            if [[ "$RAW_PUBSPEC_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              PUBSPEC_VERSION="$RAW_PUBSPEC_VERSION"
-            else
-              PUBSPEC_VERSION="1.0.0"
-            fi
-            echo "Building non-tag release APK (CERAH_APP_VERSION=${PUBSPEC_VERSION})"
-            build_apk_with_retry flutter build apk --release \
-              --dart-define="CERAH_APP_VERSION=${PUBSPEC_VERSION}"
+            PUBSPEC_VERSION="1.0.0"
           fi
+          echo "Building non-tag release APK (CERAH_APP_VERSION=${PUBSPEC_VERSION})"
+          build_apk_with_retry flutter build apk --release \
+            --dart-define="CERAH_APP_VERSION=${PUBSPEC_VERSION}"
 
       - name: Cleanup Temporary Keystore
         if: always()
@@ -155,33 +134,123 @@ jobs:
           name: cerah-app-release
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-
-      - name: Upload Tagged Release APK Artifact
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v4
-        with:
-          name: cerah-release-${{ github.ref_name }}
-          path: build/app/outputs/flutter-apk/cerah-${{ github.ref_name }}.apk
-          if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
 
   publish-release:
-    name: Publish GitHub Release
-    needs: build-apk
+    name: Build & Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Download Tagged Release APK Artifact
-        uses: actions/download-artifact@v4
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Java Development Kit (JDK 21)
+        uses: actions/setup-java@v4
         with:
-          name: cerah-release-${{ github.ref_name }}
-          path: release-assets
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Check Flutter Version
+        run: flutter --version
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Cache SQLite3 Prebuilt Native Assets
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/sqlite3/build
+          key: sqlite3-prebuilt-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            sqlite3-prebuilt-${{ runner.os }}-
+
+      - name: Run Code Generation (Drift / Build Runner)
+        run: |
+          if grep -q "build_runner" pubspec.yaml 2>/dev/null; then
+            flutter pub run build_runner build --delete-conflicting-outputs
+          fi
+
+      - name: Run Unit Tests
+        run: |
+          if [ -d "test" ] && [ "$(ls -A test 2>/dev/null)" ]; then
+            flutter test
+          else
+            echo "Belum ada file unit test di direktori test/. Melanjutkan build..."
+          fi
+
+      - name: Decode Optional Release Keystore
+        env:
+          CERAH_KEYSTORE_BASE64: ${{ secrets.CERAH_KEYSTORE_BASE64 }}
+          CERAH_KEYSTORE_PASSWORD: ${{ secrets.CERAH_KEYSTORE_PASSWORD }}
+          CERAH_KEY_ALIAS: ${{ secrets.CERAH_KEY_ALIAS }}
+          CERAH_KEY_PASSWORD: ${{ secrets.CERAH_KEY_PASSWORD }}
+        run: |
+          if [ -n "$CERAH_KEYSTORE_BASE64" ] && [ -n "$CERAH_KEYSTORE_PASSWORD" ] && [ -n "$CERAH_KEY_ALIAS" ] && [ -n "$CERAH_KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/cerah-release.jks"
+            printf '%s' "$CERAH_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            echo "CERAH_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+            echo "Release signing keystore configured."
+          else
+            echo "Release keystore secrets not set; using safe debug signing fallback."
+          fi
+
+      - name: Build Tagged Release APK
+        env:
+          CERAH_KEYSTORE_PASSWORD: ${{ secrets.CERAH_KEYSTORE_PASSWORD }}
+          CERAH_KEY_ALIAS: ${{ secrets.CERAH_KEY_ALIAS }}
+          CERAH_KEY_PASSWORD: ${{ secrets.CERAH_KEY_PASSWORD }}
+        run: |
+          build_apk_with_retry() {
+            local max_attempts=3
+            local attempt=1
+            until "$@"; do
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                echo "APK build failed after ${max_attempts} attempts."
+                return 1
+              fi
+              echo "APK build attempt ${attempt} failed (e.g. transient GitHub CDN 618 jwt:expired on sqlite3 hook). Retrying in 5s..."
+              attempt=$((attempt + 1))
+              sleep 5
+            done
+          }
+
+          RAW_TAG="${GITHUB_REF_NAME}"
+          VERSION_NAME="${RAW_TAG#v}"
+          CLEAN_SEMVER="${VERSION_NAME%%-*}"
+          CLEAN_SEMVER="${CLEAN_SEMVER%%+*}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CLEAN_SEMVER"
+          MAJOR=${MAJOR:-1}
+          MINOR=${MINOR:-0}
+          PATCH=${PATCH:-0}
+          BUILD_NUMBER=$(( 10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH ))
+          if [ "$BUILD_NUMBER" -lt 1 ]; then
+            BUILD_NUMBER=1
+          fi
+          echo "Building tagged release ${RAW_TAG} (versionName=${VERSION_NAME}, versionCode=${BUILD_NUMBER})"
+          build_apk_with_retry flutter build apk --release \
+            --build-name="${VERSION_NAME}" \
+            --build-number="${BUILD_NUMBER}" \
+            --dart-define="CERAH_APP_VERSION=${VERSION_NAME}"
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "build/app/outputs/flutter-apk/cerah-${RAW_TAG}.apk"
+
+      - name: Cleanup Temporary Keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/cerah-release.jks"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: release-assets/cerah-${{ github.ref_name }}.apk
+          files: build/app/outputs/flutter-apk/cerah-${{ github.ref_name }}.apk
