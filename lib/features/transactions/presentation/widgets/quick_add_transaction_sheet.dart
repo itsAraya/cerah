@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/models/account_model.dart';
 import '../../../../core/models/category_model.dart';
+import '../../../../core/models/pocket_item_model.dart';
 import '../../../../core/models/pocket_model.dart';
 import '../../../../core/models/receivable_participant_model.dart';
 import '../../../../core/models/transaction_model.dart';
@@ -106,6 +107,7 @@ class _QuickAddTransactionSheetState
   String? _selectedAccountId;
   String? _selectedDestinationAccountId;
   String? _selectedPocketId; // null = Main Pocket
+  final Set<String> _selectedRestockItemIds = <String>{};
   int? _customTimestamp; // null = pakai waktu aktual saat simpan (Create mode)
 
   // State Inline Split Bill (khusus EXPENSE create mode)
@@ -500,6 +502,7 @@ class _QuickAddTransactionSheetState
       _selectedType = newType;
       _errorMessage = null;
       _selectedPocketId = null;
+      _selectedRestockItemIds.clear();
       if (newType != 'EXPENSE') {
         _isSplitBillMode = false;
       }
@@ -1046,6 +1049,9 @@ class _QuickAddTransactionSheetState
         await repo.recordTransaction(
           tx,
           destinationAccountId: resolvedDestId,
+          restockPocketItemIds: _selectedType == 'EXPENSE'
+              ? _selectedRestockItemIds.toList()
+              : const [],
         );
       }
 
@@ -2058,8 +2064,10 @@ class _QuickAddTransactionSheetState
                       fontWeight: FontWeight.w600,
                     ),
                     showCheckmark: false,
-                    onSelected: (_) =>
-                        setState(() => _selectedPocketId = null),
+                    onSelected: (_) => setState(() {
+                      _selectedPocketId = null;
+                      _selectedRestockItemIds.clear();
+                    }),
                   ),
                   ...activePockets.map((pocket) {
                     final isSelected = _selectedPocketId == pocket.id;
@@ -2087,12 +2095,151 @@ class _QuickAddTransactionSheetState
                         fontWeight: FontWeight.w600,
                       ),
                       showCheckmark: false,
-                      onSelected: (_) =>
-                          setState(() => _selectedPocketId = pocket.id),
+                      onSelected: (_) => setState(() {
+                        if (_selectedPocketId != pocket.id) {
+                          _selectedPocketId = pocket.id;
+                          _selectedRestockItemIds.clear();
+                        }
+                      }),
                     );
                   }),
                 ],
               ),
+
+              // Rincian Barang dari Pocket Terpilih (Auto-Restock saat Simpan EXPENSE)
+              if (_selectedType == 'EXPENSE' &&
+                  !_isEditing &&
+                  _selectedPocketId != null)
+                Builder(
+                  builder: (context) {
+                    final pocketItems = ref
+                            .watch(
+                              pocketItemsByPocketProvider(_selectedPocketId!),
+                            )
+                            .value ??
+                        const <PocketItemModel>[];
+                    if (pocketItems.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    final nowMs = ref.watch(currentTimeProvider);
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Container(
+                        key: const Key('quick_add_pocket_items_section'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: palette.backgroundCanvas,
+                          borderRadius: BorderRadius.circular(AppRadii.control),
+                          border: Border.all(color: palette.surfaceBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _QuickAddLabel(
+                              strings.quickAddPocketItemsLabel,
+                              palette: palette,
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: pocketItems.map((item) {
+                                final isSelected =
+                                    _selectedRestockItemIds.contains(item.id);
+                                final isDue = item.isDueAt(nowMs);
+                                final priceText = item.amount > 0
+                                    ? ' • ${CurrencyFormatter.formatRupiah(item.amount)}'
+                                    : '';
+                                final dueSuffix = isDue
+                                    ? ' (${strings.pocketItemNeedToBuyChip})'
+                                    : '';
+                                return FilterChip(
+                                  key: Key(
+                                    'chip_quick_add_pocket_item_${item.id}',
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  side: BorderSide.none,
+                                  showCheckmark: false,
+                                  avatar: Icon(
+                                    isSelected
+                                        ? Icons.check_circle_rounded
+                                        : (isDue
+                                            ? Icons.shopping_bag_outlined
+                                            : Icons
+                                                .check_circle_outline_rounded),
+                                    size: 15,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : (isDue
+                                            ? palette.deficitAlert
+                                            : palette.softContainerText),
+                                  ),
+                                  label: Text(
+                                    '${item.name}$priceText$dueSuffix',
+                                    style: const TextStyle(
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  selected: isSelected,
+                                  selectedColor: palette.positiveIndicator,
+                                  backgroundColor: isDue
+                                      ? palette.deficitBackground
+                                      : palette.softContainer,
+                                  labelStyle: TextStyle(
+                                    color: isSelected
+                                        ? Colors.white
+                                        : (isDue
+                                            ? palette.deficitAlert
+                                            : palette.softContainerText),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  onSelected: (selected) {
+                                    setState(() {
+                                      if (selected) {
+                                        _selectedRestockItemIds.add(item.id);
+                                        if (_noteController.text
+                                            .trim()
+                                            .isEmpty) {
+                                          _noteController.text = item.name;
+                                        }
+                                        if (_amountController.text
+                                                .trim()
+                                                .isEmpty &&
+                                            item.amount > 0) {
+                                          _amountController.text =
+                                              CurrencyFormatter
+                                                  .formatPlainNumber(
+                                            item.amount,
+                                          );
+                                        }
+                                      } else {
+                                        _selectedRestockItemIds.remove(item.id);
+                                      }
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              strings.quickAddPocketItemsHint,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
             ],
 
             if (_errorMessage != null) ...[

@@ -15,7 +15,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/cerah_snackbar.dart';
-import '../../../accounts/presentation/widgets/reconcile_account_sheet.dart';
 import '../../../transactions/presentation/widgets/quick_add_transaction_sheet.dart';
 import '../../../transactions/presentation/widgets/transaction_detail_sheet.dart';
 import '../../../transactions/presentation/widgets/transaction_list_tile.dart';
@@ -125,21 +124,30 @@ class PocketDetailSheet extends ConsumerWidget {
         nowTimestamp: nowMs,
       );
     } else {
-      final recalculatedNextDue =
-          (existingItem.lifespanValue != result.lifespanValue ||
-                  existingItem.lifespanUnit != result.lifespanUnit)
-              ? PocketItemModel.computeNextDueAt(
-                  fromTimestampMs: existingItem.lastRestockedAt,
+      final recalculatedNextDue = result.markDueNow
+          ? nowMs
+          : (!existingItem.isDueBilled &&
+                  existingItem.lifespanValue == result.lifespanValue &&
+                  existingItem.lifespanUnit == result.lifespanUnit)
+              ? existingItem.nextDueAt
+              : PocketItemModel.computeNextDueAt(
+                  fromTimestampMs: existingItem.isDueBilled
+                      ? nowMs
+                      : existingItem.lastRestockedAt,
                   lifespanValue: result.lifespanValue,
                   lifespanUnit: result.lifespanUnit,
-                )
-              : existingItem.nextDueAt;
+                );
       final updated = existingItem.copyWith(
         name: result.name,
         amount: result.amount,
         lifespanValue: result.lifespanValue,
         lifespanUnit: result.lifespanUnit,
+        lastRestockedAt:
+            (!result.markDueNow && existingItem.isDueBilled)
+                ? nowMs
+                : existingItem.lastRestockedAt,
         nextDueAt: recalculatedNextDue,
+        isDueBilled: result.markDueNow,
       );
       await repo.updatePocketItem(updated);
       await repo.processDuePocketItems(nowTimestamp: nowMs);
@@ -422,31 +430,62 @@ class PocketDetailSheet extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Material(
-                  color: palette.softContainer,
-                  borderRadius: BorderRadius.circular(12),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: const Key('btn_open_edit_pocket'),
-                    onTap: () {
-                      final navigator = Navigator.of(context);
-                      final parentContext = navigator.context;
-                      navigator.pop();
-                      showPocketFormBottomSheet(
-                        parentContext,
-                        pocket: currentPocket,
-                      );
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.all(9),
-                      child: Icon(
-                        Icons.edit_outlined,
-                        size: 19,
-                        color: palette.softContainerText,
+                Tooltip(
+                  message: strings.editPocketButton,
+                  child: Material(
+                    color: palette.softContainer,
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const Key('btn_open_edit_pocket'),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        final parentContext = navigator.context;
+                        navigator.pop();
+                        showPocketFormBottomSheet(
+                          parentContext,
+                          pocket: currentPocket,
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(9),
+                        child: Icon(
+                          Icons.edit_outlined,
+                          size: 19,
+                          color: palette.softContainerText,
+                        ),
                       ),
                     ),
                   ),
                 ),
+                if (currentPocket.isActive) ...[
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: strings.closePocketButton,
+                    child: Material(
+                      color: palette.positiveBackground,
+                      borderRadius: BorderRadius.circular(12),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const Key('btn_close_pocket_from_detail'),
+                        onTap: () => _handleClosePocket(
+                          context,
+                          ref,
+                          currentPocket: currentPocket,
+                          liquidAccounts: liquidAccounts,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(9),
+                          child: Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 19,
+                            color: palette.positiveIndicator,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 4),
                 IconButton(
                   key: const Key('btn_close_pocket_detail'),
@@ -559,137 +598,45 @@ class PocketDetailSheet extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
 
-            // Quick Actions (Compact chips consistent with QuickAdd)
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                ActionChip(
-                  key: const Key('btn_edit_pocket_chip'),
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  side: BorderSide.none,
-                  backgroundColor: palette.softContainer,
-                  avatar: Icon(
-                    Icons.edit_outlined,
-                    size: 15,
-                    color: palette.softContainerText,
-                  ),
-                  label: Text(
-                    strings.editPocketButton,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: palette.softContainerText,
-                    ),
-                  ),
-                  onPressed: () {
-                    final navigator = Navigator.of(context);
-                    final parentContext = navigator.context;
-                    navigator.pop();
-                    showPocketFormBottomSheet(
-                      parentContext,
-                      pocket: currentPocket,
-                    );
-                  },
+            // Quick Action: Catat Transaksi untuk Pocket ini
+            ActionChip(
+              key: const Key('btn_record_tx_for_pocket'),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide.none,
+              backgroundColor: palette.softContainer,
+              avatar: Icon(
+                Icons.add_circle_outline_rounded,
+                size: 15,
+                color: palette.primaryAction,
+              ),
+              label: Text(
+                strings.recordForPocketButton,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: palette.primaryAction,
                 ),
-                ActionChip(
-                  key: const Key('btn_record_tx_for_pocket'),
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  side: BorderSide.none,
-                  backgroundColor: palette.softContainer,
-                  avatar: Icon(
-                    Icons.add_circle_outline_rounded,
-                    size: 15,
-                    color: palette.primaryAction,
-                  ),
-                  label: Text(
-                    strings.recordForPocketButton,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: palette.primaryAction,
-                    ),
-                  ),
-                  onPressed: () {
-                    final navigator = Navigator.of(context);
-                    final parentContext = navigator.context;
-                    navigator.pop();
-                    showQuickAddTransactionSheet(
-                      parentContext,
-                      initialType: 'EXPENSE',
-                      initialAccountId: isPayLaterReserve &&
-                              liabilityAccounts.isNotEmpty
-                          ? liabilityAccounts.first.id
-                          : null,
-                      initialPocketId:
-                          isPayLaterReserve ? null : currentPocket.id,
-                    );
-                  },
-                ),
-                if (isPayLaterReserve && liabilityAccounts.isNotEmpty)
-                  ActionChip(
-                    key: const Key('btn_reconcile_paylater_from_pocket'),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    side: BorderSide.none,
-                    backgroundColor: palette.warningBackground,
-                    avatar: Icon(
-                      Icons.tune_rounded,
-                      size: 15,
-                      color: palette.warningText,
-                    ),
-                    label: Text(
-                      strings.reconcilePayLaterButton,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: palette.warningText,
-                      ),
-                    ),
-                    onPressed: () {
-                      final navigator = Navigator.of(context);
-                      final parentContext = navigator.context;
-                      navigator.pop();
-                      showReconcileAccountSheet(
-                        parentContext,
-                        account: liabilityAccounts.first,
-                      );
-                    },
-                  ),
-                if (currentPocket.isActive)
-                  ActionChip(
-                    key: const Key('btn_close_pocket_from_detail'),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    side: BorderSide.none,
-                    backgroundColor: palette.positiveBackground,
-                    avatar: Icon(
-                      Icons.check_circle_outline_rounded,
-                      size: 15,
-                      color: palette.positiveIndicator,
-                    ),
-                    label: Text(
-                      strings.closePocketButton,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: palette.positiveIndicator,
-                      ),
-                    ),
-                    onPressed: () => _handleClosePocket(
-                      context,
-                      ref,
-                      currentPocket: currentPocket,
-                      liquidAccounts: liquidAccounts,
-                    ),
-                  ),
-              ],
+              ),
+              onPressed: () {
+                final navigator = Navigator.of(context);
+                final parentContext = navigator.context;
+                navigator.pop();
+                showQuickAddTransactionSheet(
+                  parentContext,
+                  initialType: 'EXPENSE',
+                  initialAccountId: isPayLaterReserve &&
+                          liabilityAccounts.isNotEmpty
+                      ? liabilityAccounts.first.id
+                      : null,
+                  initialPocketId:
+                      isPayLaterReserve ? null : currentPocket.id,
+                );
+              },
             ),
 
-            // Section: Rincian Barang & Masa Pakai (non-DEBT_RECEIVABLE)
-            if (!isDebtReceivable) ...[
+            // Section: Rincian Barang & Masa Pakai (bukan Piutang & bukan PayLater)
+            if (!isDebtReceivable && !isPayLaterReserve) ...[
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -868,52 +815,16 @@ class PocketDetailSheet extends ConsumerWidget {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 6),
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            FilledButton.tonalIcon(
-                              key: Key('btn_restock_item_${item.id}'),
-                              style: FilledButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                backgroundColor: isDue
-                                    ? palette.primaryAction
-                                    : palette.softContainer,
-                                foregroundColor: isDue
-                                    ? (palette.isDark
-                                        ? const Color(0xFF081E2E)
-                                        : Colors.white)
-                                    : palette.softContainerText,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                              ),
-                              onPressed: () => _handleRestockItem(
-                                context,
-                                ref,
-                                item: item,
-                                liquidAccounts: liquidAccounts,
-                              ),
-                              icon: const Icon(
-                                Icons.shopping_cart_checkout_rounded,
-                                size: 15,
-                              ),
-                              label: Text(
-                                strings.restockItemButton,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            const Spacer(),
                             IconButton(
                               key: Key('btn_edit_item_${item.id}'),
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints.tightFor(
-                                width: 32,
-                                height: 32,
+                                width: 34,
+                                height: 34,
                               ),
                               tooltip: strings.editPocketItemTitle,
                               onPressed: () => _openAddOrEditItemDialog(
@@ -924,16 +835,50 @@ class PocketDetailSheet extends ConsumerWidget {
                               ),
                               icon: Icon(
                                 Icons.edit_outlined,
-                                size: 17,
+                                size: 18,
                                 color: palette.textSecondary,
                               ),
                             ),
+                            const SizedBox(width: 4),
+                            Tooltip(
+                              message: strings.restockItemButton,
+                              child: Material(
+                                color: isDue
+                                    ? palette.primaryAction
+                                    : palette.softContainer,
+                                borderRadius: BorderRadius.circular(10),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  key: Key('btn_restock_item_${item.id}'),
+                                  onTap: () => _handleRestockItem(
+                                    context,
+                                    ref,
+                                    item: item,
+                                    liquidAccounts: liquidAccounts,
+                                  ),
+                                  child: SizedBox(
+                                    width: 34,
+                                    height: 34,
+                                    child: Icon(
+                                      Icons.shopping_cart_checkout_rounded,
+                                      size: 17,
+                                      color: isDue
+                                          ? (palette.isDark
+                                              ? const Color(0xFF081E2E)
+                                              : Colors.white)
+                                          : palette.softContainerText,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
                             IconButton(
                               key: Key('btn_delete_item_${item.id}'),
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints.tightFor(
-                                width: 32,
-                                height: 32,
+                                width: 34,
+                                height: 34,
                               ),
                               tooltip: strings.deleteButton,
                               onPressed: () => _handleDeleteItem(
@@ -943,7 +888,7 @@ class PocketDetailSheet extends ConsumerWidget {
                               ),
                               icon: Icon(
                                 Icons.delete_outline_rounded,
-                                size: 17,
+                                size: 18,
                                 color: palette.deficitAlert,
                               ),
                             ),
@@ -1073,7 +1018,7 @@ class _PocketItemFormDialogState extends State<_PocketItemFormDialog> {
   late final TextEditingController _amountController;
   late final TextEditingController _lifespanController;
   late String _lifespanUnit;
-  bool _markDueNow = false;
+  late bool _markDueNow;
   String? _error;
 
   bool get _isEdit => widget.existingItem != null;
@@ -1092,6 +1037,7 @@ class _PocketItemFormDialogState extends State<_PocketItemFormDialog> {
       text: (item?.lifespanValue ?? 2).clamp(1, 999).toString(),
     );
     _lifespanUnit = item?.lifespanUnit ?? PocketModel.periodUnitWeek;
+    _markDueNow = item?.isDueBilled ?? true;
   }
 
   @override
@@ -1252,30 +1198,71 @@ class _PocketItemFormDialogState extends State<_PocketItemFormDialog> {
                 ),
               ],
             ),
-            if (!_isEdit) ...[
-              const SizedBox(height: 12),
-              SwitchListTile.adaptive(
-                key: const Key('switch_item_due_now'),
-                contentPadding: EdgeInsets.zero,
-                value: _markDueNow,
-                onChanged: (v) => setState(() => _markDueNow = v),
-                title: Text(
-                  strings.pocketItemMarkDueNowTitle,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                subtitle: Text(
-                  strings.pocketItemMarkDueNowSubtitle,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: palette.textSecondary,
-                  ),
-                ),
+            const SizedBox(height: 12),
+            Text(
+              strings.pocketItemMarkDueNowTitle,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: palette.textSecondary,
               ),
-            ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  key: const Key('chip_item_status_need_buy'),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  side: BorderSide.none,
+                  showCheckmark: false,
+                  selected: _markDueNow,
+                  selectedColor: palette.deficitAlert,
+                  backgroundColor: palette.softContainer,
+                  label: Text(strings.pocketItemNeedToBuyChip),
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _markDueNow
+                        ? Colors.white
+                        : palette.softContainerText,
+                  ),
+                  onSelected: (_) => setState(() => _markDueNow = true),
+                ),
+                ChoiceChip(
+                  key: const Key('chip_item_status_bought'),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  side: BorderSide.none,
+                  showCheckmark: false,
+                  selected: !_markDueNow,
+                  selectedColor: palette.positiveIndicator,
+                  backgroundColor: palette.softContainer,
+                  label: Text(strings.pocketItemAlreadyBoughtChip),
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: !_markDueNow
+                        ? Colors.white
+                        : palette.softContainerText,
+                  ),
+                  onSelected: (_) => setState(() => _markDueNow = false),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _markDueNow
+                  ? strings.pocketItemNeedToBuyDesc
+                  : strings.pocketItemAlreadyBoughtDesc,
+              style: TextStyle(
+                fontSize: 11,
+                color: palette.textSecondary,
+                height: 1.3,
+              ),
+            ),
           ],
         ),
       ),

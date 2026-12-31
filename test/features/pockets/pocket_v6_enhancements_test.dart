@@ -147,13 +147,15 @@ void main() {
       var pocket = (await repo.getPockets())
           .firstWhere((p) => p.id == 'p_monthly_utils');
       expect(pocket.targetAmount, equals(100000));
+      expect(pocket.allocatedAmount, equals(80000));
 
-      // Hari ke-15: Sabun (14 hari) habis -> targetAmount +15.000 = 115.000
+      // Hari ke-15: Sabun (14 hari) habis -> targetAmount +15.000 = 115.000 & allocatedAmount +15.000 = 95.000
       final day15 = fixedNow + (15 * PocketItemModel.msPerDay);
       expect(await repo.processDuePocketItems(nowTimestamp: day15), equals(1));
       pocket = (await repo.getPockets())
           .firstWhere((p) => p.id == 'p_monthly_utils');
       expect(pocket.targetAmount, equals(115000));
+      expect(pocket.allocatedAmount, equals(95000));
 
       // Idempotent: dipanggil lagi di hari ke-16 tidak menggandakan tagihan Sabun
       final day16 = fixedNow + (16 * PocketItemModel.msPerDay);
@@ -161,15 +163,17 @@ void main() {
       pocket = (await repo.getPockets())
           .firstWhere((p) => p.id == 'p_monthly_utils');
       expect(pocket.targetAmount, equals(115000));
+      expect(pocket.allocatedAmount, equals(95000));
 
-      // Hari ke-32: Shampoo (1 bulan) ikut habis -> targetAmount +35.000 = 150.000
+      // Hari ke-32: Shampoo (1 bulan) ikut habis -> targetAmount +35.000 = 150.000 & allocatedAmount +35.000 = 130.000
       final day32 = fixedNow + (32 * PocketItemModel.msPerDay);
       expect(await repo.processDuePocketItems(nowTimestamp: day32), equals(1));
       pocket = (await repo.getPockets())
           .firstWhere((p) => p.id == 'p_monthly_utils');
       expect(pocket.targetAmount, equals(150000));
+      expect(pocket.allocatedAmount, equals(130000));
 
-      // Restock Sabun + Catat Pengeluaran dari Bank Jago
+      // Restock Sabun + Catat Pengeluaran dari Bank Jago (anti-double-deduction)
       final txId = await repo.restockPocketItem(
         itemId: 'item_sabun',
         nowTimestamp: day32,
@@ -181,7 +185,7 @@ void main() {
       pocket = (await repo.getPockets())
           .firstWhere((p) => p.id == 'p_monthly_utils');
       expect(pocket.targetAmount, equals(135000)); // 150.000 - 15.000
-      expect(pocket.allocatedAmount, equals(65000)); // 80.000 - 15.000
+      expect(pocket.allocatedAmount, equals(115000)); // 130.000 - 15.000 (dikurangi tepat 1x)
 
       final jago = (await repo.getAccounts())
           .firstWhere((a) => a.id == 'account_bank_jago');
@@ -207,6 +211,91 @@ void main() {
       // Restore v6 memulihkan kembali pocket_items
       await backupService.restoreFromJson(jsonStr);
       expect((await repo.getPocketItems('p_monthly_utils')).length, equals(2));
+    });
+
+    test('Tambah barang Butuh Dibeli langsung mengunci kas, & catat record dengan restockPocketItemIds mereset item otomatis', () async {
+      const engine = RecalculationEngine();
+      await repo.reconcileAccountBalance(
+        accountId: 'account_bank_jago',
+        actualBalance: 500000,
+        recordAdjustmentTransaction: false,
+      );
+      await repo.createPocket(
+        const PocketModel(
+          id: 'p_utils_quick',
+          name: 'Monthly Utils',
+          icon: 'shopping_bag',
+          behaviorType: PocketModel.behaviorFixedCommitment,
+          targetAmount: 0,
+          allocatedAmount: 0,
+          isActive: true,
+        ),
+      );
+
+      // Tambah Sabun Rp 15.000 dengan opsi Butuh Dibeli -> target & allocated langsung jadi 15.000, SafeToSpend = 485.000
+      await repo.createPocketItem(
+        PocketItemModel(
+          id: 'item_sabun_q',
+          pocketId: 'p_utils_quick',
+          name: 'Sabun',
+          amount: 15000,
+          lifespanValue: 2,
+          lifespanUnit: PocketModel.periodUnitWeek,
+          lastRestockedAt: fixedNow,
+          nextDueAt: fixedNow,
+          createdAt: fixedNow,
+        ),
+        billImmediatelyIfDue: true,
+        nowTimestamp: fixedNow,
+      );
+
+      var pockets = await repo.getPockets();
+      var utils = pockets.firstWhere((p) => p.id == 'p_utils_quick');
+      expect(utils.targetAmount, equals(15000));
+      expect(utils.allocatedAmount, equals(15000));
+      expect(
+        engine.calculateMainSafeToSpend(
+          accounts: await repo.getAccounts(),
+          pockets: pockets,
+        ),
+        equals(485000),
+      );
+
+      // Catat record dari notif (mis. Indomaret Rp 15.000) sambil pilih item Sabun -> otomatis tandai Sudah Dibeli
+      final purchaseTime = fixedNow + PocketItemModel.msPerDay;
+      await repo.recordTransaction(
+        TransactionModel(
+          id: 'tx_notif_sabun',
+          type: 'EXPENSE',
+          amount: 15000,
+          accountId: 'account_bank_jago',
+          pocketId: 'p_utils_quick',
+          categoryId: 'cat_belanja',
+          merchantOrNote: 'Indomaret',
+          timestamp: purchaseTime,
+        ),
+        restockPocketItemIds: const ['item_sabun_q'],
+      );
+
+      pockets = await repo.getPockets();
+      utils = pockets.firstWhere((p) => p.id == 'p_utils_quick');
+      expect(utils.targetAmount, equals(0));
+      expect(utils.allocatedAmount, equals(0));
+      expect(
+        engine.calculateMainSafeToSpend(
+          accounts: await repo.getAccounts(),
+          pockets: pockets,
+        ),
+        equals(485000), // Tetap 485.000 tanpa double-deduction!
+      );
+
+      final updatedSabun = (await repo.getPocketItems('p_utils_quick')).first;
+      expect(updatedSabun.isDueBilled, isFalse);
+      expect(updatedSabun.lastRestockedAt, equals(purchaseTime));
+      expect(
+        updatedSabun.nextDueAt,
+        equals(purchaseTime + (14 * PocketItemModel.msPerDay)),
+      );
     });
   });
 
@@ -356,6 +445,25 @@ void main() {
 
         expect(find.byType(PocketDetailSheet), findsOneWidget);
         expect(find.byType(PocketFormBottomSheet), findsNothing);
+        // PayLater: tidak menampilkan rincian barang maupun chip Sesuaikan PayLater / Edit duplikat
+        expect(find.byKey(const Key('btn_add_pocket_item')), findsNothing);
+        expect(
+          find.byKey(const Key('btn_reconcile_paylater_from_pocket')),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('btn_edit_pocket_chip')), findsNothing);
+        // Tombol Selesai/Tutup berada di sebelah kanan tombol Edit pada header atas
+        final editRect = tester.getRect(
+          find.byKey(const Key('btn_open_edit_pocket')),
+        );
+        final closePocketRect = tester.getRect(
+          find.byKey(const Key('btn_close_pocket_from_detail')),
+        );
+        expect(closePocketRect.left, greaterThan(editRect.right));
+        expect(
+          (closePocketRect.center.dy - editRect.center.dy).abs(),
+          lessThan(4),
+        );
         expect(
           find.descendant(
             of: find.byType(PocketDetailSheet),
@@ -631,6 +739,46 @@ void main() {
               ),
             );
             await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            // Verifikasi urutan ikon barang: Edit -> Sudah Dibeli (tengah) -> Hapus
+            final editItemRect = tester.getRect(
+              find.byKey(const Key('btn_edit_item_pi_1')),
+            );
+            final restockItemRect = tester.getRect(
+              find.byKey(const Key('btn_restock_item_pi_1')),
+            );
+            final deleteItemRect = tester.getRect(
+              find.byKey(const Key('btn_delete_item_pi_1')),
+            );
+            expect(restockItemRect.left, greaterThan(editItemRect.left));
+            expect(deleteItemRect.left, greaterThan(restockItemRect.left));
+
+            // Verifikasi QuickAdd menampilkan opsi barang saat pocket Monthly Utils dipilih
+            await tester.pumpWidget(
+              await buildApp(
+                db: db,
+                repo: repo,
+                locale: locale,
+                themeMode: mode,
+                home: Scaffold(
+                  body: QuickAddTransactionSheet(
+                    initialAmount: 20000,
+                    initialMerchantOrNote: 'Indomaret',
+                    initialType: 'EXPENSE',
+                    initialPocketId: utilsPocket.id,
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const Key('quick_add_pocket_items_section')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const Key('chip_quick_add_pocket_item_pi_1')),
+              findsOneWidget,
+            );
             expect(tester.takeException(), isNull);
 
             await tester.pumpWidget(

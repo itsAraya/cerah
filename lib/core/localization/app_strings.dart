@@ -1860,10 +1860,23 @@ class AppStrings {
   String get pocketItemLifespanLabel =>
       isEn ? 'Usage Lifespan' : 'Masa Pakai';
   String get pocketItemMarkDueNowTitle =>
-      isEn ? 'Already due / needs restock now' : 'Sudah habis / perlu beli sekarang';
-  String get pocketItemMarkDueNowSubtitle => isEn
-      ? 'Adds this item price to the pocket target bill immediately.'
-      : 'Langsung menambah harga barang ke target tagihan pocket.';
+      isEn ? 'Item Status' : 'Status Barang';
+  String get pocketItemNeedToBuyChip =>
+      isEn ? 'Need to Buy' : 'Butuh Dibeli';
+  String get pocketItemAlreadyBoughtChip =>
+      isEn ? 'Already Bought' : 'Sudah Dibeli';
+  String get pocketItemNeedToBuyDesc => isEn
+      ? 'Adds this price to the pocket target & locked funds immediately.'
+      : 'Langsung menambah target & dana terkunci di pocket sesuai harga barang ini.';
+  String get pocketItemAlreadyBoughtDesc => isEn
+      ? 'Lifespan timer starts now and will auto-add to this pocket when it runs out.'
+      : 'Masa pakai mulai dihitung sekarang dan otomatis masuk tagihan pocket saat habis.';
+  String get quickAddPocketItemsLabel => isEn
+      ? 'Items Bought (Auto-mark as Bought)'
+      : 'Barang yang Dibeli (Otomatis tandai Sudah Dibeli)';
+  String get quickAddPocketItemsHint => isEn
+      ? 'Tap items included in this purchase to reset their lifespan automatically.'
+      : 'Pilih barang yang dibeli pada transaksi ini agar masa pakainya langsung ter-reset.';
   String get pocketItemNameRequiredError =>
       isEn ? 'Item name cannot be empty.' : 'Nama barang tidak boleh kosong.';
   String get pocketItemsEmptyHint => isEn

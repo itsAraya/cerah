@@ -92,6 +92,7 @@ class FinanceRepository {
   Future<void> recordTransaction(
     TransactionModel transaction, {
     String? destinationAccountId,
+    List<String> restockPocketItemIds = const [],
   }) async {
     if (transaction.amount <= 0) {
       throw ArgumentError('Nominal transaksi harus lebih besar dari 0');
@@ -126,6 +127,67 @@ class FinanceRepository {
 
       // 2. Terapkan dampak saldo akun, alokasi pocket, dan siklus
       await _applyTransactionEffectsInTx(effectiveTransaction);
+
+      // 3. Jika user memilih item rincian pocket yang dibeli pada transaksi EXPENSE ini,
+      // otomatis tandai Sudah Dibeli (reset masa pakai & kurangi tagihan jatuh tempo
+      // pada target_amount + lepaskan selisih hemat dari allocated_amount tanpa double-deduction).
+      if (effectiveTransaction.type == 'EXPENSE' &&
+          effectiveTransaction.pocketId != null &&
+          restockPocketItemIds.isNotEmpty) {
+        final targetPocketId = effectiveTransaction.pocketId!;
+        var totalBilledRestocked = 0;
+
+        for (final itemId in restockPocketItemIds.toSet()) {
+          final itemRow = await (db.select(db.pocketItems)
+                ..where((pi) => pi.id.equals(itemId)))
+              .getSingleOrNull();
+          if (itemRow == null || itemRow.pocketId != targetPocketId) continue;
+          final item = itemRow.toModel();
+
+          final nextDue = PocketItemModel.computeNextDueAt(
+            fromTimestampMs: effectiveTransaction.timestamp,
+            lifespanValue: item.lifespanValue,
+            lifespanUnit: item.lifespanUnit,
+          );
+          await (db.update(db.pocketItems)
+                ..where((pi) => pi.id.equals(item.id)))
+              .write(
+            PocketItemsCompanion(
+              lastRestockedAt: Value(effectiveTransaction.timestamp),
+              nextDueAt: Value(nextDue),
+              isDueBilled: const Value(false),
+            ),
+          );
+          if (item.isDueBilled && item.amount > 0) {
+            totalBilledRestocked += item.amount;
+          }
+        }
+
+        if (totalBilledRestocked > 0) {
+          final pocketRow = await (db.select(db.pockets)
+                ..where((p) => p.id.equals(targetPocketId)))
+              .getSingleOrNull();
+          if (pocketRow != null) {
+            // allocatedAmount sudah dikurangi sebesar effectiveTransaction.amount
+            // pada langkah 2; jika estimasi item jatuh tempo lebih besar dari harga beli
+            // aktual, lepaskan selisih hematnya agar saldo terkunci tetap akurat.
+            final surplusLocked =
+                max(0, totalBilledRestocked - effectiveTransaction.amount);
+            await (db.update(db.pockets)
+                  ..where((p) => p.id.equals(pocketRow.id)))
+                .write(
+              PocketsCompanion(
+                targetAmount: Value(
+                  max(0, pocketRow.targetAmount - totalBilledRestocked),
+                ),
+                allocatedAmount: Value(
+                  max(0, pocketRow.allocatedAmount - surplusLocked),
+                ),
+              ),
+            );
+          }
+        }
+      }
     });
   }
 
@@ -1047,6 +1109,8 @@ class FinanceRepository {
             .write(
           PocketsCompanion(
             targetAmount: Value(pocketRow.targetAmount + normalizedItem.amount),
+            allocatedAmount:
+                Value(pocketRow.allocatedAmount + normalizedItem.amount),
           ),
         );
       }
@@ -1091,6 +1155,8 @@ class FinanceRepository {
               .write(
             PocketsCompanion(
               targetAmount: Value(max(0, pocketRow.targetAmount + billedDelta)),
+              allocatedAmount:
+                  Value(max(0, pocketRow.allocatedAmount + billedDelta)),
             ),
           );
         }
@@ -1122,6 +1188,9 @@ class FinanceRepository {
             PocketsCompanion(
               targetAmount: Value(
                 max(0, pocketRow.targetAmount - existing.amount),
+              ),
+              allocatedAmount: Value(
+                max(0, pocketRow.allocatedAmount - existing.amount),
               ),
             ),
           );
@@ -1175,6 +1244,7 @@ class FinanceRepository {
             .write(
           PocketsCompanion(
             targetAmount: Value(pocket.targetAmount + entry.value),
+            allocatedAmount: Value(pocket.allocatedAmount + entry.value),
           ),
         );
       }
@@ -1235,6 +1305,9 @@ class FinanceRepository {
 
       if (item.isDueBilled && item.amount > 0) {
         updatedTarget = max(0, updatedTarget - item.amount);
+        // Kurangi dana terkunci tepat sekali (baik saat Restock Saja maupun saat
+        // Restock + Catat Pengeluaran agar tidak pernah terjadi double-deduction).
+        updatedAllocated = max(0, updatedAllocated - item.amount);
       }
 
       String? createdTxId;
@@ -1286,7 +1359,11 @@ class FinanceRepository {
             balance: Value(account.balance - item.amount),
           ),
         );
-        updatedAllocated = max(0, updatedAllocated - item.amount);
+        // Jika item belum berstatus isDueBilled (restock lebih awal), kurangi
+        // allocatedAmount sebesar harga barang sekarang.
+        if (!item.isDueBilled) {
+          updatedAllocated = max(0, updatedAllocated - item.amount);
+        }
       }
 
       if (updatedTarget != pocket.targetAmount ||
