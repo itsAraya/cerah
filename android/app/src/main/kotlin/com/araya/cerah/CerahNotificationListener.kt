@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -262,18 +263,43 @@ class CerahNotificationListener : NotificationListenerService() {
             return true
         }
 
-        private val SENSITIVE_OR_PROMO_REGEX = Regex(
-            pattern = """\b(otp|kode\s+verifikasi|verification\s+code|kode\s+rahasia|pin|password|rahasia|jangan\s+berikan|promo|diskon|cashback\s+hingga|voucher)\b""",
+        private val PROMO_CHANNEL_REGEX = Regex(
+            pattern = """(promo|promosi|marketing|campaign|advert|ads\b|_ads|ads_|offer|deals?|discount|diskon|voucher|banner|broadcast|newsletter|recommend|info_produk|product_info|promo_notif|engagement|tips)""",
+            options = setOf(RegexOption.IGNORE_CASE),
+        )
+
+        private val SENSITIVE_REGEX = Regex(
+            pattern = """\b(otp|kode\s+verifikasi|verification\s+code|kode\s+rahasia|kode\s+keamanan|security\s+code|pin|password|passcode|kata\s+sandi|rahasia|jangan\s+berikan|do\s+not\s+share|never\s+share)\b""",
+            options = setOf(RegexOption.IGNORE_CASE),
+        )
+
+        private val PROMO_OR_MARKETING_REGEX = Regex(
+            pattern = """\b(promo|promosi|promos|diskon|discount|discounts|voucher|kupon|coupon|coupons|deals?|flash\s*sale|big\s*sale|super\s*sale|mega\s*sale|birthday\s+sale|harbolnas|cashback|potongan\s+harga|potongan\s+langsung|ekstra\s+potongan|extra\s+off|gratis\s+ongkir|free\s+ongkir|free\s+delivery|free\s+shipping|bebas\s+ongkir|bebas\s+biaya|tanpa\s+biaya|gratis\s+admin|biaya\s+admin\s+cuma|hadiah|giveaway|undian|menangkan|nikmati|dapatkan|raih|klaim|claim|serbu|buruan|jangan\s+lewatkan|don'?t\s+miss|limited\s+time|penawaran|offers?|special\s+(?:offer|discount|promo|deal)|eksklusif|exclusive|curated|recap|wrapped|discover\s+(?:cashback|promo|deals?|offers?|rewards?)|enjoy\s+(?:special|exclusive|up\s+to|cashback|discounts?|promo|free|your)|check\s+out|cek\s+sekarang|klik\s+di\s+sini|tunggu\s+apa\s+lagi|makin\s+hemat|lebih\s+hemat|hemat\s+(?:hingga|sampai|s[/.]?d|up\s+to)|save\s+up\s+to|kode\s+promo|promo\s+code|pakai\s+kode|use\s+code|lebih\s+murah|paling\s+murah|turun\s+harga|hangus|hampir\s+kedaluwarsa|rewards?|dana\s+kaget|dana\s+deals|dana\s+cicil|dana\s+emas|dana\s+poly|shopee\s+live|shopee\s+video|koin\s+shopee|gopay\s+coins|spinjam|gopay\s+pinjam|briguna|grabunlimited|ajak\s+teman|referral|informasi\s+harga|update\s+harga|harga\s+beli|harga\s+jual|harga\s+emas|tabungan\s+emas|investasi\s+emas|cicil\s+emas|gadai\s+emas|kurs\s+(?:paket|hari\s+ini|jual|beli|valas)|suku\s+bunga|bunga\s+(?:hingga|rendah)|imbal\s+hasil|reksa\s*dana|deposito|pembiayaan\s+syariah|kartu\s+pembiayaan|pinjaman\s+tunai|plafon|tenor|limit\s+(?:hingga|sampai|s[/.]?d|kredit|pinjaman|spaylater|paylater|gopay|dana|kamu|anda|naik|up\s+to)|aktifkan\s+(?:sekarang|dana|spaylater|gopay|jago)|ajukan\s+(?:sekarang|kredit|pinjaman)|daftar\s+sekarang|buka\s+rekening|langganan\s+\w+\s+cuma)\b|(?:\b(?:dp|cicilan|bunga)\s+0%|\bhemat\s+\d+%)""",
+            options = setOf(RegexOption.IGNORE_CASE),
+        )
+
+        private val NON_COMPLETED_OR_REMINDER_REGEX = Regex(
+            pattern = """\b(menunggu\s+pembayaran|belum\s+dibayar|segera\s+bayar|selesaikan\s+pembayaran|complete\s+your\s+payment|awaiting\s+payment|pending\s+payment|pay\s+before|bayar\s+sebelum|jatuh\s+tempo|due\s+date|pengingat\s+tagihan|bill\s+reminder|jangan\s+lupa\s+bayar|terhindar\s+dari\s+denda|keranjang(?:mu)?|check\s*out\s+sekarang|sedang\s+dikirim|dalam\s+pengiriman|pesanan\s+(?:tiba|dikirim|dibatalkan|selesai)|nilai\s+produk|beri\s+penilaian|dibatalkan|transaksi\s+gagal|pembayaran\s+gagal|transfer\s+gagal|gagal\s+diproses|failed|declined|cancelled|canceled|expired|kadaluarsa|kedaluwarsa)\b""",
+            options = setOf(RegexOption.IGNORE_CASE),
+        )
+
+        private val PROMO_AMOUNT_PHRASE_REGEX = Regex(
+            pattern = """(?:\b(?:hingga|sampai(?:\s+dengan)?|s[/.]?d\.?|up\s+to|mulai(?:\s+dari)?|starting\s+(?:from|at)|cuma|hanya|only)\s+(?:rp|idr)\.?\s*\d)|(?:\b(?:rp|idr)\.?\s*\d[\d.,]*(?:[.,]-|-)?(?:\s*(?:ribu|rb|juta|jt|miliar|milyar|triliun|million|thousand|billion)\b|(?:k|m|b)\b|\s*/\s*(?:gram|gr|g|bulan|bln|hari|tahun|thn|pcs|pack|kg|liter|porsi|org|orang|month|day|year|sar|usd)\b))""",
+            options = setOf(RegexOption.IGNORE_CASE),
+        )
+
+        private val NON_TRANSACTION_AMOUNT_SUFFIX_REGEX = Regex(
+            pattern = """^(?:\s*(?:ribu|rb|juta|jt|miliar|milyar|triliun|million|thousand|billion)\b|(?:k|m|b)\b|\s*/\s*(?:gram|gr|g|bulan|bln|hari|tahun|thn|pcs|pack|kg|liter|porsi|org|orang|month|day|year|sar|usd)\b)""",
             options = setOf(RegexOption.IGNORE_CASE),
         )
 
         private val INCOME_KEYWORD_REGEX = Regex(
-            pattern = """\b(transfer\s+masuk|uang\s+masuk|menerima|diterima|kredit|top\s*up\s+berhasil|you\s+received|received|credited|incoming\s+transfer|top\s*up\s+successful|transferred\s+to\s+you)\b""",
+            pattern = """\b(transfer\s+masuk|uang\s+masuk|dana\s+masuk|saldo\s+masuk|saldo\s+\w*\s*bertambah|(?:kamu|anda)\s+menerima|menerima\s+(?:transfer|uang|dana|saldo|pembayaran|(?:rp|idr)\.?\s*\d+)|(?:dapat|mendapat|mendapatkan)\s+transfer|(?:berhasil|telah)\s+diterima|diterima\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|mutasi\s+kredit|kredit\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|top\s*up\b[^\n]{0,50}\b(?:berhasil|sukses|successful|completed)|isi\s+saldo\b[^\n]{0,50}\b(?:berhasil|sukses|successful)|pengembalian\s+dana|refund\b[^\n]{0,50}\b(?:berhasil|sukses|masuk|completed|credited)|you\s+(?:have\s+)?received|received\s+(?:(?:rp|idr)\.?\s*\d+|a\s+transfer|money|payment)|credited|incoming\s+transfer|money\s+in|transferred\s+to\s+you)\b""",
             options = setOf(RegexOption.IGNORE_CASE),
         )
 
         private val EXPENSE_KEYWORD_REGEX = Regex(
-            pattern = """\b(pembayaran|berhasil\s+bayar|qris|transfer\s+ke|debit|pembelian|terpotong|you\s+have\s+paid|paid|payment|spent|transferred|transfer\s+to|sent|debited|purchase|charged)\b""",
+            pattern = """\b(pembayaran\s+(?:qris|berhasil|sukses|selesai|sebesar|senilai|dana|gopay|shopeepay|spaylater|(?:rp|idr)\.?\s*\d+)|pembayaran\b[^\n]{0,60}\b(?:berhasil|sukses|selesai|dibayar)|berhasil\s+(?:bayar|membayar|dibayar|beli|membeli|transfer|kirim\s+uang)|bayar\b[^\n]{0,60}\b(?:berhasil|sukses)|telah\s+(?:membayar|dibayar|terbayar|terpotong|dideb[ie]t|ditransfer)|kamu\s+(?:membayar|bayar)\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|pembelian\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|pembelian\b[^\n]{0,60}\b(?:berhasil|sukses|selesai)|transfer\s+(?:ke|berhasil|sukses|keluar|sebesar|senilai|(?:rp|idr)\.?\s*\d+)|kirim\s+uang\b[^\n]{0,60}\b(?:berhasil|sukses)|transaksi\b[^\n]{0,60}\b(?:berhasil|sukses)|tarik\s+tunai\b[^\n]{0,50}\b(?:berhasil|sukses|(?:rp|idr)\.?\s*\d+)|penarikan\s+tunai\b[^\n]{0,50}\b(?:berhasil|sukses|(?:rp|idr)\.?\s*\d+)|terpotong|mutasi\s+deb[ie]t|deb[ie]t\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|qris\b[^\n]{0,60}\b(?:berhasil|sukses|(?:rp|idr)\.?\s*\d+)|you\s+(?:have\s+)?paid|paid\s+(?:(?:rp|idr)\.?\s*\d+|sebesar)|payment\s+(?:of|successful|completed|to)|payment\b[^\n]{0,60}\b(?:successful|completed|confirmed)|you\s+(?:have\s+)?spent|spent\s+(?:rp|idr)\.?\s*\d+|you\s+(?:have\s+)?transferred|transferred\s+(?:rp|idr)\.?\s*\d+|transfer\s+to\b[^\n]{0,60}\b(?:successful|completed|(?:rp|idr)\.?\s*\d+)|you\s+(?:have\s+)?sent|sent\s+(?:rp|idr)\.?\s*\d+|debited|(?:has\s+been\s+|was\s+)?charged|charged\s+(?:rp|idr)\.?\s*\d+|purchase\b[^\n]{0,60}\b(?:successful|completed|confirmed))\b""",
             options = setOf(RegexOption.IGNORE_CASE),
         )
 
@@ -368,6 +394,10 @@ class CerahNotificationListener : NotificationListenerService() {
 
         // Baca konten hanya ke variabel lokal RAM menggunakan getCharSequence (aman untuk SpannableString)
         val extras = sbn.notification.extras ?: return
+        if (isPromotionalNotificationMetadata(sbn.notification, extras)) {
+            return
+        }
+
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
@@ -405,6 +435,51 @@ class CerahNotificationListener : NotificationListenerService() {
         return prefs.getStringSet(KEY_WHITELIST, emptySet()) ?: emptySet()
     }
 
+    private fun isPromotionalNotificationMetadata(
+        notification: Notification,
+        extras: Bundle,
+    ): Boolean {
+        val category = notification.category
+        if (category == Notification.CATEGORY_PROMO ||
+            category == Notification.CATEGORY_RECOMMENDATION
+        ) {
+            return true
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channelId = notification.channelId?.trim().orEmpty()
+            if (channelId.isNotEmpty() && PROMO_CHANNEL_REGEX.containsMatchIn(channelId)) {
+                return true
+            }
+        }
+
+        val template = extras.getString(Notification.EXTRA_TEMPLATE)
+        if (template != null && template.contains("BigPictureStyle", ignoreCase = true)) {
+            return true
+        }
+
+        @Suppress("DEPRECATION")
+        if (extras.get(Notification.EXTRA_PICTURE) != null) {
+            return true
+        }
+
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            extras.get(Notification.EXTRA_PICTURE_ICON) != null
+        ) {
+            return true
+        }
+
+        return false
+    }
+
+    private fun isSensitiveOrNonTransaction(combined: String): Boolean {
+        return SENSITIVE_REGEX.containsMatchIn(combined) ||
+            PROMO_OR_MARKETING_REGEX.containsMatchIn(combined) ||
+            NON_COMPLETED_OR_REMINDER_REGEX.containsMatchIn(combined) ||
+            PROMO_AMOUNT_PHRASE_REGEX.containsMatchIn(combined)
+    }
+
     private fun parseNotificationInMemory(
         packageName: String,
         title: String,
@@ -417,21 +492,20 @@ class CerahNotificationListener : NotificationListenerService() {
         }
         if (combined.isEmpty()) return null
 
-        // Tolak keras OTP, kode verifikasi, PIN, password, dan promo
-        if (SENSITIVE_OR_PROMO_REGEX.containsMatchIn(combined)) {
+        // Tolak keras OTP, kredensial, promo/iklan, pengingat belum dibayar, dan nominal marketing
+        if (isSensitiveOrNonTransaction(combined)) {
             return null
+        }
+
+        // Wajib cocok dengan sinyal transaksi nyata (tanpa fallback buta ke EXPENSE)
+        val type = when {
+            INCOME_KEYWORD_REGEX.containsMatchIn(combined) -> "INCOME"
+            EXPENSE_KEYWORD_REGEX.containsMatchIn(combined) -> "EXPENSE"
+            else -> return null
         }
 
         val amount = extractAmount(combined) ?: return null
         if (amount <= 0L) return null
-
-        val type = if (INCOME_KEYWORD_REGEX.containsMatchIn(combined)) {
-            "INCOME"
-        } else if (EXPENSE_KEYWORD_REGEX.containsMatchIn(combined)) {
-            "EXPENSE"
-        } else {
-            "EXPENSE"
-        }
 
         val merchant = extractMerchant(body, type) ?: extractMerchant(title, type)
         val accountId = mapPackageToAccountId(packageName, combined)
@@ -450,6 +524,12 @@ class CerahNotificationListener : NotificationListenerService() {
 
         var fallbackAmount: Long? = null
         for (match in matches) {
+            val endIndex = match.range.last + 1
+            val suffixContext = if (endIndex < text.length) text.substring(endIndex) else ""
+            if (NON_TRANSACTION_AMOUNT_SUFFIX_REGEX.containsMatchIn(suffixContext)) {
+                continue
+            }
+
             val parsed = parseRupiahTokenToLong(match.value) ?: continue
             val start = match.range.first
             val lookbackStart = if (start >= 24) start - 24 else 0

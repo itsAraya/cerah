@@ -61,24 +61,48 @@ class BankNotificationParser {
     'id.flip',
   };
 
-  /// Penjaga OTP, kredensial, dan notifikasi promosi non-transaksi.
+  /// Penjaga OTP, PIN, dan kredensial sensitif (mutlak ditolak).
   /// Menggunakan word-boundary agar tidak salah memblokir kata normal seperti "kopi"/"topping".
-  static final RegExp _sensitiveOrPromoRegex = RegExp(
-    r'\b(otp|kode\s+verifikasi|verification\s+code|kode\s+rahasia|pin|password|rahasia|jangan\s+berikan|promo|diskon|cashback\s+hingga|voucher)\b',
+  static final RegExp _sensitiveRegex = RegExp(
+    r'\b(otp|kode\s+verifikasi|verification\s+code|kode\s+rahasia|kode\s+keamanan|security\s+code|pin|password|passcode|kata\s+sandi|rahasia|jangan\s+berikan|do\s+not\s+share|never\s+share)\b',
+    caseSensitive: false,
+  );
+
+  /// Penjaga notifikasi iklan, promo, cashback, penawaran produk, investasi, dan info harga/kurs.
+  static final RegExp _promoOrMarketingRegex = RegExp(
+    r'\b(promo|promosi|promos|diskon|discount|discounts|voucher|kupon|coupon|coupons|deals?|flash\s*sale|big\s*sale|super\s*sale|mega\s*sale|birthday\s+sale|harbolnas|cashback|potongan\s+harga|potongan\s+langsung|ekstra\s+potongan|extra\s+off|gratis\s+ongkir|free\s+ongkir|free\s+delivery|free\s+shipping|bebas\s+ongkir|bebas\s+biaya|tanpa\s+biaya|gratis\s+admin|biaya\s+admin\s+cuma|hadiah|giveaway|undian|menangkan|nikmati|dapatkan|raih|klaim|claim|serbu|buruan|jangan\s+lewatkan|don\x27?t\s+miss|limited\s+time|penawaran|offers?|special\s+(?:offer|discount|promo|deal)|eksklusif|exclusive|curated|recap|wrapped|discover\s+(?:cashback|promo|deals?|offers?|rewards?)|enjoy\s+(?:special|exclusive|up\s+to|cashback|discounts?|promo|free|your)|check\s+out|cek\s+sekarang|klik\s+di\s+sini|tunggu\s+apa\s+lagi|makin\s+hemat|lebih\s+hemat|hemat\s+(?:hingga|sampai|s[/.]?d|up\s+to)|save\s+up\s+to|kode\s+promo|promo\s+code|pakai\s+kode|use\s+code|lebih\s+murah|paling\s+murah|turun\s+harga|hangus|hampir\s+kedaluwarsa|rewards?|dana\s+kaget|dana\s+deals|dana\s+cicil|dana\s+emas|dana\s+poly|shopee\s+live|shopee\s+video|koin\s+shopee|gopay\s+coins|spinjam|gopay\s+pinjam|briguna|grabunlimited|ajak\s+teman|referral|informasi\s+harga|update\s+harga|harga\s+beli|harga\s+jual|harga\s+emas|tabungan\s+emas|investasi\s+emas|cicil\s+emas|gadai\s+emas|kurs\s+(?:paket|hari\s+ini|jual|beli|valas)|suku\s+bunga|bunga\s+(?:hingga|rendah)|imbal\s+hasil|reksa\s*dana|deposito|pembiayaan\s+syariah|kartu\s+pembiayaan|pinjaman\s+tunai|plafon|tenor|limit\s+(?:hingga|sampai|s[/.]?d|kredit|pinjaman|spaylater|paylater|gopay|dana|kamu|anda|naik|up\s+to)|aktifkan\s+(?:sekarang|dana|spaylater|gopay|jago)|ajukan\s+(?:sekarang|kredit|pinjaman)|daftar\s+sekarang|buka\s+rekening|langganan\s+\w+\s+cuma)\b|(?:\b(?:dp|cicilan|bunga)\s+0%|\bhemat\s+\d+%)',
+    caseSensitive: false,
+  );
+
+  /// Penjaga notifikasi belum dibayar, pengingat jatuh tempo, gagal, batal, atau status pengiriman.
+  static final RegExp _nonCompletedOrReminderRegex = RegExp(
+    r'\b(menunggu\s+pembayaran|belum\s+dibayar|segera\s+bayar|selesaikan\s+pembayaran|complete\s+your\s+payment|awaiting\s+payment|pending\s+payment|pay\s+before|bayar\s+sebelum|jatuh\s+tempo|due\s+date|pengingat\s+tagihan|bill\s+reminder|jangan\s+lupa\s+bayar|terhindar\s+dari\s+denda|keranjang(?:mu)?|check\s*out\s+sekarang|sedang\s+dikirim|dalam\s+pengiriman|pesanan\s+(?:tiba|dikirim|dibatalkan|selesai)|nilai\s+produk|beri\s+penilaian|dibatalkan|transaksi\s+gagal|pembayaran\s+gagal|transfer\s+gagal|gagal\s+diproses|failed|declined|cancelled|canceled|expired|kadaluarsa|kedaluwarsa)\b',
+    caseSensitive: false,
+  );
+
+  /// Frasa nominal promosi/rentang/singkatan/harga per satuan (bukan nominal transaksi nyata).
+  static final RegExp _promoAmountPhraseRegex = RegExp(
+    r'(?:\b(?:hingga|sampai(?:\s+dengan)?|s[/.]?d\.?|up\s+to|mulai(?:\s+dari)?|starting\s+(?:from|at)|cuma|hanya|only)\s+(?:rp|idr)\.?\s*\d)|(?:\b(?:rp|idr)\.?\s*\d[\d.,]*(?:[.,]-|-)?(?:\s*(?:ribu|rb|juta|jt|miliar|milyar|triliun|million|thousand|billion)\b|(?:k|m|b)\b|\s*/\s*(?:gram|gr|g|bulan|bln|hari|tahun|thn|pcs|pack|kg|liter|porsi|org|orang|month|day|year|sar|usd)\b))',
+    caseSensitive: false,
+  );
+
+  /// Akhiran satuan/singkatan marketing sesudah token nominal (misal `Million`, `Ribu`, `K`, `/gram`).
+  static final RegExp _nonTransactionAmountSuffixRegex = RegExp(
+    r'^(?:\s*(?:ribu|rb|juta|jt|miliar|milyar|triliun|million|thousand|billion)\b|(?:k|m|b)\b|\s*/\s*(?:gram|gr|g|bulan|bln|hari|tahun|thn|pcs|pack|kg|liter|porsi|org|orang|month|day|year|sar|usd)\b)',
     caseSensitive: false,
   );
 
   /// Penanda uang masuk (`INCOME`) — dievaluasi lebih dulu sebelum penanda pengeluaran.
   /// Mendukung Bahasa Indonesia dan Bahasa Inggris.
   static final RegExp _incomeKeywordRegex = RegExp(
-    r'\b(transfer\s+masuk|uang\s+masuk|menerima|diterima|kredit|top\s*up\s+berhasil|you\s+received|received|credited|incoming\s+transfer|top\s*up\s+successful|transferred\s+to\s+you)\b',
+    r'\b(transfer\s+masuk|uang\s+masuk|dana\s+masuk|saldo\s+masuk|saldo\s+\w*\s*bertambah|(?:kamu|anda)\s+menerima|menerima\s+(?:transfer|uang|dana|saldo|pembayaran|(?:rp|idr)\.?\s*\d+)|(?:dapat|mendapat|mendapatkan)\s+transfer|(?:berhasil|telah)\s+diterima|diterima\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|mutasi\s+kredit|kredit\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|top\s*up\b[^\n]{0,50}\b(?:berhasil|sukses|successful|completed)|isi\s+saldo\b[^\n]{0,50}\b(?:berhasil|sukses|successful)|pengembalian\s+dana|refund\b[^\n]{0,50}\b(?:berhasil|sukses|masuk|completed|credited)|you\s+(?:have\s+)?received|received\s+(?:(?:rp|idr)\.?\s*\d+|a\s+transfer|money|payment)|credited|incoming\s+transfer|money\s+in|transferred\s+to\s+you)\b',
     caseSensitive: false,
   );
 
-  /// Penanda uang keluar (`EXPENSE`).
+  /// Penanda uang keluar (`EXPENSE`) yang terkonfirmasi sebagai transaksi nyata.
   /// Mendukung Bahasa Indonesia dan Bahasa Inggris.
   static final RegExp _expenseKeywordRegex = RegExp(
-    r'\b(pembayaran|berhasil\s+bayar|qris|transfer\s+ke|debit|pembelian|terpotong|you\s+have\s+paid|paid|payment|spent|transferred|transfer\s+to|sent|debited|purchase|charged)\b',
+    r'\b(pembayaran\s+(?:qris|berhasil|sukses|selesai|sebesar|senilai|dana|gopay|shopeepay|spaylater|(?:rp|idr)\.?\s*\d+)|pembayaran\b[^\n]{0,60}\b(?:berhasil|sukses|selesai|dibayar)|berhasil\s+(?:bayar|membayar|dibayar|beli|membeli|transfer|kirim\s+uang)|bayar\b[^\n]{0,60}\b(?:berhasil|sukses)|telah\s+(?:membayar|dibayar|terbayar|terpotong|dideb[ie]t|ditransfer)|kamu\s+(?:membayar|bayar)\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|pembelian\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|pembelian\b[^\n]{0,60}\b(?:berhasil|sukses|selesai)|transfer\s+(?:ke|berhasil|sukses|keluar|sebesar|senilai|(?:rp|idr)\.?\s*\d+)|kirim\s+uang\b[^\n]{0,60}\b(?:berhasil|sukses)|transaksi\b[^\n]{0,60}\b(?:berhasil|sukses)|tarik\s+tunai\b[^\n]{0,50}\b(?:berhasil|sukses|(?:rp|idr)\.?\s*\d+)|penarikan\s+tunai\b[^\n]{0,50}\b(?:berhasil|sukses|(?:rp|idr)\.?\s*\d+)|terpotong|mutasi\s+deb[ie]t|deb[ie]t\s+(?:sebesar|senilai|(?:rp|idr)\.?\s*\d+)|qris\b[^\n]{0,60}\b(?:berhasil|sukses|(?:rp|idr)\.?\s*\d+)|you\s+(?:have\s+)?paid|paid\s+(?:(?:rp|idr)\.?\s*\d+|sebesar)|payment\s+(?:of|successful|completed|to)|payment\b[^\n]{0,60}\b(?:successful|completed|confirmed)|you\s+(?:have\s+)?spent|spent\s+(?:rp|idr)\.?\s*\d+|you\s+(?:have\s+)?transferred|transferred\s+(?:rp|idr)\.?\s*\d+|transfer\s+to\b[^\n]{0,60}\b(?:successful|completed|(?:rp|idr)\.?\s*\d+)|you\s+(?:have\s+)?sent|sent\s+(?:rp|idr)\.?\s*\d+|debited|(?:has\s+been\s+|was\s+)?charged|charged\s+(?:rp|idr)\.?\s*\d+|purchase\b[^\n]{0,60}\b(?:successful|completed|confirmed))\b',
     caseSensitive: false,
   );
 
@@ -167,19 +191,22 @@ class BankNotificationParser {
       return null;
     }
 
-    // 1. OTP & Non-Transaction Guard mutlak
-    if (_sensitiveOrPromoRegex.hasMatch(combined)) {
+    // 1. OTP, Kredensial, Promo/Iklan, Pengingat/Belum Dibayar, & Frasa Nominal Marketing Guard mutlak
+    if (_isSensitiveOrNonTransaction(combined)) {
       return null;
     }
 
-    // 2. Ekstraksi nominal Rupiah murni int (tanpa double)
+    // 2. Deteksi tipe transaksi terkonfirmasi (INCOME vs EXPENSE); tolak jika tidak ada sinyal transaksi nyata
+    final type = detectTransactionType(combined);
+    if (type == null) {
+      return null;
+    }
+
+    // 3. Ekstraksi nominal Rupiah murni int (tanpa double)
     final amount = extractAmount(combined);
     if (amount == null || amount <= 0) {
       return null;
     }
-
-    // 3. Deteksi tipe transaksi (INCOME vs EXPENSE)
-    final type = detectTransactionType(combined);
 
     // 4. Ekstraksi merchant / tujuan (prioritaskan body lalu title)
     final merchant =
@@ -210,6 +237,11 @@ class BankNotificationParser {
 
     int? fallbackAmount;
     for (final match in matches) {
+      final suffixContext = text.substring(match.end);
+      if (_nonTransactionAmountSuffixRegex.hasMatch(suffixContext)) {
+        continue;
+      }
+
       final parsed = _parseRupiahTokenToInt(match.group(0) ?? '');
       if (parsed == null) continue;
 
@@ -224,6 +256,13 @@ class BankNotificationParser {
     }
 
     return fallbackAmount;
+  }
+
+  static bool _isSensitiveOrNonTransaction(String combined) {
+    return _sensitiveRegex.hasMatch(combined) ||
+        _promoOrMarketingRegex.hasMatch(combined) ||
+        _nonCompletedOrReminderRegex.hasMatch(combined) ||
+        _promoAmountPhraseRegex.hasMatch(combined);
   }
 
   /// Mengonversi token seperti `Rp15.000`, `Rp15.000,00`, `IDR 25,000.00`, atau `Rp35.000,-`
@@ -260,15 +299,16 @@ class BankNotificationParser {
     return parsed;
   }
 
-  /// Mendeteksi tipe transaksi (`INCOME` atau `EXPENSE`).
-  static String detectTransactionType(String text) {
+  /// Mendeteksi tipe transaksi terkonfirmasi (`INCOME` atau `EXPENSE`).
+  /// Mengembalikan `null` jika tidak ada kata kunci transaksi nyata (mencegah iklan lolos sebagai EXPENSE).
+  static String? detectTransactionType(String text) {
     if (_incomeKeywordRegex.hasMatch(text)) {
       return 'INCOME';
     }
     if (_expenseKeywordRegex.hasMatch(text)) {
       return 'EXPENSE';
     }
-    return 'EXPENSE';
+    return null;
   }
 
   /// Memetakan [packageName] menjadi ID akun di `DatabaseSeeder` (case-insensitive).

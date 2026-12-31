@@ -81,6 +81,201 @@ void main() {
         );
       }
     });
+
+    test(
+      'Menolak keras iklan, promo, cashback, limit, harga emas, & pengingat dari semua akun (kasus nyata Jago, BYOND BSI, DANA, Shopee, GoPay, BRImo, Grab, Flip)',
+      () {
+        const adAndInfoSamples = [
+          // Kasus nyata screenshot 1 & 2 — Bank Jago Recap & 12.12 Deals
+          (
+            'com.jago.digitalBanking',
+            '👀 Your 2026 story, on display!',
+            'Check out your Jago Recap 2026 and discover cashback of up to Rp324,000!',
+          ),
+          (
+            'com.jago.digitalBanking',
+            '🔥 12.12 Deals: Up to Rp3.6 Million!',
+            'Enjoy special discounts on online shopping and travel bookings with your Jago Card!',
+          ),
+          // Kasus nyata screenshot 3 — BYOND by BSI Cashback Kartika Sari & Hasanah Card Limit
+          (
+            'co.id.bankbsi.superapp',
+            'BELI OLEH-OLEH MAKIN HEMAT DENGAN BYOND by BSI!',
+            'Belanja di Kartika Sari, Nikmati Cashback 10% hingga Rp100 Ribu!',
+          ),
+          (
+            'co.id.bankbsi.superapp',
+            'BSI Hasanah Card sekarang bisa diajukan di BYOND',
+            'Kartu pembiayaan syariah, limit hingga Rp1 Miliar!',
+          ),
+          (
+            'co.id.bankbsi.superapp',
+            'Investasi Emas Pertamamu, Dapat Bonus Rp50.000!',
+            'Prosesnya mudah dan real-time di BYOND by BSI.',
+          ),
+          (
+            'co.id.bankbsi.superapp',
+            'Diskon kurs Paket Riyal hingga Rp200/SAR!',
+            'Tukarkan sekarang sebelum keberangkatan.',
+          ),
+          // Kasus nyata screenshot 4 — BYOND by BSI Informasi Harga Tabungan Emas
+          (
+            'co.id.bankbsi.superapp',
+            'Informasi Harga BSI Tabungan Emas 4 Desember 2026',
+            'Harga Beli: Rp2.295.000,-/gram (Naik Rp20.000,-/gram)*',
+          ),
+          // Iklan & promo DANA
+          (
+            'id.dana',
+            'DANA Kaget!',
+            'Buruan klaim saldo Rp50.000 sebelum kehabisan!',
+          ),
+          (
+            'id.dana',
+            'DANA Cicil',
+            'Aktifkan DANA Cicil sekarang, limit hingga Rp10.000.000!',
+          ),
+          (
+            'id.dana',
+            'Kirim Uang Gratis Admin',
+            'Kirim uang ke semua bank gratis admin hingga Rp25.000!',
+          ),
+          (
+            'id.dana',
+            'DANA eMAS',
+            'Saldo DANA kamu bisa berkembang di DANA eMAS mulai Rp10.000!',
+          ),
+          // Iklan, reminder, unpaid order, & pengiriman Shopee / SPayLater
+          (
+            'com.shopee.id',
+            'Flash Sale Rp1!',
+            'Jangan sampai kehabisan, serbu sekarang di Shopee!',
+          ),
+          (
+            'com.shopee.id',
+            'Keranjangmu Turun Harga!',
+            'Barang di keranjangmu turun harga jadi Rp79.000! Checkout sekarang!',
+          ),
+          (
+            'com.shopee.id',
+            'Limit SPayLater Naik!',
+            'Limit SPayLater kamu naik menjadi Rp5.000.000! Belanja sekarang bayar nanti.',
+          ),
+          (
+            'com.shopee.id',
+            'Pengingat Tagihan SPayLater',
+            'Tagihan SPayLater Rp350.000 akan jatuh tempo tanggal 5. Segera bayar agar terhindar dari denda!',
+          ),
+          (
+            'com.shopee.id',
+            'Menunggu Pembayaran',
+            'Selesaikan pembayaran Rp125.000 sebelum 23:59.',
+          ),
+          (
+            'com.shopee.id',
+            'Pesanan Sedang Dikirim',
+            'Pesananmu senilai Rp85.000 sedang dikirim oleh kurir.',
+          ),
+          (
+            'com.shopee.id',
+            'Pembayaran Gagal',
+            'Pembayaran Rp50.000 di Toko Elektronik gagal diproses.',
+          ),
+          // Iklan GoPay / Gojek, BRImo, Grab, Flip
+          (
+            'com.gojek.app',
+            'GoPay Later Cicilan 0%',
+            'Pakai GoPay Later cicilan 0%, limit hingga Rp10.000.000!',
+          ),
+          (
+            'com.gojek.app',
+            'GoPay Coins',
+            'GoPay Coins kamu Rp5.000 akan segera hangus.',
+          ),
+          (
+            'id.co.bri.brimo',
+            'Reksa Dana BRImo',
+            'Beli Reksa Dana di BRImo mulai Rp10.000!',
+          ),
+          (
+            'id.co.bri.brimo',
+            'BRIguna Digital',
+            'Ajukan BRIguna Digital di BRImo, plafon hingga Rp300.000.000!',
+          ),
+          (
+            'com.grabtaxi.passenger',
+            'GrabUnlimited',
+            'Langganan GrabUnlimited cuma Rp1.000/bulan, gratis ongkir sepuasnya!',
+          ),
+          (
+            'id.flip',
+            'Ajak Teman Pakai Flip',
+            'Ajak teman pakai Flip dan dapatkan bonus saldo Rp50.000!',
+          ),
+          // Pesan non-transaksi generik tanpa kata kerja transaksi (menolak default-allow EXPENSE)
+          (
+            'com.shopee.id',
+            'Rekomendasi Hari Ini',
+            'Ponsel baru seharga Rp2.999.000 tersedia untukmu di aplikasi.',
+          ),
+          (
+            'com.jago.digitalBanking',
+            'Info Kantong Jago',
+            'Target tabungan liburanmu saat ini Rp5.000.000.',
+          ),
+        ];
+
+        for (final (pkg, title, body) in adAndInfoSamples) {
+          final result = BankNotificationParser.parse(
+            packageName: pkg,
+            title: title,
+            body: body,
+          );
+          expect(
+            result,
+            isNull,
+            reason: 'Seharusnya menolak non-transaksi [$pkg] "$title | $body"',
+          );
+        }
+      },
+    );
+
+    test(
+      'extractAmount mengabaikan nominal singkatan marketing (Ribu/Million/Miliar/K) & harga per satuan (/gram, /bulan) namun tetap akurat untuk nominal nyata',
+      () {
+        expect(
+          BankNotificationParser.extractAmount('Up to Rp3.6 Million!'),
+          isNull,
+        );
+        expect(
+          BankNotificationParser.extractAmount('Cashback 10% hingga Rp100 Ribu!'),
+          isNull,
+        );
+        expect(
+          BankNotificationParser.extractAmount('Limit hingga Rp1 Miliar'),
+          isNull,
+        );
+        expect(
+          BankNotificationParser.extractAmount('Promo Rp324K untukmu'),
+          isNull,
+        );
+        expect(
+          BankNotificationParser.extractAmount(
+            'Harga Beli: Rp2.295.000,-/gram (Naik Rp20.000,-/gram)',
+          ),
+          isNull,
+        );
+        expect(
+          BankNotificationParser.extractAmount('Langganan Rp1.000/bulan'),
+          isNull,
+        );
+        // Nominal asli yang diikuti inisial merchant tetap valid
+        expect(
+          BankNotificationParser.extractAmount('Bayar Rp15.000 M. Ali'),
+          equals(15000),
+        );
+      },
+    );
   });
 
   group('BankNotificationParser — Ekstraksi Bank, E-Wallet & Presisi int', () {
@@ -310,6 +505,61 @@ void main() {
         expect(cvMerchant!.amount, equals(42000));
         expect(cvMerchant.type, equals('EXPENSE'));
         expect(cvMerchant.merchantOrNote, equals('CV. Sumber Rejeki'));
+      },
+    );
+
+    test(
+      'Transaksi nyata lintas 8 akun tetap terdeteksi akurat (tanpa false negative pada nama merchant Spesial/Hemat/Untung)',
+      () {
+        final danaSend = BankNotificationParser.parse(
+          packageName: 'id.dana',
+          title: 'DANA',
+          body: 'Kirim Uang Rp50.000 ke Budi Santoso berhasil!',
+        );
+        expect(danaSend, isNotNull);
+        expect(danaSend!.amount, equals(50000));
+        expect(danaSend.type, equals('EXPENSE'));
+        expect(danaSend.merchantOrNote, equals('Budi Santoso'));
+
+        final gopayTopUp = BankNotificationParser.parse(
+          packageName: 'com.gojek.app',
+          title: 'GoPay',
+          body: 'Top up GoPay Rp100.000 dari Bank BCA berhasil.',
+        );
+        expect(gopayTopUp, isNotNull);
+        expect(gopayTopUp!.amount, equals(100000));
+        expect(gopayTopUp.type, equals('INCOME'));
+        expect(gopayTopUp.merchantOrNote, equals('Bank BCA'));
+
+        final brimoDebet = BankNotificationParser.parse(
+          packageName: 'id.co.bri.brimo',
+          title: 'BRImo',
+          body: 'Transaksi Debet Rp50.000 di Warung Spesial Sambal.',
+        );
+        expect(brimoDebet, isNotNull);
+        expect(brimoDebet!.amount, equals(50000));
+        expect(brimoDebet.type, equals('EXPENSE'));
+        expect(brimoDebet.merchantOrNote, equals('Warung Spesial Sambal'));
+
+        final jagoSent = BankNotificationParser.parse(
+          packageName: 'com.jago.digitalBanking',
+          title: 'Jago',
+          body: 'You sent Rp 75.000 to Toko Sumber Untung.',
+        );
+        expect(jagoSent, isNotNull);
+        expect(jagoSent!.amount, equals(75000));
+        expect(jagoSent.type, equals('EXPENSE'));
+        expect(jagoSent.merchantOrNote, equals('Toko Sumber Untung'));
+
+        final shopeePaid = BankNotificationParser.parse(
+          packageName: 'com.shopee.id',
+          title: 'Pembayaran Berhasil',
+          body: 'Rp45.000 telah dibayar ke Warung Hemat Jaya.',
+        );
+        expect(shopeePaid, isNotNull);
+        expect(shopeePaid!.amount, equals(45000));
+        expect(shopeePaid.type, equals('EXPENSE'));
+        expect(shopeePaid.merchantOrNote, equals('Warung Hemat Jaya'));
       },
     );
   });
