@@ -1466,5 +1466,70 @@ void main() {
         await db.close();
       },
     );
+
+    test(
+      'DeviceLocationService.formatLocationLabel menghasilkan format spesifik Kabupaten/Kota, Kelurahan/Kecamatan tanpa duplikasi',
+      () {
+        expect(
+          DeviceLocationService.formatLocationLabel(
+            subAdminArea: 'Kabupaten Sleman',
+            locality: 'Kecamatan Depok',
+            subLocality: 'Condongcatur',
+            adminArea: 'Daerah Istimewa Yogyakarta',
+          ),
+          equals('Sleman, Condongcatur'),
+        );
+
+        expect(
+          DeviceLocationService.formatLocationLabel(
+            subAdminArea: 'Kota Yogyakarta',
+            locality: 'Kec. Gedong Tengen',
+            subLocality: 'Kelurahan Sosromenduran',
+            adminArea: 'Daerah Istimewa Yogyakarta',
+          ),
+          equals('Yogyakarta, Sosromenduran'),
+        );
+
+        expect(
+          DeviceLocationService.formatLocationLabel(
+            subAdminArea: 'Kabupaten Purworejo',
+            locality: 'Kecamatan Kutoarjo',
+            subLocality: null,
+            adminArea: 'Jawa Tengah',
+          ),
+          equals('Purworejo, Kutoarjo'),
+        );
+
+        // Duplikat kota/kecamatan tidak diulang
+        expect(
+          DeviceLocationService.formatLocationLabel(
+            subAdminArea: 'Kota Bandung',
+            locality: 'Bandung',
+            subLocality: null,
+          ),
+          equals('Bandung'),
+        );
+
+        // RT/RW atau angka murni pada subLocality dilewati, fallback ke locality
+        expect(
+          DeviceLocationService.formatLocationLabel(
+            subAdminArea: 'Kab. Sleman',
+            locality: 'Kecamatan Depok',
+            subLocality: 'RW 05',
+          ),
+          equals('Sleman, Depok'),
+        );
+
+        expect(
+          DeviceLocationService.formatLocationLabel(
+            subAdminArea: null,
+            locality: null,
+            subLocality: null,
+            adminArea: null,
+          ),
+          isNull,
+        );
+      },
+    );
   });
 }

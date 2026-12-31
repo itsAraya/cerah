@@ -2110,7 +2110,7 @@ class AppStrings {
   String get locationFieldLabel =>
       isEn ? 'Location (Optional)' : 'Lokasi (Opsional)';
   String get locationFieldHint =>
-      isEn ? 'e.g., Purworejo, Wonosobo' : 'Contoh: Purworejo, Wonosobo';
+      isEn ? 'e.g., Sleman, Condongcatur' : 'Contoh: Sleman, Condongcatur';
   String get detectGpsLocationTooltip =>
       isEn ? 'Auto-fill from GPS' : 'Isi otomatis dari GPS';
   String get locationGpsDesktopSnackbar => isEn

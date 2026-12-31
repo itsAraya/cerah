@@ -31,7 +31,7 @@ typedef ExternalUrlOpener = Future<bool> Function(String url);
 /// - Seluruh channel Android dibungkus guard ketat `if (!kIsWeb && Platform.isAndroid)`.
 class AppUpdateService {
   /// Harus selalu selaras dengan `version:` pada `pubspec.yaml`.
-  static const String defaultAppVersion = '1.1.0';
+  static const String defaultAppVersion = '1.1.1';
 
   /// Diisi otomatis saat build tag GitHub Actions via `--dart-define=CERAH_APP_VERSION=...`.
   static const String compiledAppVersion = String.fromEnvironment(

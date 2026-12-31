@@ -514,19 +514,44 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun formatReadableLocation(address: Address): String? {
-        val rawCandidates = listOfNotNull(
-            address.subAdminArea?.trim(),
-            address.locality?.trim(),
-            address.subLocality?.trim(),
-            address.adminArea?.trim(),
-        ).filter { it.isNotEmpty() }
+    private fun isMeaningfulAreaName(name: String): Boolean {
+        if (name.isBlank()) return false
+        if (name.matches(Regex("^\\d+$"))) return false
+        if (name.matches(Regex("^(RT|RW)\\s*\\d+.*$", RegexOption.IGNORE_CASE))) return false
+        return true
+    }
 
-        if (rawCandidates.isEmpty()) return null
-        val cleaned = rawCandidates.first()
-            .replace(Regex("^(Kabupaten|Kab\\.|Kota)\\s+", RegexOption.IGNORE_CASE), "")
+    private fun cleanAdminAreaPart(raw: String?): String? {
+        val trimmed = raw?.trim() ?: return null
+        if (trimmed.isEmpty()) return null
+        val cleaned = trimmed
+            .replace(
+                Regex(
+                    "^(Kabupaten|Kab\\.|Kota Administrasi|Kota|Kecamatan|Kec\\.|Kelurahan|Kel\\.|Desa|Kalurahan)\\s+",
+                    RegexOption.IGNORE_CASE,
+                ),
+                "",
+            )
             .trim()
-        return cleaned.ifEmpty { rawCandidates.first() }
+        val candidate = cleaned.ifEmpty { trimmed }
+        return if (isMeaningfulAreaName(candidate)) candidate else null
+    }
+
+    private fun formatReadableLocation(address: Address): String? {
+        val cityOrRegency = cleanAdminAreaPart(address.subAdminArea)
+        val district = cleanAdminAreaPart(address.locality)
+        val subDistrict = cleanAdminAreaPart(address.subLocality)
+        val province = cleanAdminAreaPart(address.adminArea)
+
+        val primary = cityOrRegency ?: district ?: subDistrict ?: province ?: return null
+        val specific = listOfNotNull(subDistrict, district)
+            .firstOrNull { !it.equals(primary, ignoreCase = true) }
+
+        return if (specific != null) {
+            "$primary, $specific"
+        } else {
+            primary
+        }
     }
 
     private fun formatFallbackCoords(location: Location): String {
