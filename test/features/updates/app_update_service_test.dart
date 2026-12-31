@@ -187,12 +187,12 @@ void main() {
       SharedPreferences.setMockInitialValues({});
     });
 
-    test('baseline versi rilis perdana selaras di 1.0.0', () async {
-      expect(AppUpdateService.defaultAppVersion, equals('1.0.0'));
+    test('baseline versi rilis selaras di 1.1.0', () async {
+      expect(AppUpdateService.defaultAppVersion, equals('1.1.0'));
       final service = AppUpdateService(debugIsAndroidOverride: false);
-      expect(service.currentVersion, equals('1.0.0'));
-      expect(service.displayVersion, equals('v1.0.0'));
-      expect(await service.resolveInstalledVersion(), equals('1.0.0'));
+      expect(service.currentVersion, equals('1.1.0'));
+      expect(service.displayVersion, equals('v1.1.0'));
+      expect(await service.resolveInstalledVersion(), equals('1.1.0'));
     });
 
     test('throttle 24 jam pada auto-check & bypass pada cek manual', () async {

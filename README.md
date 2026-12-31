@@ -134,13 +134,13 @@ Sebagian besar aplikasi pencatat keuangan hanya menampilkan **total saldo rekeni
 | Modul | Kemampuan Inti |
 | :--- | :--- |
 | **Safe-to-Spend & Income Cycle** | Siklus fleksibel (`14`/`23`/`30`/kustom `1–365` hari), mode `EVENT_DRIVEN` & `FIXED_DATE`, potongan kewajiban otomatis proporsional dengan batas maksimal `100%` (*anti-overdeduction*), serta *Live Simulation Preview*. |
-| **Dynamic Custom Pockets** | 6 tipe perilaku (`FIXED_COMMITMENT`, `INSTALLMENT_RESERVE` akrual PayLater, `SINKING_FUND`, `SPENDING_CAP`, `DEBT_PAYABLE` Hutangku, `DEBT_RECEIVABLE` Piutang), **Hide Pocket** + *Privacy Peek*, **End/Close Pocket** (Cairkan Sisa vs Pengeluaran Penutup), & **Arsip Pocket** (*Selesai/Lunas* vs *Dijeda*). |
-| **Smart Split Bill & Piutang** | Mode **Bagi Rata** (distribusi sisa `+Rp 1` adil) & **Per Pesanan** (struk ShopeeFood/GoFood/Resto, item *shared*, ongkir & diskon via `BigInt` *Largest Remainder*), pelunasan penuh/sebagian per teman tanpa reset siklus, & salin tagihan siap tempel ke WhatsApp. |
-| **Accounts & Reconciliation** | Manajemen akun `LIQUID` & `LIABILITY` dengan proteksi akun default tunggal; **Sesuaikan Saldo** via *Koreksi Langsung* (tanpa mengotori analitik) atau *Transaksi Penyesuaian* non-utama dengan pratinjau langsung selisih & *Safe-to-Spend*. |
-| **Transaction History** | Pencarian real-time, filter Tipe / Periode (*Siklus Ini*, *Bulan Ini*, *Kustom*) / Akun / Kategori, ringkasan arus kas bebas `TRANSFER`, alur `Akun Asal → Akun Tujuan`, serta **Edit & Hapus Atomik** yang me-rollback saldo & alokasi pocket secara presisi. |
+| **Dynamic Custom Pockets** | 6 tipe perilaku (`FIXED_COMMITMENT`, `INSTALLMENT_RESERVE` akrual & riwayat belanja PayLater, `SINKING_FUND`, `SPENDING_CAP`, `DEBT_PAYABLE` Hutangku, `DEBT_RECEIVABLE` Piutang), **Pocket Detail & Rincian Barang/Masa Pakai** (*auto-restock* & penguncian otomatis saat butuh dibeli), **Hide Pocket** + *Privacy Peek*, **End/Close Pocket** (Cairkan Sisa vs Pengeluaran Penutup), & **Arsip Pocket** (*Selesai/Lunas* vs *Dijeda*). |
+| **Smart Split Bill & Piutang** | **Inline Split Bill** langsung di layar Catat Transaksi (Bagi Rata / Custom + kalkulator diskon `%` & *Total Akhir* 100% `int`/`BigInt`) & mode **Per Pesanan** (struk ShopeeFood/GoFood/Resto, item *shared*, ongkir & diskon via *Largest Remainder*), pelunasan per anggota langsung dari tab Pemasukan (grid 2 kolom + auto-disable nominal tak cukup), & salin tagihan siap tempel ke WhatsApp. |
+| **Accounts & Reconciliation** | Manajemen akun `LIQUID` & `LIABILITY` dengan proteksi akun default tunggal; **Sesuaikan Saldo** via *Koreksi Langsung* (tanpa mengotori analitik) atau *Transaksi Penyesuaian* non-utama dengan pratinjau langsung selisih, sinkronisasi otomatis *Cadangan PayLater*, & proyeksi *Safe-to-Spend*. |
+| **Transaction History** | Pencarian real-time (termasuk **Merchant, Catatan, & Lokasi + Android GPS Auto-Fill**), filter Tipe / Periode (*Siklus Ini*, *Bulan Ini*, *Kustom*) / Akun / Kategori, ringkasan arus kas bebas `TRANSFER`, alur `Akun Asal → Akun Tujuan`, serta **Edit & Hapus Atomik** yang me-rollback saldo & alokasi pocket secara presisi. |
 | **OCR, Share-to-Cerah, & QRIS** | **Dual-Pass OCR** 100% on-device via Google ML Kit + isolate *pre-processing*; **Share-to-Cerah** (`ACTION_SEND` gambar/teks + auto-cleanup cache di `finally`); serta **QRIS Saya** *user-uploaded only* dengan latar putih murni & *auto-brightness* Android. |
 | **Privacy-First Bank Notif** | `NotificationListenerService` dengan **Strict Package Whitelist** di baris pertama, ekstraksi 100% di RAM, penolakan keras OTP/verifikasi/promo, nol penyimpanan teks mentah/log, **Instant Rebind**, auto-rebind pasca-reboot (`BOOT_COMPLETED`), & pintasan **Autostart OEM**. |
-| **Analytics, CSV AI, & Backup** | Net Worth, *Savings Rate*, grafik arus kas & proyeksi `3`/`6`/`12`/`36` bulan (`fl_chart`), ekspor **CSV RFC-4180** ramah AI (`signed_cashflow_idr` & `destination_account`), serta **Backup/Restore JSON** lokal atomik penuh 6 tabel dengan validasi ketat. |
+| **Analytics, CSV AI, & Backup** | Net Worth, *Savings Rate*, grafik arus kas & proyeksi fleksibel (`1`/`3`/`6`/`12`/`36`/kustom bulan via `fl_chart`), ekspor **CSV RFC-4180** ramah AI (`signed_cashflow_idr`, `destination_account`, `note`, & `location`), serta **Backup/Restore JSON** lokal atomik penuh 7 tabel (`v6`) dengan validasi ketat. |
 | **UX, Theme, & Auto Update** | **Blue Sky Expressive M3** Light/Dark + animasi *Solar-Lunar Circular Reveal* + ***Dynamic Launcher Icon*** Android, dwibahasa **ID / EN** instan, serta **In-App Update Checker & Changelog** read-only langsung dari GitHub Releases. |
 
 ---
@@ -198,7 +198,7 @@ Sebagian besar aplikasi pencatat keuangan hanya menampilkan **total saldo rekeni
 flowchart LR
   UI["Blue Sky M3 UI<br/>(Riverpod Reactive State)"] --> REPO["FinanceRepository<br/>(Atomic SQLite Transactions)"]
   REPO --> ENGINE["RecalculationEngine<br/>(Pure Dart • 100% int)"]
-  REPO --> DB[("Drift / SQLite3<br/>Local Schema v5")]
+  REPO --> DB[("Drift / SQLite3<br/>Local Schema v6")]
 
   OCR["On-Device ML Kit OCR<br/>& Share-to-Cerah"] -. "RAM + Auto-Cleanup" .-> UI
   NOTIF["Android NotificationListener<br/>(Strict Whitelist • 100% RAM)"] -. "Zero Raw Storage" .-> UI
@@ -219,7 +219,7 @@ flowchart LR
 | Lapisan | Teknologi |
 | :--- | :--- |
 | **Framework & Bahasa** | Flutter & Dart 3 (`sdk: ^3.14.0`) |
-| **Database Lokal** | `drift: ^2.35.4` + `sqlite3: ^3.9.1` (Dart Native Assets, Schema `v5`) |
+| **Database Lokal** | `drift: ^2.35.4` + `sqlite3: ^3.9.1` (Dart Native Assets, Schema `v6`) |
 | **State Management** | `flutter_riverpod: ^2.6.1` |
 | **Grafik & Visualisasi** | `fl_chart: ^1.0.0`, Blue Sky Expressive Material 3 |
 | **On-Device OCR & Gambar** | `google_mlkit_text_recognition: ^0.15.0`, `image_picker`, `image` |
@@ -235,14 +235,14 @@ flowchart LR
 ```text
 cerah/
 ├── .github/workflows/build-android.yml   # CI build APK & Auto GitHub Releases (tag v*.*.*)
-├── android/app/src/main/kotlin/.../      # Native Kotlin: NotificationListener, BootReceiver, Share, Icon, URL
+├── android/app/src/main/kotlin/.../      # Native Kotlin: NotificationListener, BootReceiver, Share, Icon, Location, URL
 ├── assets/branding/                      # Master logo Cerah Light & Dark
 ├── docs/                                 # Spesifikasi arsitektur, edge-cases, screenshots, & PROGRESS.md
 ├── lib/
-│   ├── core/                             # Database Drift v5, RecalculationEngine, Theme, Localization, Providers
+│   ├── core/                             # Database Drift v6, RecalculationEngine, Theme, Localization, Providers
 │   └── features/                         # home, accounts, pockets, transactions, analytics, scanner,
 │                                         # notifications, backup, qris, cycle_settings, updates
-└── test/                                 # 244+ unit, repository, & widget tests (termasuk regression 360x800)
+└── test/                                 # 260+ unit, repository, & widget tests (termasuk regression 360x800)
 ```
 
 ### Menjalankan Secara Lokal (Linux Desktop + `DevicePreview`)
@@ -269,8 +269,8 @@ flutter run -d linux
 Push tag SemVer berpola `vX.Y.Z` untuk memicu **[Build Android APK (Release)](.github/workflows/build-android.yml)** membangun `cerah-vX.Y.Z.apk` (dengan `--build-name`, `--build-number`, dan `--dart-define=CERAH_APP_VERSION` otomatis) serta menerbitkan halaman **GitHub Release** lengkap dengan *release notes*:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 > [!TIP]
@@ -283,4 +283,4 @@ git push origin v1.0.0
 - [docs/02-ui-blue-sky-material3.md](docs/02-ui-blue-sky-material3.md) — Standar desain sistem *Blue Sky Expressive M3*.
 - [docs/03-smart-scanner-and-notif.md](docs/03-smart-scanner-and-notif.md) — Spesifikasi OCR struk & *NotificationListenerService*.
 - [docs/04-edge-cases-checklist.md](docs/04-edge-cases-checklist.md) — Daftar skenario *edge-case* perhitungan keuangan (`EC-01` s.d. `EC-08`).
-- [docs/PROGRESS.md](docs/PROGRESS.md) — Pelacak progres implementasi Phase 1 hingga Phase 7 & skema aktif `v5`.
+- [docs/PROGRESS.md](docs/PROGRESS.md) — Pelacak progres implementasi Phase 1 hingga Phase 8 & skema aktif `v6`.
